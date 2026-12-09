@@ -104,7 +104,8 @@ DEFAULTS = {
     # weather: "off", "local" (Open-Meteo, for the place below) or a fixed mood: clear rain storm snow fog windy hot
     "weather": "off", "weather_place": "", "weather_lat": None, "weather_lon": None, "weather_sky": True,
     "weather_front": True,      # weather effects over other windows (with Always on top), or only on the desktop
-    "can_x": None, "topmost": True, "hide_fullscreen": True,
+    "can_x": None, "topmost": False, "hide_fullscreen": True,
+    "decor_behind_icons": True,   # behind-windows mode: the can, moss and weather go behind the desktop icons
     "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
     # productivity
     "todo_enabled": True, "todo_nag_minutes": 45,
@@ -115,7 +116,7 @@ DEFAULTS = {
     "movement_enabled": True, "movement_minutes": 30, "movement_on_clock": False,
 }
 SIZES = {"small": 2, "medium": 3, "large": 4}
-PREFS = {"topmost": True}   # live copy of the always-on-top setting, read by every overlay window
+PREFS = {"topmost": False}   # live copy of the always-on-top setting, read by every overlay window
 
 
 def load_settings():
@@ -479,6 +480,176 @@ def click_through(win):
             pass
 
 
+# ---------------------------------------------------------------- layering: on top, or down on the desktop
+
+if IS_WIN:
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    _user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    _user32.FindWindowW.restype = wintypes.HWND
+    _user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    _user32.FindWindowExW.restype = wintypes.HWND
+    _user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+    _user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+    _user32.SetParent.argtypes = [wintypes.HWND, wintypes.HWND]
+    _user32.SetParent.restype = wintypes.HWND
+    _user32.GetParent.argtypes = [wintypes.HWND]
+    _user32.GetParent.restype = wintypes.HWND
+    _user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    _user32.GetWindow.restype = wintypes.HWND
+    _user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    _user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
+
+_EMBED = {}          # our hwnd -> (host hwnd, x offset, y offset): windows tucked behind the desktop icons
+
+
+def _signed(v):
+    return ctypes.c_long(v & 0xFFFFFFFF).value
+
+
+def no_activate(win):
+    """Clicking an overlay shouldn't activate it (activating would bring it to the front)."""
+    h = overlay_hwnd(win) if IS_WIN else None
+    if h:
+        try:
+            ex = _user32.GetWindowLongW(h, -20) & 0xFFFFFFFF
+            if not ex & 0x08000000:
+                _user32.SetWindowLongW(h, -20, _signed(ex | 0x08000000))
+        except OSError:
+            pass
+
+
+def desktop_icons_window():
+    """The top-level window that holds the desktop icons: Progman, or a WorkerW on some setups."""
+    if not IS_WIN:
+        return None
+    try:
+        progman = _user32.FindWindowW("Progman", None)
+        if progman and _user32.FindWindowExW(progman, None, "SHELLDLL_DefView", None):
+            return progman
+        found = []
+
+        def cb(hwnd, lp):
+            if _user32.FindWindowExW(hwnd, None, "SHELLDLL_DefView", None):
+                found.append(hwnd)
+                return False
+            return True
+        _user32.EnumWindows(WNDENUMPROC(cb), 0)
+        return found[0] if found else progman or None
+    except OSError:
+        return None
+
+
+def wallpaper_layer():
+    """The window that sits behind the desktop icons -- the one animated-wallpaper apps draw into -- or None.
+    Asking Progman for message 0x052C makes Windows create it if it isn't there yet."""
+    if not IS_WIN:
+        return None
+    try:
+        progman = _user32.FindWindowW("Progman", None)
+        if not progman:
+            return None
+        res = ctypes.c_size_t()
+        _user32.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0x0002, 1000, ctypes.byref(res))  # SMTO_ABORTIFHUNG
+        found = []
+
+        def cb(hwnd, lp):
+            if _user32.FindWindowExW(hwnd, None, "SHELLDLL_DefView", None):
+                w = _user32.FindWindowExW(None, hwnd, "WorkerW", None)     # the WorkerW just behind the icons
+                if w:
+                    found.append(w)
+                return False
+            return True
+        _user32.EnumWindows(WNDENUMPROC(cb), 0)
+        if found:
+            return found[0]
+        return _user32.FindWindowExW(progman, None, "WorkerW", None) or None    # Windows 11 24H2 and later
+    except OSError as e:
+        log_error(f"wallpaper layer: {e}")
+        return None
+
+
+def embed_behind_icons(win):
+    """Move an overlay behind the desktop icons (above the wallpaper). It can't be clicked there.
+    Returns True if it worked; otherwise the window is left as it was."""
+    h = overlay_hwnd(win) if IS_WIN else None
+    if not h:
+        return False
+    if h in _EMBED:
+        return True
+    host = wallpaper_layer()
+    if not host:
+        return False
+    try:
+        style = _user32.GetWindowLongW(h, -16) & 0xFFFFFFFF
+        _user32.SetWindowLongW(h, -16, _signed((style & ~0x80000000) | 0x40000000))      # WS_POPUP -> WS_CHILD
+        if not _user32.SetParent(h, host):
+            _user32.SetWindowLongW(h, -16, _signed(style))
+            return False
+        _user32.SetLayeredWindowAttributes(h, 0x00FF00FF, 0, 1)        # magenta stays see-through (LWA_COLORKEY)
+        pt = wintypes.POINT(0, 0)
+        _user32.ClientToScreen(host, ctypes.byref(pt))
+        _EMBED[h] = (host, pt.x, pt.y)
+        return True
+    except OSError as e:
+        log_error(f"behind icons: {e}")
+        return False
+
+
+def unembed(win):
+    h = overlay_hwnd(win) if IS_WIN else None
+    if not h or h not in _EMBED:
+        return
+    try:
+        _user32.SetParent(h, None)
+        style = _user32.GetWindowLongW(h, -16) & 0xFFFFFFFF
+        _user32.SetWindowLongW(h, -16, _signed((style & ~0x40000000) | 0x80000000))
+    except OSError:
+        pass
+    _EMBED.pop(h, None)
+
+
+def embed_offset(win):
+    """Where the embedded window's parent starts on screen (child windows are positioned relative to it)."""
+    if not _EMBED:
+        return 0, 0
+    h = overlay_hwnd(win)
+    e = _EMBED.get(h) if h else None
+    return (e[1], e[2]) if e else (0, 0)
+
+
+def is_embedded(win):
+    h = overlay_hwnd(win) if IS_WIN and _EMBED else None
+    return bool(h and h in _EMBED)
+
+
+def stack_on_desktop(wins):
+    """Behind-windows mode: put these overlays just above the desktop (icons), below every app window, in this
+    order from top to bottom. Uses 'insert just above X' moves so nothing is ever activated or raised."""
+    if not IS_WIN:
+        for w in wins:
+            try:
+                w.lower()
+            except tk.TclError:
+                pass
+        return
+    anchor = desktop_icons_window()
+    hs = [h for h in (overlay_hwnd(w) for w in wins) if h and h not in _EMBED]
+    try:
+        if not anchor:
+            for h in hs:
+                _user32.SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_QUIET)
+            return
+        below = anchor
+        for h in reversed(hs):                         # bottom-most first, each just above the previous one
+            above = _user32.GetWindow(below, 3)         # GW_HWNDPREV: the window currently just above `below`
+            if above != h:
+                _user32.SetWindowPos(h, above or 0, 0, 0, 0, 0, SWP_QUIET)
+            below = h
+    except OSError:
+        pass
+
+
 def make_overlay(root, hidden=False):
     win = tk.Toplevel(root)
     win.overrideredirect(True)
@@ -490,6 +661,8 @@ def make_overlay(root, hidden=False):
             win.attributes("-toolwindow", True)
     except tk.TclError:
         pass
+    if IS_WIN:
+        win.after_idle(lambda: no_activate(win))
     if hidden:
         if IS_WIN:
             # Map it once, off screen, so it has a real window handle, then hide it ourselves: from here on it is
@@ -513,6 +686,7 @@ class SpriteWindow:
         self.geo = None
         self.ticks = 0
         self.visible = True
+        self.offset = (0, 0)          # set when tucked behind the desktop icons (child windows use parent coords)
 
     def resize(self, w, h):
         self.w, self.h = w, h
@@ -525,7 +699,7 @@ class SpriteWindow:
             self.img = img
 
     def move(self, x, y):
-        geo = f"{self.w}x{self.h}+{int(round(x))}+{int(round(y))}"
+        geo = f"{self.w}x{self.h}+{int(round(x - self.offset[0]))}+{int(round(y - self.offset[1]))}"
         self.ticks += 1
         if geo != self.geo or self.ticks % 20 == 0:   # re-assert now and then; some WMs drop the first one
             self.win.geometry(geo)
@@ -634,11 +808,27 @@ class TrashCan:
         self.rattle_until = 0.0
         self.drag = None
         self.area = app.area
+        self.bind_events()
+
+    def bind_events(self):
+        app = self.app
         lbl = self.win.label
         lbl.bind("<ButtonPress-1>", self.on_press)
         lbl.bind("<B1-Motion>", self.on_motion)
         lbl.bind("<ButtonRelease-1>", self.on_release)
         lbl.bind("<Button-3>", lambda e: app.open_menu(e, self.occupant or self.percher or app.any_critter()))
+
+    def rebuild_window(self):
+        """A fresh window (e.g. after Explorer restarted and took the behind-the-icons one with it)."""
+        old = self.win
+        try:
+            old.win.destroy()
+        except tk.TclError:
+            pass
+        self.win = SpriteWindow(self.app.root, self.s.w, self.s.h)
+        self.fit_window()
+        self.bind_events()
+        self.win.img = None
 
     def rescale(self):
         cx = self.cx()
@@ -1127,7 +1317,7 @@ class Band:
         return not self.app.snoozed() and not self.app.quitting
 
     def signature(self):
-        return (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"])
+        return (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"], self.embed_wanted())
 
     def sync(self):
         """Build, rebuild or remove the windows to match the settings, monitors, size and art style."""
@@ -1143,9 +1333,17 @@ class Band:
             st = self.build(area)
             st["win"].update_idletasks()
             click_through(st["win"])
+            if self.embed_wanted() and embed_behind_icons(st["win"]):
+                ox, oy = embed_offset(st["win"])
+                g = st["win"].winfo_geometry()            # "WxH+X+Y" as built, in screen coordinates
+                size, x, y = g.split("+")[0], st["gx"], st["gy"]
+                st["win"].geometry(f"{size}+{int(x - ox)}+{int(y - oy)}")
             st.update(area=area, shown=True)
             self.strips.append(st)
         self.restack()
+
+    def embed_wanted(self):
+        return IS_WIN and not PREFS["topmost"] and self.app.settings["decor_behind_icons"]
 
     def build(self, area):
         raise NotImplementedError
@@ -1156,6 +1354,8 @@ class Band:
         top = self.on_top()
         for st in self.strips:
             win = st["win"]
+            if is_embedded(win):
+                continue
             try:
                 win.attributes("-topmost", top)
             except tk.TclError:
@@ -1237,8 +1437,9 @@ class Ground(Band):
         win = make_overlay(self.app.root)
         tk.Label(win, image=img, bg=KEY, bd=0, padx=0, pady=0, highlightthickness=0).pack()
         # bottom row sits on the taskbar's top edge, exactly like the pests' and the can's
-        win.geometry(f"{w}x{h}+{int(area[0])}+{int(area[3] - h + sp.scale)}")
-        return {"win": win, "img": img}
+        gx, gy = int(area[0]), int(area[3] - h + sp.scale)
+        win.geometry(f"{w}x{h}+{gx}+{gy}")
+        return {"win": win, "img": img, "gx": gx, "gy": gy}
 
 
 class Sky(Band):
@@ -1274,6 +1475,10 @@ class Sky(Band):
     def on_top(self):
         return PREFS["topmost"] and self.app.settings["weather_front"]
 
+    def embed_wanted(self):
+        # behind-windows mode, or "weather over my windows" switched off: the weather goes behind the icons too
+        return IS_WIN and self.app.settings["decor_behind_icons"] and not self.on_top()
+
     def signature(self):
         wx = self.app.weather.now()
         w = (wx.kind, wx.windy, round(wx.intensity, 1), wx.night, wx.hot, wx.hail, wx.petals) if wx else None
@@ -1288,7 +1493,7 @@ class Sky(Band):
         c = tk.Canvas(win, width=w, height=h, bg=KEY, bd=0, highlightthickness=0)
         c.pack()
         win.geometry(f"{w}x{h}+{x0}+{y0}")
-        st = {"win": win, "canvas": c, "w": w, "h": h, "parts": [], "pools": {}, "t": 0.0,
+        st = {"win": win, "canvas": c, "w": w, "h": h, "parts": [], "pools": {}, "t": 0.0, "gx": x0, "gy": y0,
               "R": random.Random(x0 * 7 + y0 + 11), "next_star": 4.0, "pile": None}
         wx = self.app.weather.now()
         sc = self.app.scale
@@ -3050,6 +3255,8 @@ class SettingsWindow:
         check(f, "chatty", "Speech bubbles")
         check(f, "real_trash", "Recycle Bin jokes (reads file names only)")
         check(f, "ground", "Mossy taskbar (moss, grass and mushrooms along the taskbar)")
+        check(f, "topmost", "Always on top (in front of every window). Off: they live on the desktop, behind your windows")
+        check(f, "decor_behind_icons", "When behind: trash can, moss and weather go behind the desktop icons too")
 
         f = section("Weather")
         self.wx_choices = [("off", "Off"), ("local", "My location")] + WEATHER_MODES
@@ -3459,6 +3666,7 @@ class App:
             except tk.TclError:
                 self.menu_anchor = None
         self.tray = Tray(self)
+        self.last_layer = 0.0
         self.told_empty = False
         self.can_bubble = None
         self.last = time.monotonic()
@@ -3473,6 +3681,7 @@ class App:
         self.root.after(TICK_MS, self.tick)
 
     def spawn_initial(self):
+        self.root.after(800, self.apply_layer)
         wanted = [p for p in self.settings["pests"] if p in self.available]
         if not wanted and self.settings["pests"]:          # saved names that no longer exist: bring one back
             wanted = self.available[:1]
@@ -3592,6 +3801,11 @@ class App:
 
     def settings_changed(self):
         save_settings(self.settings)
+        if PREFS["topmost"] != bool(self.settings["topmost"]):
+            self.vars["top"].set(bool(self.settings["topmost"]))
+            self.toggle_topmost()
+        self.vars["behind_icons"].set(bool(self.settings["decor_behind_icons"]))
+        self.apply_layer()
         if self.settings["real_trash"]:
             self.trash.refresh(force=True)
         self.reminders.reschedule()
@@ -3610,6 +3824,7 @@ class App:
             return
         c = Critter(self, pid)
         self.critters[pid] = c
+        self.last_layer = 0.0          # new windows start on top: tuck them down on the next tick
         if greet:
             c.say(c.line("hello", "hi"), 3)
 
@@ -3650,6 +3865,7 @@ class App:
         if random.random() < 0.3:
             c.say(random.choice(["CAW!", "caw caw", "CAW CAW", "*flap flap*"]), 1.5)
         self.flock.append(c)
+        self.last_layer = 0.0
 
     def fire_alarm(self):
         for c in list(self.critters.values()) + list(self.flock):
@@ -3719,6 +3935,7 @@ class App:
                     c.win.hide()
                     c.bubble.hush()
             self.can.update(dt)
+            self.layer_upkeep(now)
             if self.can_bubble is not None and self.can_bubble.until:
                 self.can_bubble.follow(self.can.cx(), self.can.y + 4 * self.can.s.scale, self.can.area)
             self.sky.update()
@@ -3774,6 +3991,7 @@ class App:
         v["real"] = tk.BooleanVar(value=self.settings["real_trash"])
         v["chat"] = tk.BooleanVar(value=self.settings["chatty"])
         v["top"] = tk.BooleanVar(value=self.settings["topmost"])
+        v["behind_icons"] = tk.BooleanVar(value=self.settings["decor_behind_icons"])
         v["fs"] = tk.BooleanVar(value=self.settings["hide_fullscreen"])
         v["size"] = tk.StringVar(value=self.settings["size"])
         v["start"] = tk.BooleanVar(value=self.startup_enabled())
@@ -3898,7 +4116,15 @@ class App:
         m.add_checkbutton(label="Let them rummage through my Recycle Bin (names only)", variable=v["real"],
                           command=self.toggle_real, state="normal" if IS_WIN else "disabled")
         m.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
-        m.add_checkbutton(label="Always on top", variable=v["top"], command=self.toggle_topmost)
+        lm = tk.Menu(m, tearoff=0)
+        lm.add_radiobutton(label="Behind my windows, on the desktop", value=False, variable=v["top"],
+                           command=self.toggle_topmost)
+        lm.add_radiobutton(label="In front of everything (always on top)", value=True, variable=v["top"],
+                           command=self.toggle_topmost)
+        lm.add_separator()
+        lm.add_checkbutton(label="Trash can, moss and weather behind the desktop icons", variable=v["behind_icons"],
+                           command=self.toggle_behind_icons)
+        m.add_cascade(label="Where pests live", menu=lm)
         m.add_checkbutton(label="Hide during fullscreen apps", variable=v["fs"], command=self.toggle_fullscreen,
                           state="normal" if IS_WIN else "disabled")
         size = tk.Menu(m, tearoff=0)
@@ -3984,7 +4210,68 @@ class App:
 
     def can_run_empty(self):
         """With no pests out, the tray icon (or the trash can's right-click menu) is the way back."""
-        return self.tray.ok or self.settings["show_can"]
+        return self.tray.ok or (self.settings["show_can"] and not is_embedded(self.can.win.win))
+
+    # ---- layering
+    def apply_layer(self):
+        """Put the trash can behind or in front of the desktop icons to match the settings; the moss and the
+        weather follow on their own (their signature includes it)."""
+        want = IS_WIN and not PREFS["topmost"] and self.settings["decor_behind_icons"]
+        w = self.can.win
+        try:
+            if want and not is_embedded(w.win):
+                w.win.update_idletasks()
+                if embed_behind_icons(w.win):
+                    w.offset = embed_offset(w.win)
+                    w.geo = None
+            elif not want and is_embedded(w.win):
+                unembed(w.win)
+                w.offset = (0, 0)
+                w.geo = None
+                w.win.attributes("-topmost", PREFS["topmost"])
+                if PREFS["topmost"]:
+                    w.win.lift()
+        except tk.TclError:
+            pass
+        self.last_layer = 0.0
+
+    def layer_upkeep(self, now):
+        """Behind-windows mode: every so often, tuck every overlay back down just above the desktop (in case
+        anything raised one), and notice if Explorer restarted and took the behind-the-icons windows with it."""
+        if now - self.last_layer < 1.5:
+            return
+        self.last_layer = now
+        if _EMBED:
+            dead = [h for h in _EMBED if not _user32.IsWindow(h)]
+            if dead:
+                for h in dead:
+                    _EMBED.pop(h, None)
+                log_error("behind-icons windows were lost (Explorer restarted?); rebuilding them")
+                try:
+                    alive = bool(self.can.win.win.winfo_exists())
+                except tk.TclError:
+                    alive = False
+                if not alive or overlay_hwnd(self.can.win.win) is None:
+                    self.can.rebuild_window()
+                self.can.win.offset = (0, 0)
+                self.ground.clear()
+                self.sky.clear()
+                self.root.after(500, self.apply_layer)
+        if PREFS["topmost"]:
+            return
+        wins = []
+        for c in list(self.critters.values()) + list(self.flock):
+            if c.bubble.shown:
+                wins.append(c.bubble.win)
+        if self.can_bubble is not None and self.can_bubble.shown:
+            wins.append(self.can_bubble.win)
+        if self.pomo.badge.visible:
+            wins.append(self.pomo.badge.win)
+        wins += [c.win.win for c in list(self.critters.values()) + list(self.flock) if c.win.visible]
+        if self.can.win.visible:
+            wins.append(self.can.win.win)
+        wins += [st["win"] for st in self.ground.strips + self.sky.strips if st["shown"]]
+        stack_on_desktop(wins)
 
     def can_say(self, text, seconds=8.0):
         """The trash can itself says something (when no pest is around and there's no tray icon)."""
@@ -4072,7 +4359,14 @@ class App:
                 pass
         self.sky.restack()
         self.ground.restack()
+        self.apply_layer()
+        self.layer_upkeep(time.monotonic() + 10)           # straight back down if we just left on-top mode
         save_settings(self.settings)
+
+    def toggle_behind_icons(self):
+        self.settings["decor_behind_icons"] = self.vars["behind_icons"].get()
+        save_settings(self.settings)
+        self.apply_layer()
 
     def toggle_fullscreen(self):
         self.settings["hide_fullscreen"] = self.vars["fs"].get()
