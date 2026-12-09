@@ -12,6 +12,8 @@ SCENES = {
     "focus": {"pests": ["jimothy", "raccoon", "possum", "crow"], "style": "pixel", "container": "can", "can_x": 1240},
     "fire": {"pests": ["jimothy", "raccoon", "possum", "rat", "cat"], "style": "painted", "container": "dumpster",
              "can_x": 1560},
+    "snow": {"pests": ["jimothy", "raccoon", "possum", "cat", "crow"], "style": "painted", "container": "can",
+             "can_x": 1180, "ground": True, "weather": "snow"},
     "murder": {"pests": ["crow", "magpie", "seagull", "cat", "jimothy"], "style": "painted", "container": "bin",
                "can_x": 340, "ground": True},
 }
@@ -21,7 +23,7 @@ json.dump(st, open(os.path.join(cfg, "settings.json"), "w"))
 
 from importlib.machinery import SourceFileLoader
 dp = SourceFileLoader("dp", os.path.join(repo, "desktop_pests.pyw")).load_module()
-random.seed({"focus": 3, "fire": 5, "murder": 8}[scene])
+random.seed({"focus": 3, "fire": 5, "murder": 8, "snow": 4}[scene])
 app = dp.App()
 C = app.critters
 R = app.root
@@ -74,6 +76,10 @@ def shoot():
     for sw in wins:
         sw.win.withdraw()
     back.lower()
+    app.last_lift = time.monotonic() + 999   # no re-stacking during the grab
+    for st in app.sky.strips:              # weather band below the bubbles (X11 has no see-through windows)
+        st["win"].lower()
+    back.lower()
     R.update()
     time.sleep(0.3)
     R.update()
@@ -82,6 +88,7 @@ def shoot():
         w = app.todo.win
         info["todo"] = [w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()]
     info["states"] = {k: c.state for k, c in C.items()}
+    info["bubbles"] = {k: (c.bubble.shown, round(c.bubble.until - time.monotonic(), 1), c.bubble.win.winfo_ismapped(), c.bubble.win.winfo_geometry()) for k, c in C.items()}
     info["flock"] = len(app.flock)
     json.dump(info, open(os.path.join(out, f"{scene}.json"), "w"))
     print(info)
@@ -123,6 +130,21 @@ elif scene == "fire":
     at(0.8, setup)
     at(1.6, lambda: app.can.start_fire(seconds=90))
     at(float(os.environ.get("FIRE_T", "3.0")), shoot)
+
+elif scene == "snow":
+    def setup():
+        put("jimothy", 640, facing="r")
+        put("possum", 900, "sleep", "sleep", facing="l")
+        put("cat", 1480, facing="l")
+        put("crow", 1620, facing="l")
+        C["raccoon"].recall()
+        C["raccoon"].x = app.can.spot_for(C["raccoon"])
+        C["raccoon"].enter_can("hide")
+        C["raccoon"].dur = 99
+    at(0.8, setup)
+    at(1.5, lambda: C["jimothy"].say("*makes a jimothy-shaped snow angel*", 30, force=True))
+    at(2.2, lambda: C["cat"].say("cold floor. disgusting.", 30, force=True))
+    at(4.0, shoot)
 
 elif scene == "murder":
     def setup():

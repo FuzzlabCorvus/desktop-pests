@@ -10,6 +10,30 @@
       "frames": [
         "moss"
       ]
+    },
+    "night": {
+      "fps": 1,
+      "frames": [
+        "moss_night"
+      ]
+    },
+    "wet": {
+      "fps": 1,
+      "frames": [
+        "moss_wet"
+      ]
+    },
+    "snow": {
+      "fps": 1,
+      "frames": [
+        "moss_snow"
+      ]
+    },
+    "leaves": {
+      "fps": 1,
+      "frames": [
+        "moss_leaves"
+      ]
     }
   }
 }

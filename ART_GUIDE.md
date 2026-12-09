@@ -121,3 +121,7 @@ One seamless tile, `moss`, **128x8** logical px: the bottom row sits on the task
 every other frame. The app repeats it along the whole taskbar, so its left and right edges must join up (the
 generators draw three copies side by side and keep the middle one). Painted versions go in
 `styles/painted/frames/<scale>/moss_r.png` at each scale in that style's `style.json`.
+
+Weather variants of the same tile, all optional (the plain `moss` is used if one is missing): `moss_night`
+(brighter glowing mushrooms, fireflies), `moss_wet` (darker, puddles, droplets), `moss_snow` and `moss_leaves`
+(autumn leaves, shown when it's windy).

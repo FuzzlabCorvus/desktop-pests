@@ -123,6 +123,22 @@ def wall_dusk():
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
 
 
+def wall_winter():
+    img = vgrad([(0, (44, 56, 88)), (0.5, (82, 100, 136)), (0.75, (112, 128, 160)), (1, (126, 140, 170))])
+    ridge(img, 560, (50, 20, 8), (1.1, 3.4, 9), (104, 120, 152), 21, soft=1)
+    ridge(img, 650, (40, 18, 6), (1.5, 3.9, 10), (124, 140, 170), 22, soft=1)
+    ridge(img, 760, (34, 14, 6), (1.2, 4.4, 11), (146, 160, 188), 23, soft=1)
+    ridge(img, 880, (26, 10, 4), (1.7, 5.2, 12), (164, 176, 202), 24, soft=1)
+    out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(out)
+    rng = np.random.default_rng(3)
+    for _ in range(40):                 # a few dark pines on the far hills
+        x, y = rng.uniform(0, W), rng.uniform(600, 700)
+        h = rng.uniform(26, 60)
+        d.polygon([(x, y - h), (x - h * 0.32, y), (x + h * 0.32, y)], fill=(52, 70, 82))
+    return out
+
+
 # ---------------------------------------------------------------- windows and taskbar
 
 def shadow(img, box, r=10, blur=22, alpha=110, dy=10):
@@ -424,7 +440,33 @@ def scene_murder():
     return img
 
 
-for name, fn in (("1-focus", scene_focus), ("2-dumpster-fire", scene_fire), ("3-commit-murder", scene_murder)):
+def scene_snow():
+    img = wall_winter()
+    client = window(img, (1360, 120, 1800, 420), "Weather", icon=(90, 160, 230), body=(250, 251, 254))
+    d = ImageDraw.Draw(img)
+    x0, y0 = client[0] + 28, client[1] + 24
+    d.text((x0, y0), "Seattle, Washington", font=UIM(16), fill=(60, 64, 76))
+    d.text((x0, y0 + 34), "-1\u00b0", font=font("Inter-Light.otf", 72), fill=(30, 34, 46))
+    d.text((x0 + 120, y0 + 58), "Snow", font=UIB(22), fill=(40, 44, 56))
+    d.text((x0 + 120, y0 + 90), "Feels like -5\u00b0  \u00b7  Wind 9 km/h", font=UI(14), fill=(100, 104, 116))
+    for i, (day, t) in enumerate((("Thu", "-2\u00b0"), ("Fri", "0\u00b0"), ("Sat", "3\u00b0"), ("Sun", "5\u00b0"))):
+        d.text((x0 + i * 98, y0 + 150), day, font=UIM(14), fill=(100, 104, 116))
+        d.text((x0 + i * 98, y0 + 176), t, font=UIB(18), fill=(40, 44, 56))
+    client = window(img, (140, 110, 980, 640), "winter list.txt - Notes", icon=(250, 214, 92), body=(252, 251, 247))
+    x, y = client[0] + 40, client[1] + 36
+    d.text((x, y), "Snow day", font=UIB(30), fill=(30, 30, 36))
+    y += 60
+    for line in ("[x] find the scraper", "[x] shovel the steps (most of them)", "[ ] buy more cocoa",
+                 "[ ] work out why there's a snow angel on my taskbar", "[ ] stop feeding the raccoons"):
+        d.text((x, y), line, font=UI(18), fill=(50, 52, 60))
+        y += 38
+    taskbar(img, ["folder", "globe", "notes", "music", "term"], 2, "9:41 AM", "12/9/2026")
+    app_layers(img, "snow")
+    return img
+
+
+for name, fn in (("1-focus", scene_focus), ("2-dumpster-fire", scene_fire), ("3-commit-murder", scene_murder),
+                 ("4-snow-day", scene_snow)):
     im = fn().convert("RGB")
     p = os.path.join(OUT, f"screenshot-{name}.png")
     im.save(p, optimize=True)

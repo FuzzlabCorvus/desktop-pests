@@ -25,17 +25,20 @@ Controls
 import json
 import math
 import os
+import queue
 import random
 import sys
 import threading
 import time
 import tkinter as tk
+import urllib.parse
+import urllib.request
 
 IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc9"
+VERSION = "1.0.0-rc10"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -98,6 +101,8 @@ def settings_path():
 DEFAULTS = {
     "pests": ["jimothy"], "size": "medium", "show_can": True, "real_trash": False, "chatty": True,
     "calm": False, "setup_done": False, "style": "pixel", "container": "can", "ground": False,
+    # weather: "off", "local" (Open-Meteo, for the place below) or a fixed mood: clear rain storm snow fog windy hot
+    "weather": "off", "weather_place": "", "weather_lat": None, "weather_lon": None, "weather_sky": True,
     "can_x": None, "topmost": True, "hide_fullscreen": True,
     "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
     # productivity
@@ -794,13 +799,305 @@ class TrashCan:
 
 # ---------------------------------------------------------------- critters
 
-class Ground:
-    """Optional mossy strip (moss, grass, toadstools, glowing mushrooms) along the top edge of the taskbar on every
-    monitor the pests use. Click-through, and always kept beneath the pests so their feet stand in the grass."""
+# ---------------------------------------------------------------- weather (optional; Open-Meteo.com, no API key)
+
+WEATHER_MODES = [("clear", "Always sunny"), ("rain", "Always rainy"), ("storm", "Always stormy (no flashes)"),
+                 ("snow", "Always snowy"), ("fog", "Always foggy"), ("windy", "Always windy"),
+                 ("hot", "Always a heatwave")]
+# WMO weather interpretation codes -> (kind, intensity 0..1, short description)
+WMO = {0: ("clear", 0, "Clear"), 1: ("clear", 0, "Mainly clear"), 2: ("cloudy", 0, "Partly cloudy"),
+       3: ("cloudy", 0, "Overcast"), 45: ("fog", 0.8, "Fog"), 48: ("fog", 0.9, "Freezing fog"),
+       51: ("rain", 0.3, "Light drizzle"), 53: ("rain", 0.4, "Drizzle"), 55: ("rain", 0.5, "Heavy drizzle"),
+       56: ("rain", 0.4, "Freezing drizzle"), 57: ("rain", 0.5, "Freezing drizzle"),
+       61: ("rain", 0.45, "Light rain"), 63: ("rain", 0.7, "Rain"), 65: ("rain", 1.0, "Heavy rain"),
+       66: ("rain", 0.5, "Freezing rain"), 67: ("rain", 0.9, "Freezing rain"),
+       71: ("snow", 0.35, "Light snow"), 73: ("snow", 0.6, "Snow"), 75: ("snow", 1.0, "Heavy snow"),
+       77: ("snow", 0.3, "Snow grains"), 80: ("rain", 0.5, "Rain showers"), 81: ("rain", 0.75, "Rain showers"),
+       82: ("rain", 1.0, "Violent rain showers"), 85: ("snow", 0.5, "Snow showers"), 86: ("snow", 0.9, "Snow showers"),
+       95: ("storm", 0.9, "Thunderstorm"), 96: ("storm", 1.0, "Thunderstorm with hail"),
+       97: ("storm", 1.0, "Heavy thunderstorm"), 99: ("storm", 1.0, "Thunderstorm with hail")}
+WEATHER_LINES = {
+    "rain": ["ugh. wet.", "*shakes off*", "the trash is getting soggy", "rain! hide the snacks", "drip. drip. drip."],
+    "storm": ["*rumble* nope. nope.", "big storm. staying in the bin.", "the sky is yelling again",
+              "this is a lid-down kind of day"],
+    "snow": ["snow!! *pounces on a flake*", "cold paws. cold paws.", "winter trash wonderland",
+             "*catches a snowflake*"],
+    "fog": ["who's there? ...oh. me.", "can't see the trash. can smell it though", "spooky out", "*squints*"],
+    "windy": ["*fur goes sideways*", "hold onto your snacks!", "the wind took my napkin", "WHOOSH"],
+    "hot": ["too hot. melting.", "*sprawls flat*", "is the trash can shady? asking for me", "need a cold puddle"],
+    "cold": ["brr.", "*fluffs up*", "cold. need a warm bin.", "my nose is an ice cube"],
+    "night": ["night shift begins", "*yawns*", "the mushrooms are glowing", "dark out. good trash weather."],
+    "clear": ["nice day for trash.", "sunshine on my rump", "*basks*", "good day to be a pest"],
+    "cloudy": ["grey day. cosy day.", "clouds are just sky trash", "*looks up* hm."],
+}
+SPECIES_WEATHER = {
+    "cat": {"rain": ["absolutely not going out in that.", "*glares at the rain*"],
+            "snow": ["cold floor. disgusting.", "*shakes each paw*"]},
+    "crow": {"rain": ["wet feathers. rude.", "caw. (soggy)"], "windy": ["wheee- *tumbles*"]},
+    "magpie": {"rain": ["my shiny things will rust!"]},
+    "seagull": {"windy": ["MINE! (the wind)", "*hovers in place, smug*"], "rain": ["just like home"]},
+    "possum": {"cold": ["*plays dead to save energy*"], "storm": ["*faints dramatically*"]},
+    "jimothy": {"rain": ["Jimothy does not do wet.", "*round and damp*"], "snow": ["*makes a jimothy-shaped snow angel*"]},
+    "rat": {"rain": ["*squeak* soggy whiskers"], "cold": ["*squeak* brrr"]},
+}
+
+
+class WeatherNow:
+    def __init__(self, kind="clear", intensity=0.0, windy=False, hot=False, cold=False, night=False,
+                 temp=None, text=""):
+        self.kind, self.intensity = kind, intensity
+        self.windy, self.hot, self.cold, self.night = windy, hot, cold, night
+        self.temp, self.text = temp, text
+
+    def wet(self):
+        return self.kind in ("rain", "storm")
+
+    def key(self):
+        """The one thing worth remarking on, most dramatic first."""
+        for k, on in (("storm", self.kind == "storm"), ("snow", self.kind == "snow"), ("rain", self.kind == "rain"),
+                      ("fog", self.kind == "fog"), ("windy", self.windy), ("hot", self.hot), ("cold", self.cold),
+                      ("night", self.night)):
+            if on:
+                return k
+        return self.kind
+
+    def speed(self):
+        return 0.75 if self.kind == "snow" else 0.8 if self.hot else 1.0
+
+    def effects(self):
+        return self.kind in ("rain", "storm", "snow", "fog") or self.windy
+
+
+class Weather:
+    """Where the weather comes from: off, the user's town (Open-Meteo, fetched in the background about every
+    30 minutes), or a fixed mood picked from the menu."""
+    API = "https://api.open-meteo.com/v1/forecast"
+    GEO = "https://geocoding-api.open-meteo.com/v1/search"
+    EVERY = 30 * 60
 
     def __init__(self, app):
         self.app = app
-        self.strips = []           # {"area", "win", "img", "shown"}
+        self.q = queue.Queue()
+        self.data = None
+        self.fetched_at = 0.0
+        self.next_fetch = 0.0
+        self.busy = False
+        self.error = None
+        self.last_key = None
+
+    @staticmethod
+    def get_json(url, timeout=10):
+        req = urllib.request.Request(url, headers={"User-Agent": f"DesktopPests/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    @classmethod
+    def search_url(cls, name):
+        return cls.GEO + "?" + urllib.parse.urlencode({"name": name, "count": 8, "language": "en", "format": "json"})
+
+    def mode(self):
+        return self.app.settings["weather"]
+
+    def now(self):
+        """The weather the pests should react to right now, or None (weather off / not known yet)."""
+        m = self.mode()
+        if m == "off":
+            return None
+        if m == "local":
+            if self.data is not None and time.time() - self.fetched_at < 3 * 3600:
+                return self.data
+            return None
+        hour = time.localtime().tm_hour
+        night = hour >= 20 or hour < 6
+        return {"clear": WeatherNow("clear", night=night), "rain": WeatherNow("rain", 0.7, night=night),
+                "storm": WeatherNow("storm", 1.0, windy=True, night=night),
+                "snow": WeatherNow("snow", 0.7, cold=True, night=night), "fog": WeatherNow("fog", 0.85, night=night),
+                "windy": WeatherNow("clear", windy=True, night=night),
+                "hot": WeatherNow("clear", hot=True, night=night)}.get(m)
+
+    def parse(self, j):
+        c = j["current"]
+        code = int(c.get("weather_code") or 0)
+        kind, inten, text = WMO.get(code, ("cloudy", 0, "Cloudy"))
+        temp = c.get("temperature_2m")
+        wind = c.get("wind_speed_10m") or 0
+        return WeatherNow(kind, inten, windy=wind >= 30 or kind == "storm", hot=temp is not None and temp >= 30,
+                          cold=temp is not None and temp <= -2, night=not c.get("is_day", 1), temp=temp, text=text)
+
+    def refresh_now(self):
+        self.next_fetch = 0.0
+        self.data = None
+        self.error = None
+
+    def fetch(self):
+        s = self.app.settings
+        self.busy = True
+        url = self.API + "?" + urllib.parse.urlencode({
+            "latitude": f"{float(s['weather_lat']):.2f}", "longitude": f"{float(s['weather_lon']):.2f}",
+            "current": "temperature_2m,is_day,precipitation,weather_code,cloud_cover,wind_speed_10m",
+            "timezone": "auto"})
+
+        def work():
+            try:
+                self.q.put(("ok", Weather.get_json(url)))
+            except Exception as e:                 # offline, timeout, bad reply: try again later
+                self.q.put(("err", str(e)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def tick(self):
+        try:
+            while True:
+                kind, payload = self.q.get_nowait()
+                self.busy = False
+                if kind == "ok":
+                    try:
+                        self.data = self.parse(payload)
+                        self.fetched_at = time.time()
+                        self.error = None
+                        self.next_fetch = time.time() + self.EVERY
+                    except (KeyError, TypeError, ValueError) as e:
+                        self.error = f"unexpected reply ({e})"
+                        self.next_fetch = time.time() + 10 * 60
+                else:
+                    self.error = payload
+                    self.next_fetch = time.time() + 10 * 60
+                    log_error(f"weather: {payload}")
+        except queue.Empty:
+            pass
+        s = self.app.settings
+        if self.mode() == "local" and s["weather_lat"] is not None and not self.busy and time.time() >= self.next_fetch:
+            self.fetch()
+        wx = self.now()
+        key = wx.key() if wx else None
+        if key != self.last_key:
+            if key and self.last_key is not None:
+                self.app.weather_changed(wx)
+            self.last_key = key
+
+    def status(self):
+        """One line for the menu."""
+        m = self.mode()
+        if m != "local":
+            return None
+        if self.data is not None:
+            t = self.data.temp
+            temp = f", {t:.0f}°C / {t * 9 / 5 + 32:.0f}°F" if t is not None else ""
+            return f"Now: {self.data.text}{temp}"
+        if self.error:
+            return "Couldn't reach the weather service (will retry)"
+        return "Looking up the weather..."
+
+
+class WeatherPlaceWindow:
+    """Type a town, pick it from the matches. Only its rough coordinates are kept."""
+
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+        self.q = queue.Queue()
+        self.results = []
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.deiconify()
+            self.win.lift()
+            return
+        bg = "#fffdf6"
+        w = self.win = tk.Toplevel(self.app.root)
+        w.title("Weather location")
+        w.configure(bg=bg, padx=14, pady=12)
+        w.resizable(False, False)
+        try:
+            w.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        tk.Label(w, text="Your town or city (add a country or state if there are several, e.g. \"Portland, Oregon\"):",
+                 bg=bg, wraplength=360, justify="left").pack(anchor="w")
+        row = tk.Frame(w, bg=bg)
+        row.pack(fill="x", pady=6)
+        self.entry = tk.Entry(row, width=32)
+        self.entry.pack(side="left", fill="x", expand=True)
+        self.entry.insert(0, self.app.settings["weather_place"].split(",")[0])
+        self.entry.bind("<Return>", lambda e: self.search())
+        tk.Button(row, text="Search", command=self.search).pack(side="left", padx=(6, 0))
+        self.lst = tk.Listbox(w, height=6, width=50, activestyle="none")
+        self.lst.pack(fill="x")
+        self.lst.bind("<<ListboxSelect>>", lambda e: self.use_btn.configure(state="normal"))
+        self.lst.bind("<Double-Button-1>", lambda e: self.use())
+        self.status = tk.Label(w, text="", bg=bg, fg="#8a5a2b")
+        self.status.pack(anchor="w", pady=(4, 0))
+        tk.Label(w, text="Desktop Pests will check the weather for this place at open-meteo.com about every "
+                         "30 minutes. Only the town's rough coordinates are sent. "
+                         "Weather data by Open-Meteo.com (CC BY 4.0).",
+                 bg=bg, fg="#6f6a74", wraplength=360, justify="left", font=ui_font(8)).pack(anchor="w", pady=(6, 8))
+        btns = tk.Frame(w, bg=bg)
+        btns.pack(fill="x")
+        self.use_btn = tk.Button(btns, text="Use this place", state="disabled", command=self.use)
+        self.use_btn.pack(side="right")
+        tk.Button(btns, text="Cancel", command=w.destroy).pack(side="right", padx=6)
+        self.entry.focus_set()
+
+    def search(self):
+        name = self.entry.get().strip()
+        if not name:
+            return
+        self.status.configure(text="Searching...")
+        url = Weather.search_url(name)
+
+        def work():
+            try:
+                self.q.put(("ok", Weather.get_json(url).get("results") or []))
+            except Exception as e:
+                self.q.put(("err", str(e)))
+        threading.Thread(target=work, daemon=True).start()
+        self.win.after(100, self.poll)
+
+    def poll(self):
+        try:
+            kind, payload = self.q.get_nowait()
+        except queue.Empty:
+            if self.win is not None and self.win.winfo_exists():
+                self.win.after(100, self.poll)
+            return
+        if self.win is None or not self.win.winfo_exists():
+            return
+        self.lst.delete(0, "end")
+        if kind != "ok":
+            self.status.configure(text="Couldn't reach the weather service. Check your connection and try again.")
+            return
+        self.results = payload
+        for r in payload:
+            self.lst.insert("end", self.label(r))
+        self.status.configure(text="" if payload else "No matches -- try adding the country.")
+        self.use_btn.configure(state="disabled")
+
+    @staticmethod
+    def label(r):
+        return ", ".join(x for x in (r.get("name"), r.get("admin1"), r.get("country")) if x)
+
+    def use(self):
+        sel = self.lst.curselection()
+        if not sel:
+            return
+        r = self.results[sel[0]]
+        s = self.app.settings
+        s["weather_lat"], s["weather_lon"] = round(float(r["latitude"]), 2), round(float(r["longitude"]), 2)
+        s["weather_place"] = self.label(r)
+        s["weather"] = "local"
+        save_settings(s)
+        self.app.weather.refresh_now()
+        self.win.destroy()
+
+
+# ---------------------------------------------------------------- taskbar bands: mossy ground, weather effects
+
+class Band:
+    """Click-through overlay windows along the bottom of each monitor the pests use, kept beneath the pests.
+    Subclasses say when they're wanted and build one window per monitor."""
+
+    def __init__(self, app):
+        self.app = app
+        self.strips = []           # {"area", "win", "shown", ...}
         self.sig = None
 
     def areas(self):
@@ -808,36 +1105,34 @@ class Ground:
         return list(a.monitors) if a.multi_monitor() else [a.primary]
 
     def wanted(self):
-        a = self.app
-        return a.settings["ground"] and not a.snoozed() and not a.quitting
+        return not self.app.snoozed() and not self.app.quitting
+
+    def signature(self):
+        return (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"])
 
     def sync(self):
-        """Build, rebuild or remove the strips to match the setting, monitors, size and art style."""
+        """Build, rebuild or remove the windows to match the settings, monitors, size and art style."""
         if not self.wanted():
             self.clear()
             return
-        sig = (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"])
+        sig = self.signature()
         if sig == self.sig:
             return
         self.clear()
         self.sig = sig
-        sp = Sprites("_ground", self.app.scale, self.app.settings["style"])
-        tile = sp.get("moss", "r")
         for area in self.areas():
-            w, h = int(area[2] - area[0]), sp.h
-            img = tk.PhotoImage(width=w, height=h)
-            img.tk.call(img, "copy", tile, "-to", 0, 0, w, h)          # tiles the 128-px design across
-            win = make_overlay(self.app.root)
-            tk.Label(win, image=img, bg=KEY, bd=0, padx=0, pady=0, highlightthickness=0).pack()
-            # bottom row sits on the taskbar's top edge, exactly like the pests' and the can's
-            win.geometry(f"{w}x{h}+{int(area[0])}+{int(area[3] - h + sp.scale)}")
-            win.update_idletasks()
-            click_through(win)
-            self.strips.append({"area": area, "win": win, "img": img, "shown": True})
+            st = self.build(area)
+            st["win"].update_idletasks()
+            click_through(st["win"])
+            st.update(area=area, shown=True)
+            self.strips.append(st)
         self.restack()
 
+    def build(self, area):
+        raise NotImplementedError
+
     def restack(self):
-        """Always-on-top: the strips go to the top band and the app re-lifts the pests over them.
+        """Always-on-top: the top band, with the app re-lifting the pests over them.
         Otherwise: the very bottom, so they sit on the desktop like part of the wallpaper."""
         for st in self.strips:
             win = st["win"]
@@ -854,7 +1149,7 @@ class Ground:
                 click_through(win)
             elif not PREFS["topmost"]:
                 win.lower()
-        self.app.last_lift = 0.0            # pests and the can go back on top of the strip right away
+        self.app.last_lift = 0.0            # pests and the can go back on top right away
 
     def update(self):
         """Duck out on a monitor showing a fullscreen app, like the pests do."""
@@ -882,6 +1177,176 @@ class Ground:
                 pass
         self.strips = []
         self.sig = None
+
+
+class Ground(Band):
+    """Optional mossy strip (moss, grass, toadstools, glowing mushrooms) along the top edge of the taskbar.
+    With weather on it turns wet, snowy, leafy or night-glowy to match."""
+
+    def wanted(self):
+        return self.app.settings["ground"] and super().wanted()
+
+    def variant(self):
+        wx = self.app.weather.now()
+        if not wx:
+            return "moss"
+        if wx.kind == "snow":
+            return "snow"
+        if wx.wet():
+            return "wet"
+        if wx.windy:
+            return "leaves"
+        return "night" if wx.night else "moss"
+
+    def signature(self):
+        return super().signature() + (self.variant(),)
+
+    def build(self, area):
+        sp = Sprites("_ground", self.app.scale, self.app.settings["style"])
+        v = self.variant()
+        name = "moss" if v == "moss" else f"moss_{v}"
+        tile = sp.get(name, "r") if (name, "r") in sp.images else sp.get("moss", "r")
+        w, h = int(area[2] - area[0]), sp.h
+        img = tk.PhotoImage(width=w, height=h)
+        img.tk.call(img, "copy", tile, "-to", 0, 0, w, h)          # tiles the 128-px design across
+        win = make_overlay(self.app.root)
+        tk.Label(win, image=img, bg=KEY, bd=0, padx=0, pady=0, highlightthickness=0).pack()
+        # bottom row sits on the taskbar's top edge, exactly like the pests' and the can's
+        win.geometry(f"{w}x{h}+{int(area[0])}+{int(area[3] - h + sp.scale)}")
+        return {"win": win, "img": img}
+
+
+class Sky(Band):
+    """Weather effects in a band just above the taskbar: rain (with splashes), snow, drifting fog, blowing leaves.
+    No lightning flashes, ever. Calm mode halves everything."""
+    BAND = 70                       # logical px tall
+
+    def wanted(self):
+        wx = self.app.weather.now()
+        return bool(wx and wx.effects() and self.app.settings["weather_sky"]) and super().wanted()
+
+    def signature(self):
+        wx = self.app.weather.now()
+        return super().signature() + ((wx.kind, wx.windy, round(wx.intensity, 1)) if wx else None,
+                                      self.app.settings["calm"])
+
+    def build(self, area):
+        sc = self.app.scale
+        w, h = int(area[2] - area[0]), self.BAND * sc
+        win = make_overlay(self.app.root)
+        c = tk.Canvas(win, width=w, height=h, bg=KEY, bd=0, highlightthickness=0)
+        c.pack()
+        win.geometry(f"{w}x{h}+{int(area[0])}+{int(area[3] - h)}")
+        st = {"win": win, "canvas": c, "w": w, "h": h, "parts": [], "splashes": [], "t": 0.0}
+        wx = self.app.weather.now()
+        k = (0.5 if self.app.settings["calm"] else 1.0)
+        R = random.Random(int(area[0]) + 7)
+        wind = (0.45 if wx.kind == "storm" else 0.3) if wx.windy else 0.1
+        if wx.wet():
+            n = max(8, int(w / 100 * 7 * max(0.35, wx.intensity) * k))
+            length = (6 if wx.kind == "storm" else 4) * sc
+            col = "#b6c8e4" if wx.kind == "storm" else "#a3bde0"
+            width = max(1, round(sc * 0.4))
+            for _ in range(n):
+                vy = R.uniform(520, 700) * sc / 3 * (1.2 if wx.kind == "storm" else 1.0)
+                p = {"t": "rain", "x": R.uniform(0, w), "y": R.uniform(-h, h), "vy": vy, "vx": vy * wind,
+                     "len": length * R.uniform(0.8, 1.2)}
+                p["id"] = c.create_line(0, 0, 0, 0, fill=col, width=width)
+                st["parts"].append(p)
+            for _ in range(12):
+                sid = c.create_line(0, 0, 0, 0, fill=col, width=width, state="hidden")
+                st["splashes"].append({"id": sid, "until": 0.0})
+        if wx.kind == "snow":
+            n = max(6, int(w / 100 * 4 * max(0.35, wx.intensity) * k))
+            for _ in range(n):
+                r = sc * R.uniform(0.7, 1.4)
+                p = {"t": "snow", "x": R.uniform(0, w), "y": R.uniform(-h, h), "vy": R.uniform(35, 70) * sc / 3,
+                     "r": r, "ph": R.uniform(0, 6.3), "f": R.uniform(0.6, 1.4), "amp": R.uniform(8, 22) * sc / 3,
+                     "vx": (40 * sc / 3 if wx.windy else 0)}
+                p["id"] = c.create_oval(0, 0, 0, 0, fill="#f4f7ff", outline="")
+                st["parts"].append(p)
+        if wx.kind == "fog":
+            n = max(3, int(w / 260 * k * 1.6))
+            for _ in range(n):
+                pw, ph = R.uniform(70, 180) * sc / 3, R.uniform(14, 30) * sc / 3
+                p = {"t": "fog", "x": R.uniform(-pw, w), "y": R.uniform(h * 0.35, h - ph * 0.6), "pw": pw, "ph": ph,
+                     "vx": R.uniform(6, 16) * sc / 3 * R.choice((-1, 1))}
+                p["id"] = c.create_oval(0, 0, 0, 0, fill="#dde2ea", outline="",
+                                        stipple=R.choice(("gray25", "gray12")))
+                st["parts"].append(p)
+        if wx.windy and not wx.wet() and wx.kind != "snow":
+            n = max(5, int(w / 170 * k))
+            for _ in range(n):
+                p = {"t": "leaf", "x": R.uniform(0, w), "y": R.uniform(h * 0.3, h - 3 * sc),
+                     "vx": R.uniform(110, 230) * sc / 3, "ph": R.uniform(0, 6.3), "f": R.uniform(1.5, 3.0),
+                     "amp": R.uniform(6, 18) * sc / 3, "base": 0.0, "spin": R.uniform(0, 6.3)}
+                p["base"] = p["y"]
+                p["id"] = c.create_polygon(0, 0, 0, 0, 0, 0, 0, 0, outline="",
+                                           fill=R.choice(("#c8641e", "#b8361f", "#e0a92a", "#8a5a2b")))
+                st["parts"].append(p)
+        return st
+
+    def step(self, dt):
+        sc = self.app.scale
+        for st in self.strips:
+            if not st["shown"]:
+                continue
+            c, w, h = st["canvas"], st["w"], st["h"]
+            st["t"] += dt
+            t = st["t"]
+            for p in st["parts"]:
+                kind = p["t"]
+                if kind == "rain":
+                    p["y"] += p["vy"] * dt
+                    p["x"] += p["vx"] * dt
+                    if p["y"] - p["len"] > h - sc:                # landed: splash, then start again up top
+                        self.splash(st, p["x"], t)
+                        p["y"] = random.uniform(-h * 0.25, 0)
+                        p["x"] = random.uniform(-w * 0.1, w)
+                    if p["x"] > w + 20:
+                        p["x"] -= w + 40
+                    k = p["len"] / p["vy"]
+                    c.coords(p["id"], p["x"], min(p["y"], h - sc), p["x"] - p["vx"] * k, p["y"] - p["len"])
+                elif kind == "snow":
+                    p["y"] += p["vy"] * dt
+                    x = p["x"] + p["vx"] * t + math.sin(t * p["f"] + p["ph"]) * p["amp"]
+                    x = x % (w + 20) - 10
+                    if p["y"] > h - sc * 1.5:
+                        p["y"] = random.uniform(-h * 0.3, 0)
+                        p["x"] = random.uniform(0, w)
+                    r = p["r"]
+                    c.coords(p["id"], x - r, p["y"] - r, x + r, p["y"] + r)
+                elif kind == "fog":
+                    p["x"] += p["vx"] * dt
+                    if p["x"] > w + 10:
+                        p["x"] = -p["pw"] - 10
+                    elif p["x"] < -p["pw"] - 20:
+                        p["x"] = w + 5
+                    c.coords(p["id"], p["x"], p["y"], p["x"] + p["pw"], p["y"] + p["ph"])
+                elif kind == "leaf":
+                    p["x"] += p["vx"] * dt
+                    if p["x"] > w + 10:
+                        p["x"] = -10
+                        p["base"] = random.uniform(h * 0.3, h - 3 * sc)
+                    y = p["base"] + math.sin(t * p["f"] + p["ph"]) * p["amp"]
+                    a = t * 5 + p["spin"]
+                    dx, dy = math.cos(a) * 2.6 * sc, math.sin(a) * 1.3 * sc
+                    x = p["x"]
+                    c.coords(p["id"], x - dx, y - dy, x - dy * 0.6, y + dx * 0.5, x + dx, y + dy, x + dy * 0.6, y - dx * 0.5)
+            for sp in st["splashes"]:
+                if sp["until"] and t > sp["until"]:
+                    c.itemconfigure(sp["id"], state="hidden")
+                    sp["until"] = 0.0
+
+    def splash(self, st, x, t):
+        for sp in st["splashes"]:
+            if not sp["until"]:
+                sc = self.app.scale
+                y = st["h"] - sc
+                st["canvas"].coords(sp["id"], x - 1.5 * sc, y - sc, x, y, x + 1.5 * sc, y - sc)
+                st["canvas"].itemconfigure(sp["id"], state="normal")
+                sp["until"] = t + 0.12
+                return
 
 
 class Critter:
@@ -1079,6 +1544,9 @@ class Critter:
         self.target = x
         self.then = then
         self.speed = self.s.meta["speeds"]["run" if run else "walk"] * self.sc / 3
+        wx = self.app.weather.now()
+        if wx and not run:
+            self.speed *= wx.speed()
         self.anim.play("run" if run else "walk")
         self.go("walk")
 
@@ -1136,6 +1604,7 @@ class Critter:
                 options.append(("travel", 7))
             if self.hunts and self.find_prey():
                 options.append(("hunt", 14))
+        options = self.weather_options(options, can_ok)
         total = sum(w for _, w in options)
         r = random.uniform(0, total)
         for choice, w in options:
@@ -1166,9 +1635,66 @@ class Critter:
         elif choice == "travel":
             others = [m for m in self.app.monitors if m != self.area]
             self.travel(random.choice(others)) if others else self.land()
+        elif choice == "shelter":                    # rain: duck into the trash until it eases off
+            self.say(self.weather_line(), 2.5)
+            self.hide()
+        elif choice == "weather_talk":
+            self.anim.play("stand" if self.kind == "bird" else "idle")
+            self.go("look", random.uniform(2.5, 4))
+            self.say(self.weather_line(), 3.0)
         else:
             self.anim.play("idle")
             self.go("idle", random.uniform(2, 5))
+
+    def weather_options(self, options, can_ok):
+        """Weather nudges what a pest feels like doing next."""
+        wx = self.app.weather.now()
+        if not wx:
+            return options
+        o = dict(options)
+        bird = self.kind == "bird"
+
+        def mul(k, f):
+            if k in o:
+                o[k] *= f
+
+        def add(k, v):
+            o[k] = o.get(k, 0) + v
+        if wx.wet():
+            if bird:
+                mul("flit", 0.25)
+                add("look", 14)
+                add("idle", 10)
+            else:
+                mul("wander", 0.45)
+                add("sleep", 6)
+                if can_ok and self.spook_style != "fly_away":
+                    add("shelter", 30 * (0.6 + wx.intensity))
+        if wx.kind == "snow":
+            mul("wander", 0.6)
+            mul("flit", 0.5)
+            add("sleep", 10)
+        if wx.kind == "fog":
+            add("look", 14)
+        if wx.windy:
+            mul("flit", 0.3)
+            add("idle" if bird else "look", 8)
+        if wx.hot:
+            mul("wander", 0.5)
+            add("sleep", 22)
+        if wx.night and not self.nocturnal:
+            add("sleep", 10)
+        if self.app.settings["chatty"]:
+            add("weather_talk", 3)
+        return list(o.items())
+
+    def weather_line(self):
+        wx = self.app.weather.now()
+        if not wx:
+            return ""
+        key = wx.key()
+        lines = SPECIES_WEATHER.get(self.id, {}).get(key, []) * 2 + WEATHER_LINES.get(key, [])
+        return random.choice(lines) if lines else ""
 
     def go_dig(self):
         can = self.app.can
@@ -2190,6 +2716,19 @@ class SettingsWindow:
         check(f, "chatty", "Speech bubbles")
         check(f, "real_trash", "Recycle Bin jokes (reads file names only)")
         check(f, "ground", "Mossy taskbar (moss, grass and mushrooms along the taskbar)")
+
+        f = section("Weather")
+        self.wx_choices = [("off", "Off"), ("local", "My location")] + WEATHER_MODES
+        labels = [lab for _, lab in self.wx_choices]
+        self.wx_label = tk.StringVar(value=dict(self.wx_choices).get(s["weather"], "Off"))
+        row = tk.Frame(f, bg=bg)
+        row.pack(fill="x")
+        tk.Label(row, text="Weather:", bg=bg).pack(side="left")
+        tk.OptionMenu(row, self.wx_label, *labels).pack(side="left", padx=4)
+        tk.Button(row, text="Set my location...", command=self.app.place_win.open).pack(side="left", padx=4)
+        place = s["weather_place"] or "not set"
+        tk.Label(f, text=f"My location: {place}", bg=bg, fg="#8a8590").pack(anchor="w")
+        check(f, "weather_sky", "Show rain, snow, fog and wind above the taskbar")
         self.v["style"] = tk.StringVar(value=s["style"])
         row = tk.Frame(f, bg=bg)
         row.pack(fill="x")
@@ -2221,6 +2760,14 @@ class SettingsWindow:
                 except ValueError:
                     val = s[key]
             s[key] = val
+        if hasattr(self, "wx_label"):
+            want = {lab: k for k, lab in self.wx_choices}.get(self.wx_label.get(), "off")
+            if want == "local" and s["weather_lat"] is None:
+                self.app.root.after(100, self.app.place_win.open)
+            else:
+                if want != s["weather"]:
+                    self.app.weather.refresh_now()
+                s["weather"] = want
         self.app.settings_changed()
         self.win.destroy()
 
@@ -2398,8 +2945,10 @@ class AboutWindow:
             "This app isn't affiliated with him, his fans' pages, or any licensed merchandise. "
             "If you ever see him (or any wildlife): admire from afar, and don't feed him.\n\n"
             f"{CREDITS}\n\n"
-            "Privacy: Desktop Pests never connects to the internet and collects nothing. "
-            "Settings and to-dos are stored only on this computer."
+            "Privacy: Desktop Pests collects nothing. It only goes online if you turn on weather for your "
+            "location: then it asks open-meteo.com for the weather at that town about every 30 minutes. "
+            "Settings and to-dos are stored only on this computer.\n\n"
+            "Weather data by Open-Meteo.com (CC BY 4.0)."
         )
         tk.Label(w, text=body, font=ui_font(10), bg=BG, fg=INK, justify="left", wraplength=380).pack(anchor="w")
         tk.Label(w, text="Uninstalling", font=ui_font(10, True), bg=BG, fg=INK).pack(anchor="w", pady=(10, 0))
@@ -2523,6 +3072,9 @@ class App:
         self.reminders = Reminders(self)
         self.settings_win = SettingsWindow(self)
         self.trash = TrashIntel()
+        self.weather = Weather(self)
+        self.place_win = WeatherPlaceWindow(self)
+        self.sky = Sky(self)
         self.ground = Ground(self)
         self.can = TrashCan(self)
         self.can.place_default(self.settings.get("can_x"))
@@ -2627,6 +3179,7 @@ class App:
             c.bubble.hush()
         self.can.win.hide()
         self.ground.clear()
+        self.sky.clear()
 
     def unsnooze(self):
         self.snooze_until = 0.0
@@ -2801,14 +3354,20 @@ class App:
                     c.win.hide()
                     c.bubble.hush()
             self.can.update(dt)
+            self.sky.update()
+            self.sky.step(dt)
             self.ground.update()
             if PREFS["topmost"] and now - self.last_lift > 4:   # stay above other always-on-top windows
                 self.last_lift = now
-                self.ground.lift()                              # the moss first, so the pests stand in front
+                self.sky.lift()                                 # weather and moss first, so the pests stand in front
+                self.ground.lift()
                 wins = [self.can.win] + [c.win for c in self.critters.values()]
                 for w in wins:
                     if w.visible:
                         w.win.lift()
+                for c in list(self.critters.values()) + list(self.flock):    # speech bubbles above everything
+                    if c.bubble.shown:
+                        c.bubble.win.lift()
                 if self.pomo.badge.visible:
                     self.pomo.badge.win.lift()
             if now - self.slow_checked > 0.25:
@@ -2816,7 +3375,9 @@ class App:
                 wall = time.time()
                 self.pomo.tick(wall)
                 self.reminders.tick(wall)
-                self.ground.sync()                      # cheap unless monitors / size / style changed
+                self.weather.tick()
+                self.sky.sync()                         # cheap unless something changed
+                self.ground.sync()
             if now - self.mon_checked > 5:      # monitors plugged in / unplugged / taskbar moved
                 self.mon_checked = now
                 mons, prim = all_work_areas(self.root)
@@ -2840,6 +3401,8 @@ class App:
         v = self.vars
         v["can"] = tk.BooleanVar(value=self.settings["show_can"])
         v["ground"] = tk.BooleanVar(value=self.settings["ground"])
+        v["weather"] = tk.StringVar(value=self.settings["weather"])
+        v["weather_sky"] = tk.BooleanVar(value=self.settings["weather_sky"])
         v["real"] = tk.BooleanVar(value=self.settings["real_trash"])
         v["chat"] = tk.BooleanVar(value=self.settings["chatty"])
         v["top"] = tk.BooleanVar(value=self.settings["topmost"])
@@ -2944,6 +3507,24 @@ class App:
             else:
                 m.add_command(label="Start a dumpster fire", command=self.can.start_fire)
         m.add_checkbutton(label="Mossy taskbar", variable=v["ground"], command=self.toggle_ground)
+        wm = tk.Menu(m, tearoff=0)
+        v["weather"].set(s["weather"])
+        v["weather_sky"].set(s["weather_sky"])
+        wm.add_radiobutton(label="Off", value="off", variable=v["weather"], command=self.set_weather)
+        place = s["weather_place"]
+        wm.add_radiobutton(label=f"My location: {place}" if place else "My location...", value="local",
+                           variable=v["weather"], command=self.set_weather)
+        wm.add_separator()
+        for val, label in WEATHER_MODES:
+            wm.add_radiobutton(label=label, value=val, variable=v["weather"], command=self.set_weather)
+        wm.add_separator()
+        wm.add_command(label="Set my location...", command=self.place_win.open)
+        wm.add_checkbutton(label="Show rain, snow, fog and wind", variable=v["weather_sky"],
+                           command=self.toggle_weather_sky)
+        status = self.weather.status()
+        if status:
+            wm.add_command(label=status, state="disabled")
+        m.add_cascade(label="Weather", menu=wm)
         m.add_checkbutton(label="Let them rummage through my Recycle Bin (names only)", variable=v["real"],
                           command=self.toggle_real, state="normal" if IS_WIN else "disabled")
         m.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
@@ -3028,6 +3609,26 @@ class App:
         self.settings["pests"] = [p for p in self.available if p in staying]
         save_settings(self.settings)
 
+    def weather_changed(self, wx):
+        """Someone remarks on the new weather."""
+        c = random.choice(self.available_critters() or [None])
+        if c is not None and not c.hidden and c.state not in ("announce", "dead", "cower"):
+            c.say(c.weather_line(), 3.0)
+
+    def set_weather(self):
+        val = self.vars["weather"].get()
+        if val == "local" and self.settings["weather_lat"] is None:
+            self.vars["weather"].set(self.settings["weather"])      # stays as it was until a place is chosen
+            self.place_win.open()
+            return
+        self.settings["weather"] = val
+        save_settings(self.settings)
+        self.weather.refresh_now()
+
+    def toggle_weather_sky(self):
+        self.settings["weather_sky"] = self.vars["weather_sky"].get()
+        save_settings(self.settings)
+
     def toggle_ground(self):
         self.settings["ground"] = self.vars["ground"].get()
         save_settings(self.settings)
@@ -3069,6 +3670,7 @@ class App:
                     w.lift()
             except tk.TclError:
                 pass
+        self.sky.restack()
         self.ground.restack()
         save_settings(self.settings)
 
@@ -3143,6 +3745,7 @@ class App:
             return
         self.quitting = True
         self.ground.clear()
+        self.sky.clear()
         self.tray.remove()
         self.pomo.badge.show(False)
         self.disperse_murder()

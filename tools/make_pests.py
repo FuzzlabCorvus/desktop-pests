@@ -1485,9 +1485,13 @@ PAL.update({"0": (34, 58, 38), "1": (56, 94, 50), "2": (84, 128, 60), "3": (128,
 GROUND_W, GROUND_H = 128, 8      # one tile; tiled along the whole taskbar. Bottom row sits on the taskbar's top edge
 
 
-def ground_tile():
+GROUND_VARIANTS = ("moss", "night", "wet", "snow", "leaves")
+
+
+def ground_tile(variant="moss"):
     """Seamless moss, grass, toadstools, glowing mushrooms and pebbles. Drawn three times side by side and outlined,
-    then the middle copy is cut out, so the left and right edges join up without a seam."""
+    then the middle copy is cut out, so the left and right edges join up without a seam.
+    Weather variants: night (brighter glow, fireflies), wet (puddles, droplets), snow, leaves (autumn leaves)."""
     rng = random.Random(7)
     base = [rng.choice((4, 5, 5, 5, 6)) for _ in range(GROUND_W)]
     mounds = [(rng.uniform(0, GROUND_W), rng.uniform(2.5, 5.5), rng.uniform(1.4, 2.4)) for _ in range(11)]
@@ -1497,6 +1501,9 @@ def ground_tile():
     glows = [(33, 0), (37, 1), (80, 0), (118, 1)]
     pebbles = [rng.randrange(GROUND_W) for _ in range(5)]
     flowers = [rng.randrange(GROUND_W) for _ in range(6)]
+    puddles = [(6, 9), (44, 7), (86, 11)]
+    leaves = [(rng.randrange(GROUND_W), rng.choice((3, 4, 5, 6)), rng.choice("j5yX")) for _ in range(26)]
+    flies = [(rng.randrange(GROUND_W), rng.choice((0, 1, 2))) for _ in range(9)]
     wide = Pix(GROUND_W * 3, GROUND_H)
     for k in range(3):
         o = k * GROUND_W
@@ -1526,7 +1533,43 @@ def ground_tile():
             wide.rect(o + x, 5 - tall, o + x, 5, "6")
             wide.rect(o + x - 1, 4 - tall, o + x + 1, 4 - tall, "7")
             wide.set(o + x, 3 - tall, "8")
+            if variant == "night":                     # brighter caps with a glow around them
+                wide.rect(o + x - 1, 4 - tall, o + x + 1, 4 - tall, "8")
+                for gx, gy in ((-2, 4), (2, 4), (0, 2), (-1, 3), (1, 3)):
+                    if (o + x + gx, gy - tall) not in wide.p:
+                        wide.set(o + x + gx, gy - tall, "7")
+        if variant == "wet":
+            for x, w in puddles:
+                wide.rect(o + x, 6, o + x + w, 7, "u")
+                wide.rect(o + x + 1, 6, o + x + w - 2, 6, "q")
+                wide.set(o + x + 2, 7, "m")
+            for x, h, col, lean in blades[::4]:
+                wide.set(o + x + lean, 4 - h, "q")      # droplets on blade tips
+        elif variant == "snow":
+            for x, top in enumerate(base):
+                wide.rect(o + x, top - 1, o + x, 6, "W")
+                wide.set(o + x, 7, "m")
+            for cx, rx, ry in mounds:
+                wide.ellipse(o + cx, 5.4, rx, ry, "W")
+                wide.set(int(o + cx + rx * 0.4), 6, "m")
+            for x, tall in toads:
+                wide.rect(o + x - 2, 2 - tall, o + x + 2, 2 - tall, "W")     # snow on the caps
+            for x, tall in glows:
+                wide.set(o + x, 3 - tall, "W")
+            for x, h, col, lean in blades[::3]:
+                wide.set(o + x, 3, col)                 # a few tips poke through
+        elif variant == "leaves":
+            for x, y, col in leaves:
+                wide.rect(o + x, y, o + x + 1, y, col)
+                if (x + y) % 3 == 0:
+                    wide.set(o + x + 1, y - 1, col)
+    if variant == "night":                             # fireflies (no outline -- added after)
+        pass
     wide.outline()
+    if variant == "night":
+        for k in range(3):
+            for x, y in flies:
+                wide.set(k * GROUND_W + x, y, "Y")
     tile = Pix(GROUND_W, GROUND_H)
     for (x, y), col in wide.p.items():
         if GROUND_W <= x < 2 * GROUND_W:
@@ -1534,14 +1577,19 @@ def ground_tile():
     return tile
 
 
+def ground_frame(variant):
+    return "moss" if variant == "moss" else f"moss_{variant}"
+
+
 def save_ground():
     out = os.path.join(ROOT, "_ground")
     os.makedirs(os.path.join(out, "frames"), exist_ok=True)
-    img = ground_tile().image()
-    img.save(os.path.join(out, "frames", "moss_r.png"))
-    img.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", "moss_l.png"))
-    meta = {"name": "Mossy taskbar", "frame_size": [GROUND_W, GROUND_H],
-            "animations": {"idle": {"fps": 1, "frames": ["moss"]}}}
+    for v in GROUND_VARIANTS:
+        img = ground_tile(v).image()
+        img.save(os.path.join(out, "frames", f"{ground_frame(v)}_r.png"))
+        img.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", f"{ground_frame(v)}_l.png"))
+    anims = {("idle" if v == "moss" else v): {"fps": 1, "frames": [ground_frame(v)]} for v in GROUND_VARIANTS}
+    meta = {"name": "Mossy taskbar", "frame_size": [GROUND_W, GROUND_H], "animations": anims}
     with open(os.path.join(out, "pet.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 

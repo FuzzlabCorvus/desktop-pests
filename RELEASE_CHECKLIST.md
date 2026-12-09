@@ -29,6 +29,14 @@
 - [ ] Sleep and wake the PC. Unplug and replug a monitor.
 - [ ] Start with Windows: on, reboot, off.
 - [ ] Recycle Bin jokes: turn them on with a few deleted files and check the names come through.
+- [ ] Weather > Set my location: search a town, pick it, and check *Now: ...* appears in the Weather menu within
+      a few seconds. Unplug the network: the menu says it couldn't reach the service and the pests carry on.
+- [ ] Each fixed weather mood: rain / storm / snow / fog / windy show their effects above the taskbar, clicks
+      still go through to windows behind them, and CPU stays low with *Always stormy* on.
+- [ ] Mossy taskbar on: it turns wet, snowy and leafy with the weather, and glows at night.
+- [ ] Always on top off: speech bubbles, the moss and the weather band stay behind your other windows.
+- [ ] Windows Firewall / antivirus: the first weather check doesn't trigger a scary prompt. (If it does, mention
+      it on the page.)
 - [ ] All four pests running for an hour: CPU use stays low in Task Manager.
 
 ## itch.io page
@@ -49,8 +57,9 @@
 > hydration & movement reminders · multi-monitor roaming · hides during fullscreen apps ·
 > calm mode & snooze · tray icon
 >
-> **Privacy:** no internet connection, no tracking. Everything stays on your PC. The optional Recycle Bin
-> jokes only read file names.
+> **Privacy:** no tracking, no accounts. The only time it goes online is if you turn on weather for your
+> location: then it checks open-meteo.com for that town's weather about every 30 minutes. Everything else stays
+> on your PC. The optional Recycle Bin jokes only read file names.
 >
 > **"Windows protected your PC"?** The app is free and unsigned, so Windows SmartScreen may warn you on
 > first launch. Click *More info → Run anyway*. VirusTotal scan: [link]. Prefer not to? The source download

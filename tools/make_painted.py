@@ -988,7 +988,10 @@ def save_style(folder, frames, scales, meta, cshift=None):
 GROUND_W = 128     # logical width of one ground tile (8 rows tall), same as the pixel-art tile
 
 
-def ground_strip():
+GROUND_VARIANTS = ("moss", "night", "wet", "snow", "leaves")
+
+
+def ground_strip(variant="moss"):
     """Mossy ground along the taskbar: three identical copies side by side, so the middle one tiles seamlessly.
     Painted on the bottom of a 32-row grid (the ground line is at y=31, like every other frame)."""
     rng = np.random.default_rng(31)
@@ -1001,6 +1004,12 @@ def ground_strip():
     toads = [(14.5, 2.9, 1.5), (61.0, 3.6, 1.8), (99.0, 2.5, 1.3)]
     pebbles = [(rng.uniform(0, GROUND_W), rng.uniform(0.4, 0.7)) for _ in range(7)]
     flowers = [(rng.uniform(0, GROUND_W), rng.uniform(1.8, 3.0)) for _ in range(9)]
+    puddles = [(8.0, 4.5), (47.0, 3.5), (90.0, 5.5)]
+    leaves = [(rng.uniform(0, GROUND_W), rng.uniform(28.6, 30.9), rng.uniform(0, 3.1),
+               rng.choice(["#c8641e", "#b8361f", "#e0a92a", "#8a5a2b"])) for _ in range(34)]
+    flies = [(rng.uniform(0, GROUND_W), rng.uniform(24.6, 27.4)) for _ in range(8)]
+    wet = 0.68 if variant == "wet" else 1.0
+    spec = 0.28 if variant == "wet" else 0.0
     with pk.grid(GROUND_W * 3, 32, pk.BASE_S):
         c = Canvas()
         for k in range(3):
@@ -1010,7 +1019,8 @@ def ground_strip():
             c.paint(band, lit(band, MOSS * 0.62, 0.3 * pk.S, amb=0.5, diff=0.7))
             for (x, r), t in zip(cushions, tints):
                 m = mask_ellipse(o + x, 31.0 - r * 0.45, r * 1.25, r * 0.85)
-                col = lit(m, MOSS * t, 0.45 * pk.S, amb=0.42, diff=0.85, rim=0.35, rim_col=MOSS_LIGHT)
+                col = lit(m, MOSS * t * wet, 0.45 * pk.S, amb=0.42, diff=0.85, rim=0.35, rim_col=MOSS_LIGHT,
+                          spec=spec, shine=14)
                 c.paint(m, col * (1 + 0.28 * noise(pk.S * 0.12, 30))[..., None])
             for px, r in pebbles:
                 pm = mask_ellipse(o + px, 30.7, r * 1.3, r * 0.8)
@@ -1026,6 +1036,8 @@ def ground_strip():
                 c.paint(stem, lit(stem, rgb("#e8e2cc"), 0.12 * pk.S))
                 cap = mask_poly([(x - r, 30.9 - h + 0.15), (x, 30.9 - h - r * 0.85), (x + r, 30.9 - h + 0.15)])
                 c.glaze(blur(cap, pk.S * 0.7), RUNE, 0.45, mode="add")
+                if variant == "night":
+                    c.glaze(blur(cap, pk.S * 1.6), RUNE, 0.6, mode="add")
                 c.paint(cap, lit(cap, rgb("#3fd8c0"), 0.25 * pk.S, amb=0.75, diff=0.5, spec=0.8, shine=8))
             for x, h, r in toads:
                 x += o
@@ -1036,22 +1048,59 @@ def ground_strip():
                 c.paint(cap, lit(cap, rgb("#c63a2e"), 0.3 * pk.S, amb=0.55, diff=0.7, spec=0.6, shine=10))
                 for dx, dy in ((-0.45, -0.2), (0.25, -0.45), (0.6, 0.05)):
                     c.paint(mask_ellipse(x + dx * r, 31.0 - h + dy * r, 0.2, 0.15), rgb("#f6efe0"))
+                if variant == "snow":                        # a cap of snow on each toadstool
+                    sc = mask_ellipse(x, 31.0 - h - r * 0.55, r * 0.95, r * 0.42)
+                    c.paint(sc, lit(sc, rgb("#f4f6fb"), 0.3 * pk.S, amb=0.7, diff=0.5, rim=0.3, rim_col=rgb("#b8c8ff")))
+            if variant == "wet":
+                for x, w in puddles:
+                    pm = mask_ellipse(o + x, 31.25, w, 0.55)
+                    c.paint(pm, lit(pm, rgb("#3a5a86"), 0.2 * pk.S, amb=0.6, diff=0.4, spec=1.0, shine=30))
+                    c.paint(mask_line([(o + x - w * 0.5, 31.05), (o + x + w * 0.2, 31.05)], 0.12, smooth=False),
+                            rgb("#bcd4f4"))
+                drops = [(o + bx + lean, 30.8 - h) for bx, h, lean in blades[::5]]
+                for dx, dy in drops:
+                    c.paint(mask_ellipse(dx, dy, 0.17, 0.2), rgb("#cfe4ff"))
+            elif variant == "snow":
+                for (x, r), t in zip(cushions, tints):
+                    sm = mask_ellipse(o + x, 31.0 - r * 0.5, r * 1.3, r * 0.75)
+                    c.paint(sm, lit(sm, rgb("#eef2fa") * (0.94 + 0.06 * t), 0.5 * pk.S, amb=0.62, diff=0.55,
+                                    rim=0.35, rim_col=rgb("#a9bdf0")))
+                drift = mask_poly([(o - 0.5, 30.2), (o + GROUND_W + 0.5, 30.2), (o + GROUND_W + 0.5, 32.0),
+                                   (o - 0.5, 32.0)], smooth=False)
+                c.paint(drift, lit(drift, rgb("#e4e9f4"), 0.3 * pk.S, amb=0.7, diff=0.4))
+                tips = lines_mask([((o + x, 30.0), (o + x + lean * 0.5, 30.0 - h * 0.45)) for x, h, lean in blades[::4]],
+                                  0.2)
+                c.paint(tips, lit(tips, rgb("#7aa64a"), 0.15 * pk.S, amb=0.7, diff=0.6))
+            elif variant == "leaves":
+                for x, y, ang, col in leaves:
+                    x += o
+                    dx, dy = math.cos(ang) * 0.55, math.sin(ang) * 0.3
+                    lm = mask_poly([(x - dx, y - dy), (x - dy * 0.8, y + dx * 0.5), (x + dx, y + dy),
+                                    (x + dy * 0.8, y - dx * 0.5)])
+                    c.paint(lm, lit(lm, rgb(col), 0.2 * pk.S, amb=0.6, diff=0.7, spec=0.2))
+            elif variant == "night":
+                for x, y in flies:
+                    fm = mask_ellipse(o + x, y, 0.22, 0.22)
+                    c.glaze(blur(fm, pk.S * 0.9), rgb("#ffe680"), 0.9, mode="add")
+                    c.paint(fm, rgb("#ffe46a"))
         return c.finish(OUTLINE)
 
 
 def save_ground(scales):
-    """pets/_ground/styles/painted/: the middle tile of ground_strip() at each scale."""
-    prem = ground_strip()
+    """pets/_ground/styles/painted/: the middle tile of ground_strip() at each scale, for every weather variant."""
     out = os.path.join(ROOT, "_ground", "styles", "painted")
-    for sc in scales:
-        os.makedirs(os.path.join(out, "frames", str(sc)), exist_ok=True)
-        wide = pk.to_sprite(prem, sc, OUTLINE)
-        tile = wide.crop((GROUND_W * sc, 24 * sc, 2 * GROUND_W * sc, 32 * sc))
-        tile.save(os.path.join(out, "frames", str(sc), "moss_r.png"))
-        tile.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", str(sc), "moss_l.png"))
+    for variant in GROUND_VARIANTS:
+        prem = ground_strip(variant)
+        name = "moss" if variant == "moss" else f"moss_{variant}"
+        for sc in scales:
+            os.makedirs(os.path.join(out, "frames", str(sc)), exist_ok=True)
+            wide = pk.to_sprite(prem, sc, OUTLINE)
+            tile = wide.crop((GROUND_W * sc, 24 * sc, 2 * GROUND_W * sc, 32 * sc))
+            tile.save(os.path.join(out, "frames", str(sc), f"{name}_r.png"))
+            tile.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", str(sc), f"{name}_l.png"))
+        print(f"  _ground: painted {name}")
     with open(os.path.join(out, "style.json"), "w", encoding="utf-8") as f:
         json.dump({"name": "Painted", "smooth": True, "scales": scales}, f, indent=2)
-    print("  _ground: painted moss tile")
 
 
 def main():

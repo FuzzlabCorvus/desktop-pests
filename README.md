@@ -82,14 +82,25 @@ fullscreen app waits until you're back.
   **Start a dumpster fire**, which sends every critter on that screen fleeing to the far edge until it burns out.
 - **Mossy taskbar**: moss, grass, toadstools and glowing mushrooms along the top of the taskbar, for the pests to
   stand in. Clicks go straight through it.
+- **Weather** (off by default): the pests react to the weather where you live, or to a mood you pick
+  (*Always rainy*, *snowy*, *foggy*, *windy*, *stormy*, *heatwave*). Rain sends ground pests into the trash and
+  keeps birds grounded; snow and heat slow everyone down; they all have opinions about it. Rain (with splashes),
+  snow, fog and blowing leaves fall in a click-through band just above the taskbar, and the mossy taskbar turns
+  wet, snowy, leafy or glows at night. No lightning flashes, ever. *Show rain, snow, fog and wind* turns the
+  falling effects off if you only want the behaviour.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).
 
 ## Privacy
 
-Desktop Pests never connects to the internet and collects nothing. Settings, to-dos and an error log are
-stored in `%APPDATA%\DesktopPests\`.
+Desktop Pests collects nothing. It only goes online if you set **Weather** to *My location*: then it asks
+[Open-Meteo](https://open-meteo.com) for the current weather at the town you picked, about every 30 minutes.
+Only that town's rough coordinates are sent (rounded to about 1 km). The fixed weather moods (*Always rainy*
+and so on) work offline. Settings, to-dos and an error log are stored in `%APPDATA%\DesktopPests\`.
+
+Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Uninstalling
 

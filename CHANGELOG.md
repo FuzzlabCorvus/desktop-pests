@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0-rc10
+
+- **Weather** (right-click > *Weather*, or Settings > Weather; off by default):
+  - *My location*: type your town, pick it from the matches, and the pests react to the real weather there
+    (from Open-Meteo.com, checked about every 30 minutes; only the town's rough coordinates are sent).
+  - Or pick a fixed mood that works offline: *Always sunny / rainy / stormy / snowy / foggy / windy / a heatwave*.
+  - Pests react: in rain the ground pests shelter in the trash and birds stay grounded; snow and heat slow
+    everyone down and bring on naps; fog brings lots of peering about; day pests get sleepy at night. And they
+    remark on it, with a few species-specific complaints.
+  - Rain (with splashes), snow, fog and blowing leaves in a click-through band just above the taskbar.
+    Calm mode halves them; *Show rain, snow, fog and wind* turns them off. No lightning flashes.
+  - The mossy taskbar turns wet (puddles), snowy, leafy (when windy) or night-glowy, in both art styles.
+- Speech bubbles are re-lifted above the pests, moss and weather with *Always on top* on.
+- A fourth store screenshot (snow day).
+
 ## 1.0.0-rc9
 
 - **Mossy taskbar** (right-click menu, or Settings > General): moss, grass, toadstools and glowing mushrooms along
