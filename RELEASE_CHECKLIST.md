@@ -30,8 +30,11 @@
 - [ ] Recycle Bin jokes: turn them on with a few deleted files and check the names come through.
 - [ ] Weather > Set my location: search a town, pick it, and check *Now: ...* appears in the Weather menu within
       a few seconds. Unplug the network: the menu says it couldn't reach the service and the pests carry on.
-- [ ] Each fixed weather mood: rain / storm / snow / fog / windy show their effects above the taskbar, clicks
-      still go through to windows behind them, and CPU stays low with *Always stormy* on.
+- [ ] Each fixed weather mood fills the screen, clicks still go through to the windows behind, and CPU stays
+      reasonable with *Always stormy*, *Always hailing* and *Always a blizzard* (check Task Manager; if it's
+      heavy, `error.log` should say it switched to the lighter mode).
+- [ ] *Weather over my windows* off: effects only show on the desktop, behind your windows.
+- [ ] Switch *Always rainy* to *Always sunny* in the daytime: a rainbow appears for about a minute and a half.
 - [ ] Mossy taskbar on: it turns wet, snowy and leafy with the weather, and glows at night.
 - [ ] Always on top off: speech bubbles, the moss and the weather band stay behind your other windows.
 - [ ] Windows Firewall / antivirus: the first weather check doesn't trigger a scary prompt. (If it does, mention

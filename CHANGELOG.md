@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0-rc11
+
+- Weather effects now fill the whole screen (each monitor, down to the taskbar), still click-through and behind
+  the pests, with a much wider range:
+  - Rain in three depths with splashes, ripples and drops that sit on the glass and then run down.
+  - Hail that bounces, snow in three depths that slowly piles up along the taskbar, and blizzard gusts.
+  - Soft, dithered clouds and fog banks; sun shafts and twinkling glints on sunny days.
+  - Blowing leaves and litter when it's windy; cherry blossom petals; fireflies and shooting stars at night.
+  - A rainbow when the rain stops in the daytime.
+- New weather moods: cloudy, drizzly, hailing, a blizzard, cherry blossom season and a starry night (13 in all).
+  Real weather also picks up hail and cloud cover.
+- *Weather over my windows* (with *Always on top*), or keep it on the desktop only.
+- If a PC can't keep up, the weather switches itself to a lighter mode (half the particles, fewer frames).
+- New remarks for hail, petals and rainbows.
+
 ## 1.0.0-rc10
 
 - **Weather** (right-click > *Weather*, or Settings > Weather; off by default):

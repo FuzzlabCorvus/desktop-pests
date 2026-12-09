@@ -82,12 +82,15 @@ fullscreen app waits until you're back.
   **Start a dumpster fire**, which sends every critter on that screen fleeing to the far edge until it burns out.
 - **Mossy taskbar**: moss, grass, toadstools and glowing mushrooms along the top of the taskbar, for the pests to
   stand in. Clicks go straight through it.
-- **Weather** (off by default): the pests react to the weather where you live, or to a mood you pick
-  (*Always rainy*, *snowy*, *foggy*, *windy*, *stormy*, *heatwave*). Rain sends ground pests into the trash and
-  keeps birds grounded; snow and heat slow everyone down; they all have opinions about it. Rain (with splashes),
-  snow, fog and blowing leaves fall in a click-through band just above the taskbar, and the mossy taskbar turns
-  wet, snowy, leafy or glows at night. No lightning flashes, ever. *Show rain, snow, fog and wind* turns the
-  falling effects off if you only want the behaviour.
+- **Weather** (off by default): the pests react to the weather where you live, or to a mood you pick:
+  sunny, cloudy, drizzly, rainy, stormy, hailing, snowy, a blizzard, foggy, windy, a heatwave, cherry blossom
+  season or a starry night. Rain sends ground pests into the trash and keeps birds grounded; snow and heat slow
+  everyone down; they all have opinions about it. The effects fill the whole screen, click-through and behind the
+  pests: rain with splashes, ripples and drops running down the glass, bouncing hail, snow that piles up along the
+  taskbar, soft drifting clouds and fog, sun shafts and glints, blowing leaves and litter, falling petals,
+  fireflies and shooting stars at night, and a rainbow when the rain stops. No lightning flashes, ever. Choose
+  whether weather shows over your windows or only on the desktop; calm mode halves it, and it lightens itself
+  automatically on slower PCs. The mossy taskbar turns wet, snowy, leafy or glows at night to match.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).
