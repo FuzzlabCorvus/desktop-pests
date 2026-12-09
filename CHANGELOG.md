@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc5
+
+- Fixed: during Commit Murder, a crow that reached the trash can lid after another crow had taken it would stay at
+  lid height and walk off into thin air. It now flutters down beside the can instead.
+- Safety net: any pest that somehow ends up standing or walking above the ground now drops (or flies) back down.
+
 ## 1.0.0-rc4
 
 - **Commit Murder** (crow only, in its right-click menu): a flock of crows floods the screen, lands on the taskbar,

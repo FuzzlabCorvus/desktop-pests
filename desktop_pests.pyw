@@ -35,7 +35,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc4"
+VERSION = "1.0.0-rc5"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -1013,8 +1013,10 @@ class Critter:
 
     def perch(self):
         can = self.app.can
-        if not can.free():
-            self.land()
+        if not can.free():           # someone beat us to the lid: flutter down beside the can instead
+            side = random.choice((-1, 1))
+            x = min(max(can.x + side * random.uniform(0.6, 1.4) * self.w, self.area[0]), self.area[2] - self.w)
+            self.fly_to(x, self.ground_y())
             return
         can.percher = self
         self.facing = random.choice("rl")
@@ -1087,8 +1089,18 @@ class Critter:
         self.go("alert", 0.45)
 
     # ---- per-frame update
+    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek")
+
     def update(self, dt):
         self.t += dt
+        # safety net: nothing should stand or walk on thin air
+        if self.state in self.GROUNDED and not self.dragging and not self.hidden \
+                and self.y < self.ground_y() - 2 * self.sc:
+            if self.kind == "bird":
+                self.fly_to(self.x, self.ground_y())
+            else:
+                self.vx = self.vy = 0.0
+                self.go("fall")
         if self.temp and self.leave_at and time.monotonic() > self.leave_at \
                 and self.state in ("idle", "walk", "look", "hold", "sleep", "happy"):
             self.leave_at = None
