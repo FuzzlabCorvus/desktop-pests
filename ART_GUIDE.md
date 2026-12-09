@@ -87,7 +87,10 @@ Frame names must match the pest's `pet.json`. These are the standard sets:
 **Trash containers** (`pets/_trashcan/`): for each of `can`, `dumpster` and `bin`, an `<kind>_idle` frame and
 `<kind>_rattle_0` / `_1`; the dumpster also has `dumpster_fire_0`..`3` and `dumpster_smoke_0`..`2`. The
 `"containers"` section of `pets/_trashcan/pet.json` lists them, with each one's menu name and `perch_row` (the row a
-perching bird's feet land on). Container frames (including pests' dig / peek frames) are only ever shown facing
+perching bird's feet land on). A container can set its own `frame_size`: the dumpster is drawn 1.75x bigger
+on a **70x56** frame (feet row 55), so every `dumpster_*` frame, including pests' `dumpster_dig` / `dumpster_peek`
+frames, is 70x56 with the pest at its normal size inside. In the pixel frames a normal-size pest in the dumpster sits
+15 px right and 10 px (dig) or 12 px (peek) down from where it sits in a 40x32 can frame. Container frames (including pests' dig / peek frames) are only ever shown facing
 right, so styles other than pixel art don't need `_l` versions of them.
 
 `pet.json` also sets `top_row` (where speech bubbles appear), `peek_cols` (how far the head pokes out when peeking

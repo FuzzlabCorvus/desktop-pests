@@ -8,12 +8,30 @@ clean dark outline and hard alpha edges -- the desktop window can only do fully-
 fully-transparent pixels, so the outline keeps edges smooth without a coloured fringe.
 """
 import math
+from contextlib import contextmanager
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 S = 16                      # master pixels per logical pixel
 LW, LH = 40, 32             # logical frame size (same as the pixel-art frames)
 W, H = LW * S, LH * S
+BASE_S = S                  # output sizes are always worked out at 16 master px per logical px
+
+
+@contextmanager
+def grid(lw, lh, s):
+    """Temporarily draw on a different grid: lw x lh logical px at s master px each.
+    e.g. grid(40, 32, 28) draws a 40x32 design 1.75x bigger on a 1120x896 canvas,
+    and grid(70, 56, 16) draws normal-size things on that same canvas."""
+    global S, W, H, LW, LH
+    old = (S, W, H, LW, LH)
+    S, LW, LH = s, lw, lh
+    W, H = int(round(lw * s)), int(round(lh * s))
+    try:
+        yield
+    finally:
+        S, W, H, LW, LH = old
 
 LIGHT = np.array([-0.55, -0.72, 0.42])
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
@@ -154,7 +172,7 @@ _noise_cache = {}
 
 
 def noise(sigma, seed=0):
-    key = (sigma, seed)
+    key = (sigma, seed, H, W)
     if key not in _noise_cache:
         rng = np.random.default_rng(1000 + seed)
         n = blur(rng.standard_normal((H, W)).astype(np.float32), sigma)
@@ -169,7 +187,7 @@ _streak_cache = {}
 def streaks(angle_deg, seed=0, length=1.1, width=0.06):
     """Brush-stroke texture: noise smeared along a direction (cached per 10 degrees)."""
     a = int(round(angle_deg / 10.0)) * 10 % 180
-    key = (a, seed, length, width)
+    key = (a, seed, length, width, H, W, S)
     if key not in _streak_cache:
         rng = np.random.default_rng(500 + seed)
         n = rng.standard_normal((H, W)).astype(np.float32)
@@ -283,20 +301,17 @@ class Canvas:
         else:
             self.rgb = self.rgb * (1 - m) + col * m
 
-    def shifted(self, dy_logical):
-        """A copy moved down (or up, if negative) by dy logical pixels."""
-        k = int(round(dy_logical * S))
+    def shifted(self, dy_logical, dx_logical=0.0):
+        """A copy moved down (negative: up) by dy and right (negative: left) by dx logical pixels."""
+        ky, kx = int(round(dy_logical * S)), int(round(dx_logical * S))
         out = Canvas()
-        if k == 0:
-            out.rgb, out.a, out.sil = self.rgb.copy(), self.a.copy(), self.sil.copy()
-            return out
         for name in ("rgb", "a", "sil"):
             src = getattr(self, name)
             dst = np.zeros_like(src)
-            if k > 0:
-                dst[k:] = src[:-k]
-            else:
-                dst[:k] = src[-k:]
+            h, w = src.shape[0], src.shape[1]
+            ys = slice(max(0, ky), min(h, h + ky)), slice(max(0, -ky), min(h, h - ky))
+            xs = slice(max(0, kx), min(w, w + kx)), slice(max(0, -kx), min(w, w - kx))
+            dst[ys[0], xs[0]] = src[ys[1], xs[1]]
             setattr(out, name, dst)
         return out
 
@@ -333,7 +348,8 @@ class Canvas:
 
 def to_sprite(prem_rgba, scale, outline_col, flip=False):
     """Downsample the master to a frame of 40*scale x 32*scale with hard alpha edges."""
-    tw, th = LW * scale, LH * scale
+    tw = int(round(prem_rgba.shape[1] / BASE_S * scale))     # e.g. 40 * scale, or 70 * scale for the big dumpster
+    th = int(round(prem_rgba.shape[0] / BASE_S * scale))
     chans = []
     for i in range(4):
         im = Image.fromarray(np.ascontiguousarray(prem_rgba[..., i]).astype(np.float32), "F")

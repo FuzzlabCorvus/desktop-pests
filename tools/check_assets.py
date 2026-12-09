@@ -77,11 +77,16 @@ def main():
         for a, spec in anims.items():
             if not spec.get("frames") or not spec.get("fps"):
                 errors.append(f"{pid}/pet.json: animation '{a}' needs 'frames' and 'fps'")
+        def size_of(n):
+            """Frames showing a container that has its own frame size (the big dumpster) use that size."""
+            kind = n.split("_")[0]
+            return containers.get(kind, {}).get("frame_size") or (fw, fh)
+
         for n in names:
             for d in "rl":
                 p = os.path.join(folder, "frames", f"{n}_{d}.png")
                 if os.path.exists(p):
-                    check_png(p, (fw, fh))
+                    check_png(p, tuple(size_of(n)))
                 else:
                     errors.append(f"{pid}: missing pixel-art frame frames/{n}_{d}.png")
         styles = os.path.join(folder, "styles")
@@ -101,7 +106,8 @@ def main():
                         for d in ("r" if one_way else "rl"):
                             p = os.path.join(styles, st, "frames", str(sc), f"{n}_{d}.png")
                             if os.path.exists(p):
-                                check_png(p, (fw * sc, fh * sc))
+                                bw, bh = size_of(n)
+                                check_png(p, (bw * sc, bh * sc))
                             else:
                                 warnings.append(f"{pid}/styles/{st}: no size-{sc} {n}_{d}.png (pixel art will be used)")
     for w in warnings[:40]:

@@ -49,12 +49,13 @@ PAL = {
 
 
 class Pix:
-    def __init__(self):
+    def __init__(self, w=None, h=None):
         self.p = {}
+        self.w, self.h = w or W, h or H
 
     def set(self, x, y, c):
         x, y = int(round(x)) if isinstance(x, float) else x, int(round(y)) if isinstance(y, float) else y
-        if 0 <= x < W and 0 <= y < H and c:
+        if 0 <= x < self.w and 0 <= y < self.h and c:
             self.p[(x, y)] = c
 
     def get(self, x, y):
@@ -104,17 +105,17 @@ class Pix:
 
     def shift(self, dx, dy):
         self.p = {(x + dx, y + dy): c for (x, y), c in self.p.items()
-                  if 0 <= x + dx < W and 0 <= y + dy < H}
+                  if 0 <= x + dx < self.w and 0 <= y + dy < self.h}
 
     def outline(self, c="K"):
-        add = [(x, y) for y in range(H) for x in range(W) if (x, y) not in self.p and any(
+        add = [(x, y) for y in range(self.h) for x in range(self.w) if (x, y) not in self.p and any(
             n in self.p for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)))]
         for xy in add:
             self.p[xy] = c
         return self
 
     def image(self):
-        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        img = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0))
         for (x, y), c in self.p.items():
             img.putpixel((x, y), PAL[c] + (255,))
         return img
@@ -295,15 +296,64 @@ def bin_body(c, ox=0, lid="closed"):
         c.rect(12 + ox, 10, 27 + ox, 10, "q")
 
 
+BIG = 1.75                     # the dumpster is drawn 75% bigger than the other containers
+BIG_W, BIG_H = 70, 56
+
+
+class Scaled:
+    """Draws a design made for the 40x32 grid 1.75x bigger into a 70x56 Pix, centred and on the same ground line."""
+
+    def __init__(self, pix):
+        self.pix = pix
+
+    def X(self, x):
+        return 35 + (x - 20) * BIG
+
+    def Y(self, y):
+        return 55 + (y - 31) * BIG
+
+    def rect(self, x0, y0, x1, y1, c):
+        self.pix.rect(round(self.X(x0)), round(self.Y(y0)), round(self.X(x1 + 1)) - 1, round(self.Y(y1 + 1)) - 1, c)
+
+    def set(self, x, y, c):
+        self.rect(x, y, x, y, c)
+
+    def poly(self, pts, c):
+        self.pix.poly([(self.X(x), self.Y(y)) for x, y in pts], c)
+
+    def ellipse(self, cx, cy, rx, ry, color):
+        self.pix.ellipse(self.X(cx), self.Y(cy), rx * BIG, ry * BIG, color)
+
+    def line(self, x0, y0, x1, y1, c, width=2):
+        self.pix.line(self.X(x0), self.Y(y0), self.X(x1), self.Y(y1), c, max(1, round(width * BIG)))
+
+
+def big_pix():
+    return Pix(BIG_W, BIG_H)
+
+
+def paste(dst, src, dx, dy, clip=None):
+    """Copy a (normal-size) layer into a bigger Pix at an offset, optionally only inside (x0, x1, y0, y1)."""
+    for (x, y), col in src.p.items():
+        nx, ny = x + dx, y + dy
+        if clip is None or (clip[0] <= nx <= clip[1] and clip[2] <= ny <= clip[3]):
+            dst.set(nx, ny, col)
+
+
 def container_idle(kind, rattle=0):
+    if kind == "dumpster":
+        c = big_pix()
+        dumpster_body(Scaled(c), ox=rattle)
+        return c.outline()
     c = Pix()
-    (dumpster_body if kind == "dumpster" else bin_body)(c, ox=rattle)
+    bin_body(c, ox=rattle)
     return c.outline()
 
 
 def dumpster_fire(frame):
     """The lid is thrown back and the dumpster is ablaze."""
-    c = Pix()
+    big = big_pix()
+    c = Scaled(big)
     dumpster_body(c, lid="open")
     rnd = [(0.6, 1.0, 0.7, 0.9, 0.5, 0.8, 1.0, 0.6, 0.85), (0.9, 0.6, 1.0, 0.7, 0.85, 0.5, 0.8, 1.0, 0.6),
            (0.7, 0.85, 0.6, 1.0, 0.7, 0.9, 0.6, 0.8, 1.0), (1.0, 0.7, 0.85, 0.6, 1.0, 0.7, 0.9, 0.7, 0.75)][frame]
@@ -319,11 +369,12 @@ def dumpster_fire(frame):
     for (x, y) in ((12, 3), (23, 2), (31, 1)):
         c.set(x - frame, y, "I")
     c.rect(4, 15, 35, 15, "s")                   # glowing rim
-    return c.outline()
+    return big.outline()
 
 
 def dumpster_smoke(frame):
-    c = Pix()
+    big = big_pix()
+    c = Scaled(big)
     dumpster_body(c, lid="open")
     for k, (x, y) in enumerate(((12, 10), (20, 8), (28, 11), (16, 5), (25, 4))):
         yy = y - frame * 2 - (k % 2)
@@ -331,7 +382,7 @@ def dumpster_smoke(frame):
             c.ellipse(x + (frame % 2), yy, 1.8 + k * 0.2, 1.5, "I")
     c.set(14, 13, "s")
     c.set(26, 13, "z")
-    return c.outline()
+    return big.outline()
 
 
 DIG_DY = {"dumpster": 0, "bin": -1}
@@ -341,6 +392,18 @@ PEEK = {"dumpster": (1, (5, 34, 11, 14)), "bin": (-1, (12, 27, 9, 12))}   # face
 def container_dig(frame, rump, kind):
     if kind == "can":
         return can_dig(frame, rump)
+    if kind == "dumpster":       # a normal-size critter in the big dumpster's opening
+        big = big_pix()
+        ox = (0, 1, 0, -1)[frame]
+        dumpster_body(Scaled(big), ox=ox, lid="open")
+        r = Pix()
+        rump(r, ox, frame)
+        paste(big, r, 15, 10)
+        d = Pix()
+        for name, x, y in DEBRIS[frame]:
+            draw_item(d, name, x, y)
+        paste(big, d, 15, 10)
+        return big.outline()
     c = Pix()
     ox = (0, 1, 0, -1)[frame]
     (dumpster_body if kind == "dumpster" else bin_body)(c, ox=ox, lid="open")
@@ -356,6 +419,15 @@ def container_dig(frame, rump, kind):
 def container_peek(eyes, face, kind):
     if kind == "can":
         return can_peek(eyes, face)
+    if kind == "dumpster":
+        big = big_pix()
+        sc = Scaled(big)
+        dumpster_body(sc, lid="raised")
+        f = Pix()
+        face(f, eyes)
+        clip = (round(sc.X(5)), round(sc.X(35)) - 1, round(sc.Y(11)), round(sc.Y(15)) - 1)
+        paste(big, f, 15, 12, clip)
+        return big.outline()
     c = Pix()
     (dumpster_body if kind == "dumpster" else bin_body)(c, lid="raised")
     dy, (x0, x1, y0, y1) = PEEK[kind]
@@ -385,7 +457,7 @@ for _k in ("dumpster", "bin"):
 
 CONTAINERS = {
     "can": {"name": "Classic can", "perch_row": 7},
-    "dumpster": {"name": "Dumpster", "perch_row": 11, "fire": True},
+    "dumpster": {"name": "Dumpster", "perch_row": 21, "fire": True, "frame_size": [BIG_W, BIG_H]},
     "bin": {"name": "Wheelie bin", "perch_row": 8},
 }
 

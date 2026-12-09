@@ -15,6 +15,8 @@ import sys
 import numpy as np
 from PIL import Image
 
+import paintkit as pk
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paintkit import (S, W, H, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_line, taper_poly, feather,
                       rotate, mirror_x, blur, noise, streaks, lines_mask, polys_mask, catmull, to_sprite, preview)
@@ -475,7 +477,7 @@ PARCH = rgb("#e8d8b0")
 
 def cylinder_shade(mask, x_left, x_right, base, ribs=0, rib_depth=0.18, spec=0.6, spec_col=(1, 1, 1)):
     """Shading for a front-facing cylinder between x_left..x_right (logical), lit from the upper left."""
-    xs = (np.arange(W, dtype=np.float32) + 0.5) / S
+    xs = (np.arange(pk.W, dtype=np.float32) + 0.5) / pk.S
     u = np.clip((xs - (x_left + x_right) / 2) / ((x_right - x_left) / 2), -0.999, 0.999)
     nz = np.sqrt(1 - u * u)
     diff = np.clip(-0.62 * u + 0.78 * nz, 0, 1)
@@ -485,7 +487,7 @@ def cylinder_shade(mask, x_left, x_right, base, ribs=0, rib_depth=0.18, spec=0.6
         shade = shade * (1 - rib_depth * (0.5 + 0.5 * np.cos(u * math.pi * ribs)) ** 3)
     col = np.asarray(base, np.float32)[None, None, :] * shade[None, :, None] + \
         np.asarray(spec_col, np.float32)[None, None, :] * s[None, :, None]
-    return np.broadcast_to(col, (H, W, 3)) * mask[..., None]
+    return np.broadcast_to(col, (pk.H, pk.W, 3)) * mask[..., None]
 
 
 def draw_lid(c, o, dy=0.0, tilt=0.0):
@@ -532,7 +534,7 @@ def trash_can(rattle=0.0, shift=0.0, lid="on", behind=None, in_gap=None, after=N
     scratches = [((x, y), (x + rng0.uniform(-0.8, 0.8), y + rng0.uniform(0.3, 1.2)))
                  for x, y in zip(rng0.uniform(11.5, 28.5, 40) + o, rng0.uniform(15, 29, 40))]
     c.paint(lines_mask(scratches, 0.05) * bm, rgb("#9aa6b4"), 0.25, silhouette=False)
-    grime_y = np.clip(((np.arange(H, dtype=np.float32) / S) - 22) / 8, 0, 1)[:, None]
+    grime_y = np.clip(((np.arange(pk.H, dtype=np.float32) / pk.S) - 22) / 8, 0, 1)[:, None]
     c.glaze(bm * grime_y * (0.6 + 0.4 * noise(S * 1.5, 13)), rgb("#3b3326"), 0.55, mode="mix")
     # rust drips under the bands
     rng = np.random.default_rng(5)
@@ -588,7 +590,7 @@ def trash_can(rattle=0.0, shift=0.0, lid="on", behind=None, in_gap=None, after=N
     c.texture(0.05, seed=21)
     prem = c.finish(OUTLINE)
     if rattle:
-        prem = rotate_master(prem, rattle, (20 + o) * S, 30 * S)
+        prem = rotate_master(prem, rattle, (20 + o) * pk.S, 30 * pk.S)
     return prem
 
 
@@ -702,7 +704,7 @@ def wear(c, m, o, seed, rust_spots=6, x0=5, x1=35, y0=15, y1=29):
         c.glaze(spot, RUST, 0.8, mode="mix")
         c.glaze(blur(mask_line([(x, y), (x + rng.uniform(-0.2, 0.2), y + rng.uniform(1, 3))], 0.3), S * 0.2) * m,
                 RUST, 0.45, mode="mix")
-    grime_y = np.clip(((np.arange(H, dtype=np.float32) / S) - 22) / 8, 0, 1)[:, None]
+    grime_y = np.clip(((np.arange(pk.H, dtype=np.float32) / pk.S) - 22) / 8, 0, 1)[:, None]
     c.glaze(m * grime_y * (0.6 + 0.4 * noise(S * 1.5, 13)), rgb("#2e2a20"), 0.5, mode="mix")
 
 
@@ -776,7 +778,17 @@ def smoke_layer(c, frame, x0=8, x1=32, base_y=13.5):
         c.paint(m, lit(m, SMOKE * rng.uniform(0.85, 1.1), 0.8 * S, amb=0.6, diff=0.5, rim=0.3, rim_col=MOON))
 
 
-def dumpster(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, fire=None, smoke=None, inside=None):
+DUMPSTER_SCALE = 1.75          # drawn 75% bigger than the other containers, on a 70x56 frame
+
+
+def dumpster(**kw):
+    """Painted fantasy dumpster, 1.75x the size of the other containers (70x56 frame).
+    Hooks (inside / in_gap / after) are called on the big canvas; see painted_mammals.big_layer."""
+    with pk.grid(40, 32, pk.BASE_S * DUMPSTER_SCALE):
+        return _dumpster(**kw)
+
+
+def _dumpster(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, fire=None, smoke=None, inside=None):
     """Painted fantasy dumpster. lid: closed | off (thrown back) | raised. fire/smoke: animation frame or None."""
     c = Canvas()
     o = shift
@@ -832,7 +844,7 @@ def dumpster(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, fire=
     c.texture(0.05, seed=23)
     prem = c.finish(OUTLINE)
     if rattle:
-        prem = rotate_master(prem, rattle, (20 + o) * S, 30 * S)
+        prem = rotate_master(prem, rattle, (20 + o) * pk.S, 30 * pk.S)
     return prem
 
 
@@ -900,7 +912,7 @@ def wheelie_bin(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, in
     c.texture(0.05, seed=25)
     prem = c.finish(OUTLINE)
     if rattle:
-        prem = rotate_master(prem, rattle, (20 + o) * S, 30 * S)
+        prem = rotate_master(prem, rattle, (20 + o) * pk.S, 30 * pk.S)
     return prem
 
 
@@ -921,10 +933,14 @@ CONTAINER_PREFIXES = ("can_", "dumpster_", "bin_")
 
 
 def container_shift():
-    """How far to lower every frame that shows a trash container, so containers never jump between frames."""
-    m = trash_can()
-    rows = np.nonzero(m[..., 3].max(axis=1) >= 0.5)[0]
-    return int(round((pixel_ground("_trashcan", "can_idle") - (rows.max() + 1) / S) * S))
+    """How far to lower every frame that shows each trash container (can / dumpster / bin), so each sits on
+    exactly the pixel-art ground line and never jumps between its frames."""
+    out = {}
+    for kind, make in (("can", trash_can), ("dumpster", dumpster), ("bin", wheelie_bin)):
+        m = make()
+        rows = np.nonzero(m[..., 3].max(axis=1) >= 0.5)[0]
+        out[kind] = int(round((pixel_ground("_trashcan", f"{kind}_idle") - (rows.max() + 1) / pk.BASE_S) * pk.BASE_S))
+    return out
 
 
 def save_style(folder, frames, scales, meta, cshift=None):
@@ -942,7 +958,7 @@ def save_style(folder, frames, scales, meta, cshift=None):
         prem = ref_master if name == ref else make()
         shift = own_shift
         if cshift is not None and name.startswith(CONTAINER_PREFIXES):
-            shift = cshift
+            shift = cshift[name.split("_")[0]]
         if shift > 0:                      # move down; whatever falls off the bottom is cropped
             prem = np.concatenate([np.zeros((shift,) + prem.shape[1:], prem.dtype), prem[:-shift]], axis=0)
         elif shift < 0:

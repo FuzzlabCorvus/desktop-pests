@@ -8,8 +8,12 @@
     },
     "dumpster": {
       "name": "Dumpster",
-      "perch_row": 11,
-      "fire": true
+      "perch_row": 21,
+      "fire": true,
+      "frame_size": [
+        70,
+        56
+      ]
     },
     "bin": {
       "name": "Wheelie bin",

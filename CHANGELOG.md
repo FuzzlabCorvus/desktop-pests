@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc8
+
+- The Dumpster is now 75% bigger, so it's properly dumpster-sized next to the pests (in both art styles). Pests stay
+  their normal size when they dig or hide in it, and birds perch along its wider lid. Switching containers keeps the
+  container centred where it was.
+
 ## 1.0.0-rc7
 
 - Three trash containers to choose from (right-click > *Trash container*): the **Classic can**, a **Dumpster** and a

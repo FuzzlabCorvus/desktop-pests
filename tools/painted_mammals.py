@@ -12,6 +12,7 @@ import numpy as np
 from paintkit import (S, W, H, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_line, taper_poly, blur, streaks,
                       lines_mask, polys_mask, rotate)
 import make_painted as MP
+import paintkit as PK
 
 OUTLINE = MP.OUTLINE
 MOON = MP.MOON
@@ -680,8 +681,19 @@ def face_in_dark(c, o, gap, eyes):
 
 
 # where each container's opening is, relative to the classic can (logical px, + = lower)
-DIG_DY = {"can": 0.0, "dumpster": 2.0, "bin": 0.0}
-PEEK_DY = {"can": 0.0, "dumpster": 1.7, "bin": -0.5}
+DIG_DY = {"can": 0.0, "bin": 0.0}
+PEEK_DY = {"can": 0.0, "bin": -0.5}
+# the big dumpster (70x56 frame): where a normal-size critter goes, as (dx, dy) on that frame
+BIG_DIG = (15.5, 11.6)
+BIG_PEEK = (15.5, 11.2)
+
+
+def big_layer(draw, dx, dy):
+    """Paint something at normal size on the big dumpster's 70x56 canvas, then move it by (dx, dy)."""
+    with PK.grid(70, 56, PK.BASE_S):
+        layer = Canvas()
+        draw(layer)
+        return layer.shifted(dy, dx)
 
 
 def can_dig(frame, kind="can"):
@@ -700,7 +712,10 @@ def can_dig(frame, kind="can"):
         rump(layer, o2, frame)
         c.merge(layer.shifted(DIG_DY[kind]))
     if kind == "dumpster":
-        return MP.dumpster(shift=o, lid="off", inside=inside, after=after, rattle=tilt * 0.5)
+        k = MP.DUMPSTER_SCALE
+        return MP.dumpster(shift=o, lid="off", rattle=tilt * 0.5,
+                           inside=lambda c, o2: c.merge(big_layer(lambda L: rump(L, o2 * k, frame), *BIG_DIG)),
+                           after=lambda c, o2: c.merge(big_layer(lambda L: debris(L, frame), *BIG_DIG)))
     if kind == "bin":
         return MP.wheelie_bin(shift=o, lid="off", inside=inside, after=after, rattle=tilt)
     return MP.trash_can(shift=o, lid="off", after=after, rattle=tilt)
@@ -709,10 +724,14 @@ def can_dig(frame, kind="can"):
 def can_peek(eyes, kind="can"):
     def in_gap(c, o, gap):
         layer = Canvas()
-        face_in_dark(layer, o, np.ones((H, W), np.float32), eyes)
+        face_in_dark(layer, o, np.ones((PK.H, PK.W), np.float32), eyes)
         c.merge(layer.shifted(PEEK_DY[kind]), clip=gap)
+
+    def big_gap(c, o, gap):
+        layer = big_layer(lambda L: face_in_dark(L, o, np.ones((PK.H, PK.W), np.float32), eyes), *BIG_PEEK)
+        c.merge(layer, clip=gap)
     if kind == "dumpster":
-        return MP.dumpster(lid="raised", in_gap=in_gap)
+        return MP.dumpster(lid="raised", in_gap=big_gap)
     if kind == "bin":
         return MP.wheelie_bin(lid="raised", in_gap=in_gap)
     return MP.trash_can(lid="raised", in_gap=in_gap)

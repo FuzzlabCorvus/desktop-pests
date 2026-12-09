@@ -35,7 +35,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc7"
+VERSION = "1.0.0-rc8"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -532,12 +532,13 @@ class TrashCan:
     def __init__(self, app):
         self.app = app
         self.s = Sprites("_trashcan", app.scale, app.settings["style"])
-        self.win = SpriteWindow(app.root, self.s.w, self.s.h)
+        self.win = SpriteWindow(app.root, self.s.w, self.s.h)      # resized per container in fit_window()
         self.anim = Anim(self.s)
         self.kind = app.settings.get("container", "can")
         if self.kind not in self.containers():
             self.kind = "can"
         self.anim.play(f"{self.kind}_idle")
+        self.fit_window()
         self.occ_anim = None
         self.fire_until = 0.0       # dumpster fire
         self.smoke_until = 0.0
@@ -556,11 +557,25 @@ class TrashCan:
         lbl.bind("<Button-3>", lambda e: app.open_menu(e, self.occupant or self.percher or app.any_critter()))
 
     def rescale(self):
+        cx = self.cx()
         self.s.load(self.app.scale, self.app.settings["style"])
-        self.win.resize(self.s.w, self.s.h)
+        self.fit_window()
+        self.x = cx - self.win.w / 2
         if self.occ_anim:
             self.win.img = None
         self.ground()
+
+    def fit_window(self):
+        """The dumpster is bigger than the other containers, so the window is sized per container."""
+        fw, fh = self.containers().get(self.kind, {}).get("frame_size") or self.s.meta["frame_size"]
+        self.win.resize(fw * self.s.scale, fh * self.s.scale)
+
+    def cx(self):
+        return self.x + self.win.w / 2
+
+    def spot_for(self, critter):
+        """Window x that centres a critter on the container."""
+        return self.cx() - critter.w / 2
 
     def place_default(self, saved_x):
         a = self.app.area
@@ -600,7 +615,11 @@ class TrashCan:
             self.occupant.evict()
         if self.percher:
             self.percher.evict()
+        cx = self.cx()
         self.kind = kind
+        self.fit_window()
+        self.x = cx - self.win.w / 2
+        self.ground()
         self.win.img = None
         self.rattle(0.4)
 
@@ -998,9 +1017,9 @@ class Critter:
             self.go("idle", 2)
             return
         if self.can_style == "perch":
-            self.fly_to(can.x, can.perch_y(self.sc), then=self.perch)
+            self.fly_to(can.spot_for(self), can.perch_y(self.sc), then=self.perch)
         else:
-            self.walk_to(can.x, then=lambda: self.enter_can("dig"), clamp=False)
+            self.walk_to(can.spot_for(self), then=lambda: self.enter_can("dig"), clamp=False)
 
     def nap(self):
         self.anim.play("sleep")
@@ -1012,7 +1031,7 @@ class Critter:
             self.fly_away()
             return
         if self.can_style == "dig" and self.can_here() and random.random() < 0.6:
-            self.walk_to(self.app.can.x, run=True, then=lambda: self.enter_can("hide"), clamp=False)
+            self.walk_to(self.app.can.spot_for(self), run=True, then=lambda: self.enter_can("hide"), clamp=False)
             return
         if self.spook_style == "play_dead":
             self.play_dead()
@@ -1061,9 +1080,10 @@ class Critter:
         self.hidden = False
         self.area = can.area
         side = random.choice((-1, 1))
-        x = can.x + side * self.w * 0.7
+        reach = can.win.w / 2 + self.w * 0.2           # step out beside the container, whatever its size
+        x = can.spot_for(self) + side * reach
         if x < self.area[0] or x > self.area[2] - self.w:
-            side, x = -side, can.x - side * self.w * 0.7
+            side, x = -side, can.spot_for(self) - side * reach
         self.x, self.y = x, self.ground_y()
         self.facing = "r" if side > 0 else "l"
         self.win.unhide()
@@ -1083,7 +1103,8 @@ class Critter:
         can = self.app.can
         if not can.free():           # someone beat us to the lid: flutter down beside the can instead
             side = random.choice((-1, 1))
-            x = min(max(can.x + side * random.uniform(0.6, 1.4) * self.w, self.area[0]), self.area[2] - self.w)
+            x = can.spot_for(self) + side * (can.win.w / 2 + random.uniform(0.1, 0.8) * self.w)
+            x = min(max(x, self.area[0]), self.area[2] - self.w)
             self.fly_to(x, self.ground_y())
             return
         can.percher = self
@@ -1207,7 +1228,7 @@ class Critter:
         self.prey = None
         self.bubble.on_dismiss = None
         a = self.area
-        right = (can.x + can.win.w / 2) < (a[0] + a[2]) / 2
+        right = can.cx() < (a[0] + a[2]) / 2
         margin = random.uniform(0, self.w * 3.0)
         tx = a[2] - self.w - margin if right else a[0] + margin
         self.say(self.line("fire") or random.choice(self.FIRE_LINES), 2.0, reply=True)
@@ -1220,7 +1241,7 @@ class Critter:
 
     def cower(self):
         can = self.app.can
-        self.facing = "r" if (can.x + can.win.w / 2) > self.x else "l"     # keep an eye on it
+        self.facing = "r" if can.cx() > self.x + self.w / 2 else "l"     # keep an eye on it
         self.anim.play("alert")
         self.go("cower", 999)
 
@@ -1274,7 +1295,7 @@ class Critter:
     def bubble_anchor(self):
         can = self.app.can
         if self.state == "in_can":
-            return can.x + can.win.w / 2, can.y + 4 * can.s.scale, can.area
+            return can.cx(), can.y + 4 * can.s.scale, can.area
         top = self.s.meta.get("top_row", 4) * self.sc
         return self.x + self.w / 2, self.y + self.yoff + top, self.area
 
@@ -1336,7 +1357,7 @@ class Critter:
 
     def do_perch(self, dt):
         can = self.app.can
-        self.x, self.y = can.x, can.perch_y(self.sc)     # ride along if the can moves
+        self.x, self.y = can.spot_for(self), can.perch_y(self.sc)     # ride along if the can moves
         if self.app.settings["chatty"] and random.random() < dt * 0.3:
             self.say(self.line("dig"), 1.5)
         if random.random() < dt * 0.8:
@@ -1348,7 +1369,7 @@ class Critter:
 
     def do_perch_loot(self, dt):
         can = self.app.can
-        self.x, self.y = can.x, can.perch_y(self.sc)
+        self.x, self.y = can.spot_for(self), can.perch_y(self.sc)
         if self.t > self.dur:
             self.leave_perch()
 
@@ -1418,8 +1439,8 @@ class Critter:
             self.vx = self.vy = 0
             can = self.app.can
             if self.can_style == "dig" and self.can_here() and \
-                    abs(self.center()[0] - (can.x + can.win.w / 2)) < can.win.w * 0.3:
-                self.x = can.x
+                    abs(self.center()[0] - can.cx()) < can.win.w * 0.3:
+                self.x = can.spot_for(self)
                 self.enter_can("hide")
                 return
             if hard and self.spook_style == "play_dead":
