@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-rc12
+
+- Every pest can be sent home, including the last one. Desktop Pests keeps running in the tray: click the tray
+  icon (or right-click the trash can) to bring them back or quit. The first time everyone leaves, a quiet
+  notification says where the app went, and it remembers an empty line-up next time it starts.
+- With no pests out, reminders and Pomodoro messages arrive as quiet tray notifications instead of being lost.
+
 ## 1.0.0-rc11
 
 - Weather effects now fill the whole screen (each monitor, down to the taskbar), still click-through and behind

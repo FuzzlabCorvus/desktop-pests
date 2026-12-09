@@ -33,6 +33,8 @@
 - [ ] Each fixed weather mood fills the screen, clicks still go through to the windows behind, and CPU stays
       reasonable with *Always stormy*, *Always hailing* and *Always a blizzard* (check Task Manager; if it's
       heavy, `error.log` should say it switched to the lighter mode).
+- [ ] Send every pest home: a tray notification appears once, reminders keep arriving as notifications, the
+      tray icon's menu brings pests back, and restarting the app starts with no pests.
 - [ ] *Weather over my windows* off: effects only show on the desktop, behind your windows.
 - [ ] Switch *Always rainy* to *Always sunny* in the daytime: a rainbow appears for about a minute and a half.
 - [ ] Mossy taskbar on: it turns wet, snowy and leafy with the weather, and glows at night.

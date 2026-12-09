@@ -38,7 +38,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc11"
+VERSION = "1.0.0-rc12"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -3196,6 +3196,21 @@ class Tray:
     def _notify(self, action):
         return bool(_shell32.Shell_NotifyIconW(action, ctypes.byref(self._data())))
 
+    def balloon(self, title, text):
+        """A quiet Windows notification from the tray icon (used when no pest is around to say it)."""
+        if not self.ok:
+            return False
+        try:
+            nid = self._data()
+            nid.uFlags |= 0x10                              # NIF_INFO
+            nid.szInfo = text[:255]
+            nid.szInfoTitle = title[:63]
+            nid.dwInfoFlags = 0x1 | 0x10                   # NIIF_INFO | NIIF_NOSOUND
+            return bool(_shell32.Shell_NotifyIconW(1, ctypes.byref(nid)))   # NIM_MODIFY
+        except Exception as e:
+            log_error(f"tray balloon: {e}")
+            return False
+
     def _wndproc(self, hwnd, msg, wparam, lparam):
         try:
             if msg == self.CALLBACK:
@@ -3444,6 +3459,8 @@ class App:
             except tk.TclError:
                 self.menu_anchor = None
         self.tray = Tray(self)
+        self.told_empty = False
+        self.can_bubble = None
         self.last = time.monotonic()
         self.last_lift = 0.0
         self.fs_checked = 0.0
@@ -3456,9 +3473,15 @@ class App:
         self.root.after(TICK_MS, self.tick)
 
     def spawn_initial(self):
-        wanted = [p for p in self.settings["pests"] if p in self.available] or self.available[:1]
+        wanted = [p for p in self.settings["pests"] if p in self.available]
+        if not wanted and self.settings["pests"]:          # saved names that no longer exist: bring one back
+            wanted = self.available[:1]
+        if not wanted and not self.can_run_empty():         # no tray icon and no can: there'd be no way back
+            wanted = self.available[:1]
         for pid in wanted:
             self.add_critter(pid, greet=True)
+        if not wanted:
+            self.root.after(1500, self.all_gone_notice)
         if self.settings["real_trash"]:
             self.trash.refresh(force=True)
         self.reminders.reschedule()
@@ -3546,6 +3569,13 @@ class App:
     def announce(self, key, lines, seconds=25, **fmt):
         cands = [c for c in self.available_critters() if c.state != "announce"]
         if not cands:
+            # nobody out at all (every pest sent home): the reminder comes from the tray icon instead
+            if not any(not c.departing for c in self.critters.values()) and not self.snoozed():
+                try:
+                    text = random.choice(lines).format(**fmt)
+                except (KeyError, IndexError, ValueError):
+                    text = random.choice(lines)
+                return self.tray.balloon(APP_NAME, text)
             return False
         c = self.nearest_to_pointer(cands)
         try:
@@ -3689,6 +3719,8 @@ class App:
                     c.win.hide()
                     c.bubble.hush()
             self.can.update(dt)
+            if self.can_bubble is not None and self.can_bubble.until:
+                self.can_bubble.follow(self.can.cx(), self.can.y + 4 * self.can.s.scale, self.can.area)
             self.sky.update()
             self.sky.step(dt)
             self.ground.update()
@@ -3933,9 +3965,10 @@ class App:
                 self.add_critter(pid)
         else:
             staying_now = [p for p, c in self.critters.items() if not c.departing]
-            if staying_now == [pid]:
+            if staying_now == [pid] and not self.can_run_empty():
                 self.vars["pest_" + pid].set(True)
-                self.critters[pid].say("I'm the last one. use Quit to close.", 2.5, force=True)
+                self.critters[pid].say("I'm the last one (and there's no tray icon). use Quit to close.", 3,
+                                       force=True)
                 return
             c = self.critters.get(pid)
             if c and not c.departing:
@@ -3946,6 +3979,30 @@ class App:
         staying = {p for p, c in self.critters.items() if not c.departing}
         self.settings["pests"] = [p for p in self.available if p in staying]
         save_settings(self.settings)
+        if not staying:
+            self.root.after(2500, self.all_gone_notice)
+
+    def can_run_empty(self):
+        """With no pests out, the tray icon (or the trash can's right-click menu) is the way back."""
+        return self.tray.ok or self.settings["show_can"]
+
+    def can_say(self, text, seconds=8.0):
+        """The trash can itself says something (when no pest is around and there's no tray icon)."""
+        if not self.settings["show_can"]:
+            return
+        if self.can_bubble is None:
+            self.can_bubble = Bubble(self.root, owner=self.can.win)
+        self.can_bubble.say(text, seconds)
+
+    def all_gone_notice(self):
+        """Once per session: say where the app went when every pest has been sent home."""
+        if self.told_empty or self.quitting or any(not c.departing for c in self.critters.values()):
+            return
+        self.told_empty = True
+        msg = ("All the pests have gone home, but Desktop Pests is still running. Click the tray icon to bring "
+               "them back (or to quit).")
+        if not self.tray.balloon(APP_NAME, msg) and self.settings["show_can"]:
+            self.can_say("everyone went home. right-click me to call them back.")
 
     def weather_changed(self, wx):
         """Someone remarks on the new weather."""
