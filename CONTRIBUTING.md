@@ -15,7 +15,7 @@ Not sure where to start? Look for issues labelled **good first issue** or **art 
 ## Running it
 
 ```
-git clone <this repo>
+git clone https://github.com/FuzzlabCorvus/desktop-pests.git
 cd desktop-pests
 pythonw desktop_pests.pyw        # Windows (or double-click run.bat)
 python3 desktop_pests.pyw        # macOS / Linux: works, but without see-through windows

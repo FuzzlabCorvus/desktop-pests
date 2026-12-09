@@ -1,7 +1,7 @@
 # Credits
 
 ## Project lead
-- [YOUR NAME]
+- FUZZLAB Interactive
 
 ## Art
 - Pixel art and Painted style (all pests and the trash can): generated with AI assistance (Claude, by Anthropic),

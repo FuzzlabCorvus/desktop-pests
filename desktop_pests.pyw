@@ -40,7 +40,7 @@ TICK_MS = 30
 APP_NAME = "Desktop Pests"
 VERSION = "1.0.0-rc10"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
-AUTHOR = ""                # your name / studio, shown in the About box
+AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
            "Built with Python and Tkinter.")
 FEET_ROW = 29              # sprite row critters stand on

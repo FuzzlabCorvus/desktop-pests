@@ -1,8 +1,7 @@
 # Release checklist (itch.io)
 
 ## Before you build
-- [ ] Put your name in `LICENSE` (replace `[YOUR NAME]`).
-- [ ] In `desktop_pests.pyw`, set `AUTHOR` (shown in About). Once your itch page exists, also set `ITCH_URL`.
+- [ ] Once your itch page exists, set `ITCH_URL` in `desktop_pests.pyw` (adds a button to the About box).
 - [ ] Bump `VERSION` in `desktop_pests.pyw` for each upload and add a `CHANGELOG.md` entry.
 
 ## Build
