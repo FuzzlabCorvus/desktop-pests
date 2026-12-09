@@ -1,0 +1,20 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tool dependencies
+        run: pip install pillow numpy
+      - name: Code compiles
+        run: python -m py_compile desktop_pests.pyw tools/*.py
+      - name: Art checks (sizes, transparency, frame names)
+        run: python tools/check_assets.py

@@ -1,0 +1,202 @@
+{
+  "name": "Possum",
+  "kind": "ground",
+  "spook": "play_dead",
+  "can": "dig",
+  "nocturnal": true,
+  "grab": [
+    0.5,
+    0.02
+  ],
+  "top_row": 11,
+  "peek_cols": 24,
+  "speeds": {
+    "walk": 40,
+    "run": 150
+  },
+  "lines": {
+    "hello": [
+      "hsss... hi.",
+      "*possum has entered your computer*",
+      "it's me, a possum. don't scream"
+    ],
+    "pet": [
+      "*happy hiss*",
+      "♥",
+      "*cautious sniff*",
+      "ok I like you"
+    ],
+    "dig": [
+      "*rummage*",
+      "*crunch crunch*",
+      "*sniff sniff sniff*"
+    ],
+    "loot_real": [
+      "ate \"{f}\". no regrets.",
+      "\"{f}\"... I will eat this",
+      "mmm, \"{f}\". vintage.",
+      "\"{f}\" is mine. it lives in my pouch now"
+    ],
+    "loot_junk": [
+      "ate a tick. you're welcome.",
+      "a rotten apple. delicacy.",
+      "old cat food. score!",
+      "some kind of peel",
+      "ate a slug. 5 stars."
+    ],
+    "spook": [
+      "*HISS*",
+      "!!"
+    ],
+    "dead": [
+      "*plays dead*",
+      "(I'm dead)",
+      "x_x"
+    ],
+    "still_dead": [
+      "(still dead)",
+      "(very dead)",
+      "(do not poke the dead)"
+    ],
+    "revive": [
+      "...is it gone?",
+      "*cautious sniff*",
+      "I live again"
+    ],
+    "grabbed": [
+      "*dangles*",
+      "this is my natural state",
+      "hsss"
+    ],
+    "land": [
+      "*faints*"
+    ],
+    "wake": [
+      "...hsss",
+      "five more hours"
+    ],
+    "evicted": [
+      "*HISS*",
+      "this is MY can now"
+    ],
+    "back": [
+      "...is it over?"
+    ],
+    "bye": [
+      "*scurries away at 3 km/h*"
+    ],
+    "water": [
+      "drink water. or I'll play dead. out of disappointment."
+    ],
+    "move": [
+      "move a little. or play dead. your choice. (please move)"
+    ]
+  },
+  "animations": {
+    "idle": {
+      "fps": 2,
+      "frames": [
+        "idle_0",
+        "idle_1",
+        "idle_0",
+        "idle_1",
+        "idle_blink"
+      ]
+    },
+    "walk": {
+      "fps": 7,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "run": {
+      "fps": 14,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "happy": {
+      "fps": 4,
+      "frames": [
+        "happy_0",
+        "happy_1"
+      ]
+    },
+    "alert": {
+      "fps": 1,
+      "frames": [
+        "alert"
+      ]
+    },
+    "stand": {
+      "fps": 1.5,
+      "frames": [
+        "stand_0",
+        "stand_1",
+        "stand_0",
+        "stand_blink",
+        "stand_1"
+      ]
+    },
+    "hold": {
+      "fps": 2,
+      "frames": [
+        "hold_0",
+        "hold_0",
+        "hold_1"
+      ]
+    },
+    "dangle": {
+      "fps": 4,
+      "frames": [
+        "dangle_0",
+        "dangle_1"
+      ]
+    },
+    "sleep": {
+      "fps": 0.8,
+      "frames": [
+        "sleep_0",
+        "sleep_1"
+      ]
+    },
+    "can_dig": {
+      "fps": 8,
+      "frames": [
+        "can_dig_0",
+        "can_dig_1",
+        "can_dig_2",
+        "can_dig_3"
+      ]
+    },
+    "can_peek": {
+      "fps": 1.5,
+      "frames": [
+        "can_peek_0",
+        "can_peek_1",
+        "can_peek_0",
+        "can_peek_2",
+        "can_peek_0",
+        "can_peek_blink"
+      ]
+    },
+    "dead": {
+      "fps": 0.7,
+      "frames": [
+        "dead_0",
+        "dead_0",
+        "dead_1"
+      ]
+    }
+  },
+  "frame_size": [
+    40,
+    32
+  ]
+}

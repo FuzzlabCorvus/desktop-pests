@@ -1,0 +1,198 @@
+{
+  "name": "Jimothy",
+  "kind": "ground",
+  "spook": "hide",
+  "can": "dig",
+  "nocturnal": true,
+  "grab": [
+    0.52,
+    0.12
+  ],
+  "top_row": 4,
+  "peek_cols": 20,
+  "speeds": {
+    "walk": 55,
+    "run": 230
+  },
+  "lines": {
+    "hello": [
+      "hi. it's me, Jimothy.",
+      "Jimothy has arrived.",
+      "*round raccoon noises*"
+    ],
+    "pet": [
+      "♥",
+      "*chitter*",
+      "♥ ♥",
+      "*happy trill*",
+      "hehe"
+    ],
+    "dig": [
+      "*rummage rummage*",
+      "*clatter*",
+      "*crinkle crinkle*",
+      "*CLANG*",
+      "*sniff sniff*"
+    ],
+    "loot_real": [
+      "found \"{f}\" in your trash. mine now.",
+      "why would you throw out \"{f}\"?? it's perfectly good",
+      "\"{f}\"... crunchy.",
+      "ooh, \"{f}\". saving this for later",
+      "\"{f}\" -- smells like regret",
+      "you deleted \"{f}\"? bold."
+    ],
+    "loot_junk": [
+      "found half a burrito. score.",
+      "a single grape. a feast.",
+      "vintage pizza crust (2019)",
+      "someone's homework. delicious.",
+      "a shiny wrapper!!",
+      "mystery sauce packet. yes.",
+      "coffee grounds. for the energy.",
+      "an entire banana peel. 10/10",
+      "a sock. just one."
+    ],
+    "spook": [
+      "!"
+    ],
+    "grabbed": [
+      "put me DOWN",
+      "hey!!",
+      "unhand me",
+      "wheee"
+    ],
+    "land": [
+      "oof",
+      "ow.",
+      "rude"
+    ],
+    "wake": [
+      "...five more minutes",
+      "mrrf",
+      "*grumble*"
+    ],
+    "evicted": [
+      "HEY. I was in there.",
+      "occupied!!",
+      "do you MIND",
+      "*hiss*"
+    ],
+    "back": [
+      "*peeks* ...is it over?",
+      "is it safe?",
+      "missed me?"
+    ],
+    "bye": [
+      "bye!! *scurries off*"
+    ],
+    "water": [
+      "Jimothy says: drink some water. stay round.",
+      "hydration check! I'll wait."
+    ],
+    "move": [
+      "get up and do a little waddle. like me.",
+      "stretch break! even round guys stretch"
+    ]
+  },
+  "animations": {
+    "idle": {
+      "fps": 2,
+      "frames": [
+        "idle_0",
+        "idle_1",
+        "idle_0",
+        "idle_1",
+        "idle_blink"
+      ]
+    },
+    "walk": {
+      "fps": 9,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "run": {
+      "fps": 16,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "happy": {
+      "fps": 4,
+      "frames": [
+        "happy_0",
+        "happy_1"
+      ]
+    },
+    "alert": {
+      "fps": 1,
+      "frames": [
+        "alert"
+      ]
+    },
+    "stand": {
+      "fps": 1.2,
+      "frames": [
+        "stand_0",
+        "stand_0",
+        "stand_1",
+        "stand_blink",
+        "stand_0",
+        "stand_1"
+      ]
+    },
+    "hold": {
+      "fps": 2,
+      "frames": [
+        "hold_0",
+        "hold_0",
+        "hold_1"
+      ]
+    },
+    "dangle": {
+      "fps": 4,
+      "frames": [
+        "dangle_0",
+        "dangle_1"
+      ]
+    },
+    "sleep": {
+      "fps": 0.8,
+      "frames": [
+        "sleep_0",
+        "sleep_1"
+      ]
+    },
+    "can_dig": {
+      "fps": 8,
+      "frames": [
+        "can_dig_0",
+        "can_dig_1",
+        "can_dig_2",
+        "can_dig_3"
+      ]
+    },
+    "can_peek": {
+      "fps": 1.5,
+      "frames": [
+        "can_peek_0",
+        "can_peek_1",
+        "can_peek_0",
+        "can_peek_2",
+        "can_peek_0",
+        "can_peek_blink"
+      ]
+    }
+  },
+  "frame_size": [
+    40,
+    32
+  ]
+}

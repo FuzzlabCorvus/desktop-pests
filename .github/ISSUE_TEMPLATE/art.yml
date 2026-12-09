@@ -1,0 +1,37 @@
+name: Art claim or submission
+description: Claim a pest or style to draw (so nobody duplicates work), or share art in progress
+labels: ["art"]
+body:
+  - type: input
+    id: what
+    attributes:
+      label: What are you drawing?
+      placeholder: "e.g. Painted possum redraw, a new 'watercolour' style for the crow, pixel art for a pigeon"
+    validations:
+      required: true
+  - type: dropdown
+    id: style
+    attributes:
+      label: Style
+      options:
+        - Pixel art (40x32)
+        - Painted
+        - A new style
+    validations:
+      required: true
+  - type: textarea
+    id: preview
+    attributes:
+      label: Preview / sketches
+      description: Drop images here. Work in progress is welcome.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Checklist
+      options:
+        - label: I've read ART_GUIDE.md (frame sizes, no semi-transparency, no #FF00FF).
+          required: true
+        - label: This is my own original work (not traced or copied, and no characters from other games or shows).
+          required: true
+        - label: If any of it is AI-generated, I'll say so in the pull request.
+          required: true

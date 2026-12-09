@@ -1,0 +1,42 @@
+name: Build Windows release
+
+# Runs when you push a version tag (e.g. `git tag v1.0.0 && git push --tags`) or by hand from the Actions tab.
+# Produces DesktopPests-<version>-windows.zip and -source.zip; for tags, attaches them to a GitHub Release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+      - name: Version info
+        run: python tools/package.py version-file
+      - name: Build
+        run: >
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name DesktopPests
+          --icon pets/_trashcan/app.ico --version-file build/version_info.txt
+          --add-data "pets;pets" desktop_pests.pyw
+      - name: Zip
+        run: python tools/package.py zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopPests-windows
+          path: release/*.zip
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.zip
+          draft: true

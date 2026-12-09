@@ -1,0 +1,33 @@
+name: Bug report
+description: Something's broken or behaving oddly
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead? Screenshots or a short screen recording help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: "1. Right-click the crow\n2. Choose Go raid the trash\n3. ..."
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in About Desktop Pests.
+      placeholder: 1.0.0-rc3
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Windows version, number of monitors, display scaling (100% / 150% ...), taskbar position, art style and size.
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log
+      description: Paste the contents of %APPDATA%\DesktopPests\error.log if it exists.
+      render: text

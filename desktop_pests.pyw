@@ -1,0 +1,2657 @@
+"""
+Desktop Pests -- Jimothy the short-spined raccoon, a regular raccoon, a possum, a rat, a stray cat,
+a crow, a magpie and a seagull living on your taskbar.
+
+  raccoons  wander, nap, dig through the trash can, hide in it or off the edge of the screen
+  possum    the same, but plays dead when startled (and faints if you drop it)
+  rat       small, fast, nocturnal; hides when startled
+  stray cat naps, grooms, and stalks the birds and the rat (then pounces)
+  birds     crow, magpie, seagull: strut, peck, fly around, raid the can from the lid, fly off when startled
+
+On Windows, whatever they dig out of the trash is named after real items in your Recycle Bin
+(names only; nothing is opened, restored or deleted -- switch it off in the menu).
+
+Run:     pythonw desktop_pests.pyw
+Needs:   Python 3.8+ with tkinter (the standard python.org installer has it). Nothing else.
+
+Controls
+  left-click        pet (or wake / poke a "dead" possum)
+  drag              pick up (crows glide back down; others fall -- fling them if you like)
+  drop on the can   raccoons and possums dive in
+  fast mouse swipe  startles whoever is nearby
+  right-click       menu: orders, which pests are out, settings, quit
+  drag the can      move the shared trash can
+"""
+import json
+import math
+import os
+import random
+import sys
+import threading
+import time
+import tkinter as tk
+
+IS_WIN = sys.platform.startswith("win")
+KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
+TICK_MS = 30
+APP_NAME = "Desktop Pests"
+VERSION = "1.0.0-rc3"
+ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
+AUTHOR = ""                # your name / studio, shown in the About box
+CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
+           "Built with Python and Tkinter.")
+FEET_ROW = 29              # sprite row critters stand on
+
+if IS_WIN:
+    import ctypes
+    from ctypes import wintypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)   # crisp pixels on scaled displays
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def resource_dir():
+    return getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+def pets_dir():
+    return os.path.join(resource_dir(), "pets")
+
+
+def available_styles():
+    """[(id, label)] -- "pixel" plus any style folder found under pets/*/styles/."""
+    found = {}
+    for d in os.listdir(pets_dir()):
+        sd = os.path.join(pets_dir(), d, "styles")
+        if os.path.isdir(sd):
+            for st in os.listdir(sd):
+                meta = os.path.join(sd, st, "style.json")
+                if os.path.exists(meta) and st not in found:
+                    try:
+                        with open(meta, encoding="utf-8") as f:
+                            found[st] = json.load(f).get("name", st.title())
+                    except Exception:
+                        found[st] = st.title()
+    return [("pixel", "Pixel art")] + sorted(found.items())
+
+
+def available_pests():
+    out = []
+    for d in sorted(os.listdir(pets_dir())):
+        if not d.startswith("_") and os.path.exists(os.path.join(pets_dir(), d, "pet.json")):
+            out.append(d)
+    order = ["jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull"]
+    return sorted(out, key=lambda d: (order.index(d) if d in order else 99, d))
+
+
+def settings_path():
+    base = os.environ.get("APPDATA") if IS_WIN else os.path.join(os.path.expanduser("~"), ".config")
+    d = os.path.join(base or os.path.expanduser("~"), "DesktopPests")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "settings.json")
+
+
+DEFAULTS = {
+    "pests": ["jimothy"], "size": "medium", "show_can": True, "real_trash": False, "chatty": True,
+    "calm": False, "setup_done": False, "style": "pixel",
+    "can_x": None, "topmost": True, "hide_fullscreen": True,
+    "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
+    # productivity
+    "todo_enabled": True, "todo_nag_minutes": 45,
+    "pomodoro_enabled": True, "pomo_work": 25, "pomo_short": 5, "pomo_long": 15, "pomo_long_every": 4,
+    "pomo_auto_breaks": True, "pomo_auto_focus": False, "pomo_quiet": True, "pomo_badge": True,
+    "badge_x": None, "badge_y": None,
+    "hydration_enabled": True, "hydration_minutes": 60, "hydration_on_clock": True,
+    "movement_enabled": True, "movement_minutes": 30, "movement_on_clock": False,
+}
+SIZES = {"small": 2, "medium": 3, "large": 4}
+PREFS = {"topmost": True}   # live copy of the always-on-top setting, read by every overlay window
+
+
+def load_settings():
+    s = dict(DEFAULTS)
+    try:
+        with open(settings_path(), encoding="utf-8") as f:
+            s.update(json.load(f))
+    except Exception:
+        pass
+    return s
+
+
+def save_settings(s):
+    try:
+        with open(settings_path(), "w", encoding="utf-8") as f:
+            json.dump(s, f, indent=2)
+    except Exception:
+        pass
+
+
+def log_error(msg):
+    try:
+        with open(os.path.join(os.path.dirname(settings_path()), "error.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- screen geometry (Windows)
+
+if IS_WIN:
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    _user32 = ctypes.windll.user32
+    _user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+    _user32.MonitorFromPoint.restype = wintypes.HANDLE
+    _user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+    _user32.GetForegroundWindow.restype = wintypes.HWND
+    _user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    _user32.MonitorFromWindow.restype = wintypes.HANDLE
+    _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    _user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    _user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _user32.IsZoomed.argtypes = [wintypes.HWND]
+    _user32.IsWindowVisible.argtypes = [wintypes.HWND]
+
+    MONITORENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                         ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+    _user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, MONITORENUMPROC, wintypes.LPARAM]
+
+SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+
+
+def all_work_areas(root):
+    """([work area of every monitor], primary monitor's work area)."""
+    if IS_WIN:
+        try:
+            found = []
+
+            def cb(hmon, hdc, rect, data):
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                if _user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                    r = mi.rcWork
+                    found.append(((r.left, r.top, r.right, r.bottom), bool(mi.dwFlags & 1)))
+                return True
+            _user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(cb), 0)
+            if found:
+                areas = [a for a, _ in found]
+                return areas, next((a for a, prim in found if prim), areas[0])
+        except Exception as e:
+            log_error(f"monitors: {e}")
+    a = (0, 0, root.winfo_screenwidth(), root.winfo_screenheight())
+    return [a], a
+
+
+def work_area_at(root, x, y):
+    """(left, top, right, bottom) of the usable desktop (excludes the taskbar) on the monitor at x, y."""
+    if IS_WIN:
+        try:
+            hmon = _user32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if _user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork
+                return (r.left, r.top, r.right, r.bottom)
+        except Exception as e:
+            log_error(f"work_area_at: {e}")
+    return (0, 0, root.winfo_screenwidth(), root.winfo_screenheight())
+
+
+def fullscreen_monitor():
+    """If the foreground window is a fullscreen app (game, video, slideshow, F11 browser),
+    return its monitor's rectangle (left, top, right, bottom); otherwise None."""
+    if not IS_WIN:
+        return None
+    try:
+        hwnd = _user32.GetForegroundWindow()
+        if not hwnd or not _user32.IsWindowVisible(hwnd):
+            return None
+        pid = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == os.getpid():
+            return None
+        buf = ctypes.create_unicode_buffer(64)
+        _user32.GetClassNameW(hwnd, buf, 64)
+        if buf.value in SHELL_CLASSES:          # the desktop itself / the taskbar
+            return None
+        r = wintypes.RECT()
+        if not _user32.GetWindowRect(hwnd, ctypes.byref(r)):
+            return None
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not _user32.GetMonitorInfoW(_user32.MonitorFromWindow(hwnd, 2), ctypes.byref(mi)):
+            return None
+        m = mi.rcMonitor
+        mon = (m.left, m.top, m.right, m.bottom)
+        if (r.left, r.top, r.right, r.bottom) == mon:
+            return mon
+        covers = r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
+        if covers and not _user32.IsZoomed(hwnd):   # a merely maximized window doesn't count
+            return mon
+    except Exception as e:
+        log_error(f"fullscreen check: {e}")
+    return None
+
+
+# ---------------------------------------------------------------- Recycle Bin snooping
+
+def read_recycle_bin(roots=None, limit=2000):
+    """Original file names of items in the current user's Recycle Bin.
+
+    Reads the small "$I" index files Windows keeps in X:\\$Recycle.Bin\\<user SID>\\ -- only the names.
+    Nothing is opened, restored or deleted, and folders belonging to other users are skipped
+    (Windows doesn't let us list them anyway)."""
+    if roots is None:
+        roots = []
+        if IS_WIN:
+            try:
+                mask = ctypes.windll.kernel32.GetLogicalDrives()
+                for i in range(26):
+                    if mask & (1 << i):
+                        drive = f"{chr(65 + i)}:\\"
+                        if ctypes.windll.kernel32.GetDriveTypeW(drive) == 3:       # fixed disks only
+                            roots.append(os.path.join(drive, "$Recycle.Bin"))
+            except Exception as e:
+                log_error(f"drives: {e}")
+    names = []
+    for root in roots:
+        try:
+            sids = os.listdir(root)
+        except OSError:
+            continue
+        for sid in sids:
+            folder = os.path.join(root, sid)
+            try:
+                entries = os.listdir(folder)
+            except OSError:            # another user's bin, or not a folder
+                continue
+            for entry in entries:
+                if not entry.startswith("$I"):
+                    continue
+                try:
+                    with open(os.path.join(folder, entry), "rb") as f:
+                        data = f.read(4096)
+                    version = int.from_bytes(data[0:8], "little")
+                    if version == 2:                      # Windows 10/11
+                        n = int.from_bytes(data[24:28], "little")
+                        path = data[28:28 + n * 2].decode("utf-16-le", errors="replace")
+                    else:                                 # Vista/7/8
+                        path = data[24:24 + 520].decode("utf-16-le", errors="replace")
+                    path = path.split("\x00")[0].rstrip("\\/")
+                    name = path.replace("/", "\\").split("\\")[-1]
+                    if name:
+                        names.append(name)
+                except (OSError, ValueError):
+                    continue
+                if len(names) >= limit:
+                    return names
+    return names
+
+
+class TrashIntel:
+    """Keeps a list of Recycle Bin item names, refreshed in the background. Read-only."""
+
+    def __init__(self):
+        self.names = []
+        self.last = 0.0
+        self.busy = False
+
+    def refresh(self, force=False):
+        if not IS_WIN or self.busy or (not force and time.time() - self.last < 120):
+            return
+        self.busy = True
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def _worker(self):
+        try:
+            self.names = read_recycle_bin()
+        except Exception as e:
+            log_error(f"recycle bin: {e}")
+        finally:
+            self.last = time.time()
+            self.busy = False
+
+    def pick(self):
+        return random.choice(self.names) if self.names else None
+
+
+# ---------------------------------------------------------------- sprites
+
+class Sprites:
+    """Frames for one pest (or the trash can) in the chosen art style.
+
+    Pixel art is one small PNG per frame, scaled up with crisp nearest-neighbour zoom.
+    Other styles (pets/<pest>/styles/<style>/) are pre-rendered at several sizes; the nearest size
+    is used as-is. Any frame a style doesn't have falls back to the pixel-art frame."""
+
+    def __init__(self, folder, scale, style="pixel"):
+        self.dir = os.path.join(pets_dir(), folder)
+        with open(os.path.join(self.dir, "pet.json"), encoding="utf-8") as f:
+            self.meta = json.load(f)
+        self.anims = self.meta["animations"]
+        self.style = style
+        self.load(scale)
+
+    def load(self, scale, style=None):
+        if style is not None:
+            self.style = style
+        self.sdir, scales = None, None
+        if self.style != "pixel":
+            sd = os.path.join(self.dir, "styles", self.style)
+            try:
+                with open(os.path.join(sd, "style.json"), encoding="utf-8") as f:
+                    scales = json.load(f).get("scales") or None
+                self.sdir = sd if scales else None
+            except (OSError, ValueError):
+                self.sdir = None
+        if self.sdir:
+            scale = min(scales, key=lambda v: (abs(v - scale), -v))
+        self.scale = scale
+        fw, fh = self.meta["frame_size"]
+        self.w, self.h = fw * scale, fh * scale
+        self.images = {}
+        for anim in self.anims.values():
+            for name in anim["frames"]:
+                for d in "rl":
+                    if (name, d) in self.images:
+                        continue
+                    styled = os.path.join(self.sdir, "frames", str(scale), f"{name}_{d}.png") if self.sdir else None
+                    if styled and os.path.exists(styled):
+                        self.images[(name, d)] = tk.PhotoImage(file=styled)
+                    else:
+                        base = tk.PhotoImage(file=os.path.join(self.dir, "frames", f"{name}_{d}.png"))
+                        self.images[(name, d)] = base.zoom(scale) if scale > 1 else base
+
+    def get(self, name, facing):
+        return self.images[(name, facing)]
+
+
+class Anim:
+    def __init__(self, sprites):
+        self.s = sprites
+        self.name = None
+        self.i = 0
+        self.t = 0.0
+
+    def play(self, name, restart=False):
+        if name != self.name or restart:
+            self.name, self.i, self.t = name, 0, 0.0
+
+    def step(self, dt):
+        a = self.s.anims[self.name]
+        self.t += dt
+        per = 1.0 / a["fps"]
+        while self.t >= per:
+            self.t -= per
+            self.i = (self.i + 1) % len(a["frames"])
+
+    def image(self, facing):
+        a = self.s.anims[self.name]
+        return self.s.get(a["frames"][self.i % len(a["frames"])], facing)
+
+
+# ---------------------------------------------------------------- windows
+
+def make_overlay(root):
+    win = tk.Toplevel(root)
+    win.overrideredirect(True)
+    win.configure(bg=KEY)
+    try:
+        win.attributes("-topmost", PREFS["topmost"])
+        if IS_WIN:
+            win.attributes("-transparentcolor", KEY)
+            win.attributes("-toolwindow", True)
+    except tk.TclError:
+        pass
+    return win
+
+
+class SpriteWindow:
+    def __init__(self, root, w, h):
+        self.win = make_overlay(root)
+        self.label = tk.Label(self.win, bg=KEY, bd=0, padx=0, pady=0, highlightthickness=0)
+        self.label.pack()
+        self.w, self.h = w, h
+        self.img = None
+        self.geo = None
+        self.ticks = 0
+        self.visible = True
+
+    def resize(self, w, h):
+        self.w, self.h = w, h
+        self.geo = None
+        self.img = None
+
+    def show(self, img):
+        if img is not self.img:
+            self.label.configure(image=img)
+            self.img = img
+
+    def move(self, x, y):
+        geo = f"{self.w}x{self.h}+{int(round(x))}+{int(round(y))}"
+        self.ticks += 1
+        if geo != self.geo or self.ticks % 20 == 0:   # re-assert now and then; some WMs drop the first one
+            self.win.geometry(geo)
+            self.geo = geo
+
+    def hide(self):
+        if self.visible:
+            self.win.withdraw()
+            self.visible = False
+
+    def unhide(self):
+        if not self.visible:
+            self.win.deiconify()
+            try:
+                self.win.attributes("-topmost", PREFS["topmost"])
+            except tk.TclError:
+                pass
+            self.visible = True
+
+    def destroy(self):
+        self.win.destroy()
+
+
+class Bubble:
+    """Pixel-style speech bubble that floats above whoever is talking."""
+
+    def __init__(self, root):
+        self.win = make_overlay(root)
+        self.c = tk.Canvas(self.win, bg=KEY, bd=0, highlightthickness=0)
+        self.c.pack()
+        self.win.withdraw()
+        self.until = 0.0
+        self.size = (0, 0)
+        self.font = ("Segoe UI", 10, "bold") if IS_WIN else ("TkDefaultFont", 10, "bold")
+        self.on_dismiss = None
+        self.c.bind("<Button-1>", lambda e: self.dismiss())
+
+    def dismiss(self):
+        self.hush()
+        cb, self.on_dismiss = self.on_dismiss, None
+        if cb:
+            cb()
+
+    def say(self, text, seconds=3.0):
+        c = self.c
+        c.delete("all")
+        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", width=240, fill="#231f26")
+        x1, y1, x2, y2 = c.bbox(tid)
+        pad, k, tail = 9, 4, 8
+        w, h = (x2 - x1) + 2 * pad, (y2 - y1) + 2 * pad
+        pts = [k, 0, w - k, 0, w - k, 2, w - 2, 2, w - 2, k, w, k, w, h - k, w - 2, h - k, w - 2, h - 2,
+               w - k, h - 2, w - k, h, k, h, k, h - 2, 2, h - 2, 2, h - k, 0, h - k, 0, k, 2, k, 2, 2, k, 2]
+        c.create_polygon(pts, fill="#231f26", outline="")
+        c.create_rectangle(2, 2, w - 3, h - 3, fill="#fffdf6", outline="")
+        mx = w // 2
+        c.create_polygon(mx - 7, h - 3, mx + 7, h - 3, mx, h + tail - 1, fill="#231f26", outline="")
+        c.create_polygon(mx - 4, h - 3, mx + 4, h - 3, mx, h + tail - 5, fill="#fffdf6", outline="")
+        c.coords(tid, pad, pad)
+        c.tag_raise(tid)
+        self.size = (w + 1, h + tail + 1)
+        c.configure(width=self.size[0], height=self.size[1])
+        self.until = time.monotonic() + seconds
+        self.win.deiconify()
+        try:
+            self.win.attributes("-topmost", PREFS["topmost"])
+        except tk.TclError:
+            pass
+        self.win.lift()
+
+    def follow(self, cx, top, area):
+        if not self.until:
+            return
+        if time.monotonic() > self.until:
+            self.hush()
+            return
+        w, h = self.size
+        x = min(max(cx - w // 2, area[0] + 2), area[2] - w - 2)
+        y = max(top - h, area[1])
+        self.win.geometry(f"{w}x{h}+{int(x)}+{int(y)}")
+
+    def hush(self):
+        self.until = 0.0
+        self.win.withdraw()
+
+    def destroy(self):
+        self.win.destroy()
+
+
+# ---------------------------------------------------------------- the trash can
+
+class TrashCan:
+    def __init__(self, app):
+        self.app = app
+        self.s = Sprites("_trashcan", app.scale, app.settings["style"])
+        self.win = SpriteWindow(app.root, self.s.w, self.s.h)
+        self.anim = Anim(self.s)
+        self.anim.play("can_idle")
+        self.occ_anim = None
+        self.x = 0.0
+        self.y = 0.0
+        self.occupant = None        # critter inside the can
+        self.mode = None            # None | "dig" | "hide"
+        self.percher = None         # bird standing on the lid
+        self.rattle_until = 0.0
+        self.drag = None
+        self.area = app.area
+        lbl = self.win.label
+        lbl.bind("<ButtonPress-1>", self.on_press)
+        lbl.bind("<B1-Motion>", self.on_motion)
+        lbl.bind("<ButtonRelease-1>", self.on_release)
+        lbl.bind("<Button-3>", lambda e: app.open_menu(e, self.occupant or self.percher or app.any_critter()))
+
+    def rescale(self):
+        self.s.load(self.app.scale, self.app.settings["style"])
+        self.win.resize(self.s.w, self.s.h)
+        if self.occ_anim:
+            self.win.img = None
+        self.ground()
+
+    def place_default(self, saved_x):
+        a = self.app.area
+        x = saved_x if saved_x is not None else a[2] - self.win.w - 160
+        self.x = min(max(x, a[0]), a[2] - self.win.w)
+        self.ground()
+
+    def ground(self):
+        self.area = work_area_at(self.app.root, self.x + self.win.w / 2, self.y + self.win.h / 2)
+        self.y = self.area[3] - self.win.h + self.s.scale
+        self.x = min(max(self.x, self.area[0]), self.area[2] - self.win.w)
+
+    def perch_y(self, critter_scale):
+        """Window y for a bird whose feet should stand on the lid handle."""
+        return self.y + self.s.meta.get("perch_row", 7) * self.s.scale - FEET_ROW * critter_scale
+
+    @property
+    def visible(self):
+        return self.app.settings["show_can"]
+
+    def free(self):
+        return self.visible and self.occupant is None and self.percher is None
+
+    def occupy(self, critter, mode):
+        self.occupant, self.mode = critter, mode
+        self.occ_anim = Anim(critter.s)
+        self.occ_anim.play("can_dig" if mode == "dig" else "can_peek")
+
+    def vacate(self):
+        self.occupant, self.mode, self.occ_anim = None, None, None
+
+    def rattle(self, seconds=0.5):
+        self.rattle_until = time.monotonic() + seconds
+
+    def update(self, dt):
+        if not self.visible or self.app.covered(self.x + self.win.w / 2, self.y + self.win.h / 2):
+            self.win.hide()
+            return
+        self.win.unhide()
+        if self.occupant and self.occ_anim:
+            self.occ_anim.step(dt)
+            img = self.occ_anim.image("r")
+        else:
+            self.anim.play("can_rattle" if time.monotonic() < self.rattle_until else "can_idle")
+            self.anim.step(dt)
+            img = self.anim.image("r")
+        self.win.show(img)
+        self.win.move(self.x, self.y)
+
+    # dragging the can around
+    def on_press(self, e):
+        self.drag = (e.x_root, e.y_root, self.x, self.y, False)
+
+    def on_motion(self, e):
+        if not self.drag:
+            return
+        sx, sy, ox, oy, moved = self.drag
+        if moved or abs(e.x_root - sx) + abs(e.y_root - sy) > 5:
+            self.drag = (sx, sy, ox, oy, True)
+            self.x = ox + e.x_root - sx
+            self.y = oy + e.y_root - sy
+
+    def on_release(self, e):
+        if not self.drag:
+            return
+        moved = self.drag[4]
+        self.drag = None
+        if moved:
+            self.ground()
+            self.app.settings["can_x"] = int(self.x)
+            save_settings(self.app.settings)
+        else:
+            self.rattle()
+        if self.occupant:
+            self.occupant.evict()
+        if self.percher:
+            self.percher.evict()
+
+
+# ---------------------------------------------------------------- critters
+
+class Critter:
+    def __init__(self, app, pid):
+        self.app = app
+        self.id = pid
+        self.s = Sprites(pid, app.scale, app.settings["style"])
+        m = self.s.meta
+        self.name = m.get("name", pid.title())
+        self.kind = m.get("kind", "ground")
+        self.spook_style = m.get("spook", "hide")
+        self.can_style = m.get("can", "dig")
+        self.nocturnal = m.get("nocturnal", True)
+        self.grab = m.get("grab", [0.5, 0.15])
+        self.hunts = m.get("hunts", [])
+        self.prey = None
+        self.lines = m.get("lines", {})
+        self.win = SpriteWindow(app.root, self.s.w, self.s.h)
+        self.bubble = Bubble(app.root)
+        self.anim = Anim(self.s)
+        self.facing = random.choice("rl")
+        self.area = app.spawn_area()
+        self.exiting = False
+        self.x = random.uniform(self.area[0] + 50, self.area[2] - self.s.w - 50)
+        self.y = self.ground_y()
+        self.yoff = 0.0
+        self.vx = self.vy = 0.0
+        self.state = "idle"
+        self.t = 0.0
+        self.dur = 2.0
+        self.target = None
+        self.then = None
+        self.speed = 0
+        self.flight = None
+        self.hidden = False
+        self.edge = None
+        self.press = None
+        self.dragging = False
+        self.motion = []
+        self.spook_cooldown = time.monotonic() + 5
+        self.next_zzz = 0.0
+        self.shy_since = None
+        lbl = self.win.label
+        lbl.bind("<ButtonPress-1>", self.on_press)
+        lbl.bind("<B1-Motion>", self.on_motion)
+        lbl.bind("<ButtonRelease-1>", self.on_release)
+        lbl.bind("<Button-3>", lambda e: app.open_menu(e, self))
+        self.anim.play("idle")
+        self.go("idle", random.uniform(1.5, 3))
+
+    # ---- helpers
+    @property
+    def w(self):
+        return self.s.w
+
+    @property
+    def h(self):
+        return self.s.h
+
+    @property
+    def sc(self):
+        return self.s.scale
+
+    def ground_y(self):
+        return self.area[3] - self.s.h + self.s.scale
+
+    def center(self):
+        return self.x + self.w / 2, self.y + self.h / 2
+
+    def refresh_area(self):
+        cx, cy = self.center()
+        self.area = work_area_at(self.app.root, cx, cy)
+
+    def line(self, key, default=""):
+        opts = self.lines.get(key)
+        return random.choice(opts) if opts else default
+
+    def say(self, text, seconds=3.0, force=False, reply=False):
+        """force: always show (reminders). reply: an answer to something you did -- shown even in
+        calm mode / focus, as long as speech bubbles are on."""
+        if not text:
+            return
+        if not force:
+            if not self.app.settings["chatty"] or self.state == "announce":
+                return
+            if self.app.quiet() and not reply:
+                return
+        self.bubble.say(text, seconds)
+
+    # ---- reminders (hydration, movement, pomodoro, to-do) are delivered by a critter
+    def announce(self, text, seconds=25):
+        self.recall()
+        self.anim.play("alert")
+        self.go("announce", seconds)
+        self.say(text, seconds, force=True)
+        self.bubble.on_dismiss = self.end_announce
+
+    def end_announce(self):
+        self.bubble.on_dismiss = None
+        if self.state == "announce":
+            self.anim.play("happy")
+            self.go("happy", 1.0)
+
+    def cheer(self, text):
+        if self.state not in ("idle", "walk", "look", "hold", "sleep", "happy"):
+            self.recall()
+        self.anim.play("happy")
+        self.go("happy", 1.5)
+        self.say(text, 3.5, force=True)
+
+    # ---- hunting (the stray cat stalks birds and the rat, then pounces)
+    def find_prey(self):
+        ok = ("idle", "walk", "look", "hold")
+        prey = [c for c in self.app.critters.values()
+                if c is not self and (c.kind in self.hunts or c.id in self.hunts)
+                and not c.hidden and not c.dragging and c.area == self.area and c.state in ok
+                and c.shy_since is None]
+        if not prey:
+            return None
+        cx = self.center()[0]
+        return min(prey, key=lambda c: abs(c.center()[0] - cx))
+
+    def hunt(self):
+        self.prey = self.find_prey()
+        if not self.prey:
+            self.land()
+            return
+        self.say(self.line("hunt", "*crouches*"), 1.5)
+        self.speed = self.s.meta["speeds"]["walk"] * 0.45 * self.sc / 3
+        self.anim.play("walk")
+        self.go("stalk", 14)
+
+    def do_stalk(self, dt):
+        p = self.prey
+        if p is None or p.hidden or p.dragging or p.area != self.area or p.id not in self.app.critters \
+                or p.state in ("fly", "perch", "perch_loot", "in_can", "offscreen") or self.t > self.dur:
+            self.prey = None
+            self.land()
+            return
+        dx = p.x - self.x
+        self.facing = "r" if dx > 0 else "l"
+        if abs(dx) < self.w * 1.3:      # close enough: pounce
+            self.walk_to(p.x - math.copysign(self.w * 0.35, dx), run=True, then=self.pounce)
+            return
+        self.x += math.copysign(self.speed * dt, dx)
+
+    def pounce(self):
+        p, self.prey = self.prey, None
+        self.say(self.line("pounce", "*POUNCE*"), 1.5)
+        if p is not None and p.id in self.app.critters and abs(p.x - self.x) < self.w * 0.9:
+            p.spook(forced=True)
+        self.anim.play("happy")
+        self.go("happy", 1.2)
+
+    # ---- moving between monitors
+    def travel(self, dest, then=None):
+        if dest == self.area:
+            if then:
+                then()
+            else:
+                self.land()
+            return
+        if self.kind == "bird":
+            self.fly_to(random.uniform(dest[0] + 40, max(dest[0] + 41, dest[2] - self.w - 40)),
+                        dest[3] - self.h + self.sc, then=then)
+            return
+        going_right = (dest[0] + dest[2]) / 2 >= (self.area[0] + self.area[2]) / 2
+        tx = self.area[2] + 2 if going_right else self.area[0] - self.w - 2
+        self.exiting = True
+        self.walk_to(tx, then=lambda: self.arrive(dest, going_right, then), clamp=False)
+
+    def arrive(self, dest, from_left, then):
+        self.exiting = False
+        self.area = dest
+        self.x = dest[0] - self.w / 2 if from_left else dest[2] - self.w / 2
+        self.y = self.ground_y()
+        self.facing = "r" if from_left else "l"
+        self.win.unhide()
+        inside = dest[0] + random.uniform(60, 300) if from_left else dest[2] - self.w - random.uniform(60, 300)
+        self.walk_to(inside, then=then)
+
+    def go(self, state, dur=None):
+        self.state = state
+        self.t = 0.0
+        self.dur = dur if dur is not None else 3.0
+        self.yoff = 0.0
+
+    def walk_to(self, x, run=False, then=None, clamp=True):
+        if clamp:
+            x = min(max(x, self.area[0]), self.area[2] - self.w)
+        self.target = x
+        self.then = then
+        self.speed = self.s.meta["speeds"]["run" if run else "walk"] * self.sc / 3
+        self.anim.play("run" if run else "walk")
+        self.go("walk")
+
+    def fly_to(self, x, y, then=None, fast=False):
+        """Birds only: flap along an arc to (x, y)."""
+        dist = math.hypot(x - self.x, y - self.y)
+        speed = self.s.meta["speeds"].get("fly", 300) * self.sc / 3 * (1.4 if fast else 1.0)
+        arc = min(140 * self.sc / 3, dist * 0.3)
+        self.flight = (self.x, self.y, x, y, max(0.35, dist / speed), arc)
+        self.then = then
+        self.facing = "r" if x >= self.x else "l"
+        self.anim.play("fly")
+        self.go("fly")
+
+    def can_here(self):
+        can = self.app.can
+        return can.free() and can.area == self.area
+
+    def free_sides(self):
+        mid = self.y + self.h / 2
+        sides = []
+        if work_area_at(self.app.root, self.area[0] - 20, mid) == self.area:
+            sides.append("l")
+        if work_area_at(self.app.root, self.area[2] + 20, mid) == self.area:
+            sides.append("r")
+        return sides
+
+    # ---- decision making
+    def think(self):
+        hour = time.localtime().tm_hour
+        if self.nocturnal:
+            active, sleepy = (hour >= 20 or hour < 6), (9 <= hour < 17)
+        else:
+            active, sleepy = (7 <= hour < 18), (hour >= 22 or hour < 5)
+        can_ok = self.can_here()
+        calm = self.app.settings["calm"]
+        if calm:            # mostly sitting around; the odd stroll or snack
+            options = [("wander", 12), ("look", 22), ("idle", 34), ("dig", 6 if can_ok else 0),
+                       ("sleep", 18 if sleepy else 10)]
+            if self.kind == "bird":
+                options += [("flit", 4), ("peck", 10)]
+        else:
+            options = [("wander", 40), ("look", 12), ("idle", 14),
+                       ("dig", (28 if active else 16) if can_ok else 0),
+                       ("sleep", 12 if sleepy else 5), ("hide", 5)]
+            if self.kind == "bird":
+                options += [("flit", 22), ("peck", 18)]
+            if self.spook_style == "play_dead":
+                options.append(("dead", 3))     # possums do this for no reason sometimes
+            if self.app.multi_monitor():
+                options.append(("travel", 7))
+            if self.hunts and self.find_prey():
+                options.append(("hunt", 14))
+        total = sum(w for _, w in options)
+        r = random.uniform(0, total)
+        for choice, w in options:
+            r -= w
+            if r <= 0:
+                break
+        if choice == "wander":
+            span = (self.area[2] - self.area[0]) * random.uniform(0.1, 0.45)
+            self.walk_to(self.x + random.choice((-1, 1)) * span * (0.4 if self.kind == "bird" else 1))
+        elif choice == "flit":
+            self.fly_to(random.uniform(self.area[0], self.area[2] - self.w), self.ground_y())
+        elif choice == "peck":
+            self.anim.play("peck")
+            self.go("look", random.uniform(2.5, 5))
+        elif choice == "look":
+            self.anim.play("stand")
+            self.go("look", random.uniform(3, 6))
+        elif choice == "dig":
+            self.go_dig()
+        elif choice == "sleep":
+            self.nap()
+        elif choice == "hide":
+            self.hide()
+        elif choice == "dead":
+            self.play_dead()
+        elif choice == "hunt":
+            self.hunt()
+        elif choice == "travel":
+            others = [m for m in self.app.monitors if m != self.area]
+            self.travel(random.choice(others)) if others else self.land()
+        else:
+            self.anim.play("idle")
+            self.go("idle", random.uniform(2, 5))
+
+    def go_dig(self):
+        can = self.app.can
+        if can.free() and can.area != self.area:
+            if self.app.multi_monitor():
+                self.travel(can.area, then=self.go_dig)
+            else:
+                self.say("the trash can is on another screen")
+                self.land()
+            return
+        if not can.free():
+            self.say("someone's already in the trash" if can.visible else "no trash can :(")
+            self.anim.play("idle")
+            self.go("idle", 2)
+            return
+        if self.can_style == "perch":
+            self.fly_to(can.x, can.perch_y(self.sc), then=self.perch)
+        else:
+            self.walk_to(can.x, then=lambda: self.enter_can("dig"), clamp=False)
+
+    def nap(self):
+        self.anim.play("sleep")
+        self.go("sleep", random.uniform(15, 35))
+        self.next_zzz = 0.0
+
+    def hide(self):
+        if self.spook_style == "fly_away":
+            self.fly_away()
+            return
+        if self.can_style == "dig" and self.can_here() and random.random() < 0.6:
+            self.walk_to(self.app.can.x, run=True, then=lambda: self.enter_can("hide"), clamp=False)
+            return
+        if self.spook_style == "play_dead":
+            self.play_dead()
+            return
+        sides = self.free_sides()
+        if not sides:
+            self.walk_to(self.x + random.choice((-1, 1)) * 400, run=True)
+            return
+        cx = self.center()[0]
+        self.edge = min(sides, key=lambda s: (cx - self.area[0]) if s == "l" else (self.area[2] - cx))
+        tx = self.area[0] - self.w if self.edge == "l" else self.area[2]
+        self.walk_to(tx, run=True, then=self.offscreen, clamp=False)
+
+    def fly_away(self):
+        sides = self.free_sides() or ["l", "r"]
+        cx = self.center()[0]
+        self.edge = min(sides, key=lambda s: (cx - self.area[0]) if s == "l" else (self.area[2] - cx))
+        tx = self.area[0] - self.w - 20 if self.edge == "l" else self.area[2] + 20
+        ty = self.area[1] + (self.area[3] - self.area[1]) * random.uniform(0.05, 0.35)
+        self.fly_to(tx, ty, then=self.offscreen, fast=True)
+
+    def play_dead(self):
+        self.anim.play("dead")
+        self.go("dead", random.uniform(6, 12))
+        self.say(self.line("dead", "*plays dead*"), 2.5)
+
+    def enter_can(self, mode):
+        can = self.app.can
+        if not can.free():
+            self.anim.play("idle")
+            self.go("idle", 1)
+            return
+        self.hidden = True
+        self.win.hide()
+        self.bubble.hush()
+        can.occupy(self, mode)
+        if mode == "dig":
+            self.app.trash.refresh()
+        self.go("in_can", random.uniform(4.5, 8) if mode == "dig" else random.uniform(5, 11))
+
+    def emerge(self, line=None):
+        can = self.app.can
+        mode = can.mode
+        can.vacate()
+        can.rattle(0.4)
+        self.hidden = False
+        self.area = can.area
+        side = random.choice((-1, 1))
+        x = can.x + side * self.w * 0.7
+        if x < self.area[0] or x > self.area[2] - self.w:
+            side, x = -side, can.x - side * self.w * 0.7
+        self.x, self.y = x, self.ground_y()
+        self.facing = "r" if side > 0 else "l"
+        self.win.unhide()
+        if line:
+            self.anim.play("alert")
+            self.go("idle", 1.5)
+            self.say(line, 2.5)
+        elif mode == "dig":
+            self.anim.play("hold")
+            self.go("hold", random.uniform(3.5, 5))
+            self.say(self.loot_line(), 5.0)
+        else:
+            self.anim.play("idle")
+            self.go("idle", 1.5)
+
+    def perch(self):
+        can = self.app.can
+        if not can.free():
+            self.land()
+            return
+        can.percher = self
+        self.facing = random.choice("rl")
+        self.anim.play("peck")
+        self.go("perch", random.uniform(4, 7))
+        self.app.trash.refresh()
+
+    def leave_perch(self, line=None):
+        can = self.app.can
+        if can.percher is self:
+            can.percher = None
+        self.area = can.area
+        tx = random.uniform(self.area[0], self.area[2] - self.w)
+        self.fly_to(tx, self.ground_y(), fast=bool(line))
+        if line:
+            self.say(line, 2)
+
+    def evict(self):
+        if self.state == "in_can":
+            self.emerge(self.line("evicted", "HEY"))
+        elif self.state in ("perch", "perch_loot"):
+            self.leave_perch(self.line("evicted", "HEY"))
+
+    def loot_line(self):
+        name = self.app.trash.pick() if (IS_WIN and self.app.settings["real_trash"]) else None
+        if name:
+            short = name if len(name) <= 30 else name[:27] + "..."
+            return self.line("loot_real", '"{f}"').format(f=short)
+        return self.line("loot_junk", "found some trash")
+
+    def offscreen(self):
+        self.hidden = True
+        self.win.hide()
+        self.go("offscreen", random.uniform(2, 5) if self.kind != "bird" else random.uniform(5, 12))
+
+    def come_back(self):
+        if self.kind == "bird":
+            self.hidden = False
+            self.win.unhide()
+            self.fly_to(random.uniform(self.area[0] + 50, self.area[2] - self.w - 50), self.ground_y())
+            self.say(self.line("back"), 2)
+            return
+        self.hidden = False
+        tucked = self.s.meta.get("peek_cols", 20) * self.sc    # columns kept off-screen; the head shows
+        if self.edge == "l":
+            self.facing, self.x = "r", self.area[0] - tucked
+        else:
+            self.facing, self.x = "l", self.area[2] - (self.w - tucked)
+        self.y = self.ground_y()
+        self.win.unhide()
+        self.anim.play("idle")
+        self.go("peek", random.uniform(2.5, 5))
+
+    def land(self):
+        self.anim.play("idle")
+        self.go("idle", random.uniform(1.5, 3))
+
+    def spook(self, forced=False):
+        if self.state in ("sleep", "dead", "fly", "perch", "perch_loot", "announce", "in_can", "offscreen"):
+            return
+        if self.dragging or self.hidden:
+            return
+        self.spook_cooldown = time.monotonic() + 20
+        self.anim.play("alert")
+        self.say(self.line("spook", "!"), 1.2)
+        self.go("alert", 0.45)
+
+    # ---- per-frame update
+    def update(self, dt):
+        self.t += dt
+        getattr(self, "do_" + self.state)(dt)
+        if self.hidden:
+            return
+        self.anim.step(dt)
+        self.win.show(self.anim.image(self.facing))
+        self.win.move(self.x, self.y + self.yoff)
+
+    def bubble_anchor(self):
+        can = self.app.can
+        if self.state == "in_can":
+            return can.x + can.win.w / 2, can.y + 4 * can.s.scale, can.area
+        top = self.s.meta.get("top_row", 4) * self.sc
+        return self.x + self.w / 2, self.y + self.yoff + top, self.area
+
+    def do_idle(self, dt):
+        if self.t > self.dur:
+            self.think()
+
+    def do_look(self, dt):
+        if self.t > self.dur:
+            self.think()
+
+    def do_hold(self, dt):
+        if self.t > self.dur:
+            if random.random() < 0.5:
+                self.walk_to(self.x + (1 if self.facing == "r" else -1) * random.uniform(150, 400))
+            else:
+                self.think()
+
+    def do_alert(self, dt):
+        if self.t > self.dur:
+            if self.spook_style == "play_dead":
+                self.play_dead()
+            else:
+                self.hide()
+
+    def do_walk(self, dt):
+        if self.exiting:
+            cx = self.x + self.w / 2
+            if cx < self.area[0] or cx > self.area[2]:
+                self.win.hide()          # don't show up floating on the neighbouring monitor
+                self.x = self.target
+        dx = self.target - self.x
+        if dx:
+            self.facing = "r" if dx > 0 else "l"
+        step = self.speed * dt
+        if abs(dx) <= step:
+            self.x = self.target
+            then, self.then = self.then, None
+            if then:
+                then()
+            else:
+                self.land()
+        else:
+            self.x += math.copysign(step, dx)
+
+    def do_fly(self, dt):
+        x0, y0, x1, y1, T, arc = self.flight
+        p = min(1.0, self.t / T)
+        e = p * p * (3 - 2 * p)                 # ease in/out
+        self.x = x0 + (x1 - x0) * e
+        self.y = y0 + (y1 - y0) * e - math.sin(math.pi * p) * arc
+        if p >= 1.0:
+            then, self.then = self.then, None
+            self.refresh_area()
+            if then:
+                then()
+            else:
+                self.land()
+
+    def do_perch(self, dt):
+        can = self.app.can
+        self.x, self.y = can.x, can.perch_y(self.sc)     # ride along if the can moves
+        if self.app.settings["chatty"] and random.random() < dt * 0.3:
+            self.say(self.line("dig"), 1.5)
+        if random.random() < dt * 0.8:
+            can.rattle(0.25)
+        if self.t > self.dur:
+            self.anim.play("hold")
+            self.go("perch_loot", random.uniform(3.5, 5))
+            self.say(self.loot_line(), 5)
+
+    def do_perch_loot(self, dt):
+        can = self.app.can
+        self.x, self.y = can.x, can.perch_y(self.sc)
+        if self.t > self.dur:
+            self.leave_perch()
+
+    def do_sleep(self, dt):
+        if self.t > self.next_zzz:
+            self.say("z z Z", 2.2)
+            self.next_zzz = self.t + 4.5
+        if self.t > self.dur:
+            self.say("*big yawn*", 2)
+            self.anim.play("stand")
+            self.go("look", 2.5)
+
+    def do_dead(self, dt):
+        if self.t > self.dur:
+            self.say(self.line("revive", "...is it gone?"), 2)
+            self.anim.play("stand")
+            self.go("look", 2.5)
+
+    def do_happy(self, dt):
+        self.yoff = -abs(math.sin(self.t * 9)) * 4 * self.sc
+        if self.t > self.dur:
+            self.land()
+
+    def do_in_can(self, dt):
+        can = self.app.can
+        if not can.visible:
+            self.emerge()
+            return
+        if can.mode == "dig" and self.app.settings["chatty"] and random.random() < dt * 0.35:
+            self.say(self.line("dig", "*rummage*"), 1.6)
+        if self.t > self.dur:
+            self.emerge()
+
+    def do_offscreen(self, dt):
+        if self.t > self.dur:
+            self.come_back()
+
+    def do_peek(self, dt):
+        if self.t > self.dur:
+            target = self.area[0] + random.uniform(100, 400) if self.edge == "l" \
+                else self.area[2] - self.w - random.uniform(100, 400)
+            self.walk_to(target)
+
+    def do_dangle(self, dt):
+        pass   # position is driven by the mouse
+
+    def do_announce(self, dt):
+        if self.anim.name == "alert" and self.t > 0.7:
+            self.anim.play("stand")
+        if self.t > self.dur:
+            self.bubble.on_dismiss = None
+            self.land()
+
+    def do_fall(self, dt):
+        self.vy += 2600 * self.sc / 3 * dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.vx *= (1 - 1.5 * dt)
+        if self.y < self.area[1]:
+            self.y = self.area[1]
+            self.vy = abs(self.vy) * 0.3
+        self.refresh_area()
+        self.x = min(max(self.x, self.area[0]), self.area[2] - self.w)
+        if self.y >= self.ground_y():
+            self.y = self.ground_y()
+            hard = self.vy > 1500 * self.sc / 3
+            self.vx = self.vy = 0
+            can = self.app.can
+            if self.can_style == "dig" and self.can_here() and \
+                    abs(self.center()[0] - (can.x + can.win.w / 2)) < can.win.w * 0.3:
+                self.x = can.x
+                self.enter_can("hide")
+                return
+            if hard and self.spook_style == "play_dead":
+                self.anim.play("dead")
+                self.go("dead", random.uniform(5, 9))
+                self.say(self.line("land", "*faints*"), 2)
+                return
+            self.anim.play("alert")
+            self.go("idle", 1.2)
+            if hard:
+                self.say(self.line("land", "oof"), 1.5)
+
+    # ---- mouse
+    def watch_pointer(self, px, py, speed):
+        if self.app.settings["calm"]:
+            return
+        if self.hidden or self.dragging or self.state not in ("idle", "walk", "look", "hold"):
+            return
+        if time.monotonic() < self.spook_cooldown:
+            return
+        cx, cy = self.center()
+        if math.hypot(px - cx, py - cy) < self.w * 0.9 and speed > 1800 * self.app.dpi:
+            self.spook()
+
+    def on_press(self, e):
+        self.press = (e.x_root, e.y_root)
+        self.motion = [(time.monotonic(), e.x_root, e.y_root)]
+
+    def on_motion(self, e):
+        if not self.press:
+            return
+        sx, sy = self.press
+        if not self.dragging and abs(e.x_root - sx) + abs(e.y_root - sy) > 6:
+            if self.state in ("perch", "perch_loot"):
+                can = self.app.can
+                if can.percher is self:
+                    can.percher = None
+            self.dragging = True
+            self.anim.play("dangle")
+            self.go("dangle")
+            self.bubble.hush()
+            if random.random() < 0.4:
+                self.say(self.line("grabbed", "hey!!"), 1.5)
+        if self.dragging:
+            self.x = e.x_root - self.w * self.grab[0]
+            self.y = e.y_root - self.h * self.grab[1]
+            now = time.monotonic()
+            self.motion.append((now, e.x_root, e.y_root))
+            self.motion = [m for m in self.motion if now - m[0] < 0.12]
+
+    def on_release(self, e):
+        was_drag = self.dragging
+        self.dragging = False
+        self.press = None
+        if not was_drag:
+            self.petted()
+            return
+        self.refresh_area()
+        if self.kind == "bird":            # birds just glide back down
+            self.fly_to(min(max(self.x, self.area[0]), self.area[2] - self.w), self.ground_y())
+            return
+        if len(self.motion) >= 2:
+            (t0, x0, y0), (t1, x1, y1) = self.motion[0], self.motion[-1]
+            dt = max(t1 - t0, 1e-3)
+            self.vx = max(-2500, min(2500, (x1 - x0) / dt))
+            self.vy = max(-1500, min(1500, (y1 - y0) / dt))
+        else:
+            self.vx = self.vy = 0
+        self.go("fall")
+
+    def petted(self):
+        if self.hidden or self.state in ("fly", "perch", "perch_loot"):
+            return
+        if self.state == "announce":
+            self.bubble.dismiss()
+            return
+        if self.state == "sleep":
+            self.say(self.line("wake", "mrrf"), 2, reply=True)
+            self.anim.play("stand")
+            self.go("look", 2)
+            return
+        if self.state == "dead":
+            self.say(self.line("still_dead", "(still dead)"), 1.8, reply=True)
+            self.dur = max(self.dur, self.t + 3)
+            return
+        self.anim.play("happy")
+        self.go("happy", 1.3)
+        self.say(self.line("pet", "♥"), 1.5, reply=True)
+
+    def come_here(self):
+        if self.hidden:
+            return
+        px, py = self.app.root.winfo_pointerxy()
+        if self.kind == "bird":
+            self.fly_to(px - self.w / 2, self.ground_y())
+        else:
+            self.walk_to(px - self.w / 2, run=True)
+
+    def recall(self):
+        """Pull the critter out of wherever it is so it can take an order."""
+        if self.exiting:
+            self.exiting = False
+            self.x = min(max(self.x, self.area[0]), self.area[2] - self.w)
+            self.win.unhide()
+        if self.state == "in_can":
+            self.emerge()
+        elif self.state in ("perch", "perch_loot"):
+            can = self.app.can
+            if can.percher is self:
+                can.percher = None
+        if self.hidden:
+            self.hidden = False
+            self.x = min(max(self.x, self.area[0]), self.area[2] - self.w)
+            self.y = self.ground_y()
+            self.win.unhide()
+        if self.state in ("fly", "dangle", "fall", "perch", "perch_loot"):
+            self.y = self.ground_y()
+
+    def rescale(self):
+        old = self.sc
+        self.s.load(self.app.scale, self.app.settings["style"])
+        self.win.resize(self.s.w, self.s.h)
+        if self.state in ("fly", "perch", "perch_loot"):
+            self.recall()
+            self.land()
+        self.y = self.ground_y()
+        self.speed *= self.sc / old
+
+    def destroy(self):
+        can = self.app.can
+        if can.occupant is self:
+            can.vacate()
+        if can.percher is self:
+            can.percher = None
+        self.win.destroy()
+        self.bubble.destroy()
+
+
+# ---------------------------------------------------------------- productivity: lines
+
+WATER_LINES = ["hydration check! drink some water", "sip sip. water time.", "glug glug. your turn.",
+               "water break! (raccoons wash their food in it. you can just drink it)"]
+MOVE_LINES = ["stretch break! stand up for a minute", "time to move! walk around a little",
+              "get up and do a little waddle", "roll your shoulders. look at something far away."]
+FOCUS_LINES = ["focus time! {n} minutes. I'll guard the trash.", "ok, {n} minutes of focus. go go go",
+               "focus mode: on. we'll be quiet. mostly."]
+BREAK_LINES = ["pomodoro done! take a {n} minute break", "break time! {n} minutes. go touch grass",
+               "nice work. {n} minute break -- stretch, drink water"]
+LONG_BREAK_LINES = ["{c} pomodoros! you earned a {n} minute break", "big break time: {n} minutes. go wander"]
+BREAK_OVER_LINES = ["break's over. ready for another? (click the timer)", "back to it? click the timer to start"]
+NAG_LINES = ['psst. still need to: "{task}"', 'have you done "{task}" yet?', 'reminder: "{task}"',
+             '"{task}" is waiting for you']
+DONE_LINES = ['nice! "{task}" done \u2665', 'yesss "{task}" -- crossed off!', '"{task}": DONE. proud of you']
+
+
+# ---------------------------------------------------------------- productivity: scheduler
+
+class Reminders:
+    """Hydration, movement and to-do nudges. Delivered by whichever pest is closest to your mouse."""
+
+    def __init__(self, app):
+        self.app = app
+        self.pending = []          # (created, key, lines, fmt)
+        self.reschedule()
+
+    @staticmethod
+    def next_time(minutes, on_clock, now):
+        step = max(1, int(minutes)) * 60
+        if on_clock:               # e.g. 60 -> top of every hour, 30 -> :00 and :30
+            lt = time.localtime(now)
+            midnight = now - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)
+            return midnight + (math.floor((now - midnight) / step) + 1) * step
+        return now + step
+
+    def reschedule(self):
+        s, now = self.app.settings, time.time()
+        self.water_at = self.next_time(s["hydration_minutes"], s["hydration_on_clock"], now)
+        self.move_at = self.next_time(s["movement_minutes"], s["movement_on_clock"], now)
+        self.nag_at = now + max(5, int(s["todo_nag_minutes"] or 45)) * 60
+
+    def queue(self, key, lines, **fmt):
+        self.pending = [p for p in self.pending if p[1] != key]    # never stack the same reminder
+        self.pending.append((time.time(), key, lines, fmt))
+
+    def tick(self, now):
+        s = self.app.settings
+        if s["hydration_enabled"] and now >= self.water_at:
+            self.water_at = self.next_time(s["hydration_minutes"], s["hydration_on_clock"], now + 1)
+            self.queue("water", WATER_LINES)
+        if s["movement_enabled"] and now >= self.move_at:
+            self.move_at = self.next_time(s["movement_minutes"], s["movement_on_clock"], now + 1)
+            self.queue("move", MOVE_LINES)
+        if s["todo_enabled"] and int(s["todo_nag_minutes"] or 0) > 0 and now >= self.nag_at:
+            self.nag_at = now + int(s["todo_nag_minutes"]) * 60
+            open_tasks = [t["text"] for t in self.app.todo.items if not t["done"]]
+            if open_tasks and not self.app.pomo.focusing():
+                task = random.choice(open_tasks)
+                self.queue("todo_nag", NAG_LINES, task=task if len(task) <= 40 else task[:37] + "...")
+        for item in list(self.pending):
+            created, key, lines, fmt = item
+            if now - created > 20 * 60:          # stale (e.g. a long fullscreen game) -- drop it
+                self.pending.remove(item)
+            elif self.app.announce(key, lines, **fmt):
+                self.pending.remove(item)
+
+
+# ---------------------------------------------------------------- productivity: pomodoro
+
+class Badge:
+    """Small draggable timer badge. Click: start / pause. Right-click: menu."""
+
+    def __init__(self, app):
+        self.app = app
+        self.win = make_overlay(app.root)
+        self.c = tk.Canvas(self.win, bg=KEY, bd=0, highlightthickness=0)
+        self.c.pack()
+        self.win.withdraw()
+        self.visible = False
+        self.last = None
+        self.size = (10, 10)
+        self.font = ("Segoe UI", 11, "bold") if IS_WIN else ("TkDefaultFont", 11, "bold")
+        self.drag = None
+        s = app.settings
+        p = app.primary
+        self.x = s["badge_x"] if s["badge_x"] is not None else p[2] - 210
+        self.y = s["badge_y"] if s["badge_y"] is not None else p[1] + 14
+        self.c.bind("<ButtonPress-1>", self.on_press)
+        self.c.bind("<B1-Motion>", self.on_motion)
+        self.c.bind("<ButtonRelease-1>", self.on_release)
+        self.c.bind("<Button-3>", lambda e: app.open_menu(e, None))
+
+    def render(self, text, dot):
+        if (text, dot) == self.last:
+            return
+        self.last = (text, dot)
+        c = self.c
+        c.delete("all")
+        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", fill="#231f26")
+        x1, y1, x2, y2 = c.bbox(tid)
+        w, h = (x2 - x1) + 40, (y2 - y1) + 14
+        c.create_rectangle(0, 0, w - 1, h - 1, fill="#231f26", outline="")
+        c.create_rectangle(2, 2, w - 3, h - 3, fill="#fffdf6", outline="")
+        c.create_rectangle(10, h // 2 - 5, 20, h // 2 + 5, fill=dot, outline="#231f26")
+        c.coords(tid, 28, 7)
+        c.tag_raise(tid)
+        self.size = (w, h)
+        c.configure(width=w, height=h)
+        self.place()
+
+    def place(self):
+        self.win.geometry(f"{self.size[0]}x{self.size[1]}+{int(self.x)}+{int(self.y)}")
+
+    def show(self, on):
+        if on and not self.visible:
+            self.win.deiconify()
+            try:
+                self.win.attributes("-topmost", PREFS["topmost"])
+            except tk.TclError:
+                pass
+            self.place()
+        elif not on and self.visible:
+            self.win.withdraw()
+        self.visible = on
+
+    def on_press(self, e):
+        self.drag = (e.x_root, e.y_root, self.x, self.y, False)
+
+    def on_motion(self, e):
+        if not self.drag:
+            return
+        sx, sy, ox, oy, moved = self.drag
+        if moved or abs(e.x_root - sx) + abs(e.y_root - sy) > 4:
+            self.drag = (sx, sy, ox, oy, True)
+            self.x, self.y = ox + e.x_root - sx, oy + e.y_root - sy
+            self.place()
+
+    def on_release(self, e):
+        if not self.drag:
+            return
+        moved = self.drag[4]
+        self.drag = None
+        if moved:
+            self.app.settings["badge_x"], self.app.settings["badge_y"] = int(self.x), int(self.y)
+            save_settings(self.app.settings)
+        else:
+            self.app.pomo.toggle()
+
+
+class Pomodoro:
+    LABELS = {"focus": "FOCUS", "short": "BREAK", "long": "LONG BREAK"}
+    DOTS = {"focus": "#d9483b", "short": "#5aa04a", "long": "#3f8fd0", "idle": "#8a8590", "paused": "#e0a030"}
+
+    def __init__(self, app):
+        self.app = app
+        self.phase = "idle"
+        self.paused = False
+        self.ends = 0.0
+        self.left = 0.0
+        self.count = 0
+        self.badge = Badge(app)
+
+    def minutes(self, phase):
+        s = self.app.settings
+        return max(1, int({"focus": s["pomo_work"], "short": s["pomo_short"], "long": s["pomo_long"]}[phase]))
+
+    def focusing(self):
+        return self.phase == "focus" and not self.paused
+
+    def start(self, phase, announce=True):
+        self.phase, self.paused = phase, False
+        self.ends = time.time() + self.minutes(phase) * 60
+        if announce:
+            n = self.minutes(phase)
+            if phase == "focus":
+                self.app.announce("focus_start", FOCUS_LINES, seconds=6, n=n)
+            elif phase == "long":
+                self.app.announce("break_start", LONG_BREAK_LINES, n=n, c=self.count)
+            else:
+                self.app.announce("break_start", BREAK_LINES, n=n)
+
+    def toggle(self):
+        if self.phase == "idle":
+            self.start("focus")
+        elif self.paused:
+            self.ends = time.time() + self.left
+            self.paused = False
+        else:
+            self.left = max(0.0, self.ends - time.time())
+            self.paused = True
+
+    def skip(self):
+        self.finish(skipped=True)
+
+    def stop(self):
+        self.phase, self.paused = "idle", False
+
+    def remaining(self):
+        if self.phase == "idle":
+            return self.minutes("focus") * 60
+        return self.left if self.paused else max(0.0, self.ends - time.time())
+
+    def finish(self, skipped=False):
+        s = self.app.settings
+        if self.phase == "focus":
+            if not skipped:
+                self.count += 1
+            nxt = "long" if self.count and self.count % max(1, int(s["pomo_long_every"])) == 0 and not skipped \
+                else "short"
+            if s["pomo_auto_breaks"]:
+                self.start(nxt)
+            else:
+                self.phase = "idle"
+                self.app.announce("break_start", ["pomodoro done! take a break, then click the timer"])
+        else:
+            if s["pomo_auto_focus"]:
+                self.start("focus")
+            else:
+                self.phase = "idle"
+                if not skipped:
+                    self.app.announce("break_over", BREAK_OVER_LINES)
+
+    def tick(self, now):
+        s = self.app.settings
+        if not s["pomodoro_enabled"]:
+            self.badge.show(False)
+            return
+        if self.phase != "idle" and not self.paused and now >= self.ends:
+            self.finish()
+        show = s["pomo_badge"] and not self.app.covered(self.badge.x + 5, self.badge.y + 5)
+        self.badge.show(show)
+        if show:
+            secs = int(math.ceil(self.remaining()))
+            clock = f"{secs // 60:02d}:{secs % 60:02d}"
+            if self.phase == "idle":
+                self.badge.render(f"\u25b6 focus {clock}", self.DOTS["idle"])
+            elif self.paused:
+                self.badge.render(f"{self.LABELS[self.phase]} {clock}  (paused)", self.DOTS["paused"])
+            else:
+                self.badge.render(f"{self.LABELS[self.phase]} {clock}", self.DOTS[self.phase])
+
+
+# ---------------------------------------------------------------- productivity: to-do list
+
+class Todo:
+    def __init__(self, app):
+        self.app = app
+        self.path = os.path.join(os.path.dirname(settings_path()), "todo.json")
+        self.items = []
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.items = [i for i in json.load(f) if isinstance(i, dict) and "text" in i]
+        except Exception:
+            pass
+        self.win = None
+
+    def save(self):
+        try:
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump(self.items, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            log_error(f"todo save: {e}")
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.deiconify()
+            self.win.lift()
+            self.entry.focus_set()
+            return
+        w = self.win = tk.Toplevel(self.app.root)
+        w.title("Pest To-Do")
+        w.geometry("340x420")
+        w.minsize(260, 220)
+        w.configure(bg="#fffdf6")
+        try:
+            w.attributes("-topmost", True)
+            ico = os.path.join(pets_dir(), "_trashcan", "app.ico")
+            if IS_WIN and os.path.exists(ico):
+                w.iconbitmap(ico)
+        except tk.TclError:
+            pass
+        top = tk.Frame(w, bg="#fffdf6")
+        top.pack(fill="x", padx=10, pady=(10, 6))
+        self.entry = tk.Entry(top, font=("Segoe UI", 11) if IS_WIN else None, relief="solid", bd=1)
+        self.entry.pack(side="left", fill="x", expand=True, ipady=3)
+        self.entry.bind("<Return>", lambda e: self.add())
+        tk.Button(top, text="Add", command=self.add, relief="solid", bd=1, bg="#ece6d8",
+                  activebackground="#e0d8c6").pack(side="left", padx=(6, 0))
+        mid = tk.Frame(w, bg="#fffdf6")
+        mid.pack(fill="both", expand=True, padx=10)
+        self.canvas = tk.Canvas(mid, bg="#fffdf6", highlightthickness=0)
+        sb = tk.Scrollbar(mid, orient="vertical", command=self.canvas.yview)
+        self.list = tk.Frame(self.canvas, bg="#fffdf6")
+        self.list.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.lw = self.canvas.create_window((0, 0), window=self.list, anchor="nw")
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.lw, width=e.width))
+        self.canvas.configure(yscrollcommand=sb.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        bottom = tk.Frame(w, bg="#fffdf6")
+        bottom.pack(fill="x", padx=10, pady=8)
+        self.count_lbl = tk.Label(bottom, bg="#fffdf6", fg="#6a6470")
+        self.count_lbl.pack(side="left")
+        tk.Button(bottom, text="Clear done", command=self.clear_done, relief="solid", bd=1, bg="#ece6d8",
+                  activebackground="#e0d8c6").pack(side="right")
+        self.refresh()
+        self.entry.focus_set()
+
+    def refresh(self):
+        if self.win is None or not self.win.winfo_exists():
+            return
+        for child in self.list.winfo_children():
+            child.destroy()
+        base = ("Segoe UI", 11) if IS_WIN else ("TkDefaultFont", 11)
+        for idx, item in enumerate(self.items):
+            row = tk.Frame(self.list, bg="#fffdf6")
+            row.pack(fill="x", pady=1)
+            var = tk.BooleanVar(value=item["done"])
+            font = base + (("overstrike",) if item["done"] else ())
+            cb = tk.Checkbutton(row, text=item["text"], variable=var, anchor="w", justify="left",
+                                font=font, bg="#fffdf6", activebackground="#fffdf6",
+                                fg="#9a94a0" if item["done"] else "#231f26", wraplength=250,
+                                command=lambda i=idx, v=var: self.set_done(i, v.get()))
+            cb.pack(side="left", fill="x", expand=True)
+            tk.Button(row, text="\u2715", command=lambda i=idx: self.delete(i), relief="flat", bd=0,
+                      bg="#fffdf6", fg="#9a94a0", activebackground="#f3ece0").pack(side="right")
+        left = sum(1 for i in self.items if not i["done"])
+        self.count_lbl.configure(text=f"{left} to do" if self.items else "nothing yet -- add something above")
+
+    def add(self):
+        text = self.entry.get().strip()
+        if not text:
+            return
+        self.items.append({"text": text, "done": False, "created": time.strftime("%Y-%m-%d %H:%M")})
+        self.entry.delete(0, "end")
+        self.save()
+        self.refresh()
+
+    def set_done(self, idx, done):
+        if 0 <= idx < len(self.items):
+            self.items[idx]["done"] = done
+            self.save()
+            self.refresh()
+            if done:
+                task = self.items[idx]["text"]
+                self.app.cheer(random.choice(DONE_LINES).format(task=task if len(task) <= 40 else task[:37] + "..."))
+
+    def delete(self, idx):
+        if 0 <= idx < len(self.items):
+            self.items.pop(idx)
+            self.save()
+            self.refresh()
+
+    def clear_done(self):
+        self.items = [i for i in self.items if not i["done"]]
+        self.save()
+        self.refresh()
+
+
+# ---------------------------------------------------------------- settings window
+
+class SettingsWindow:
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.deiconify()
+            self.win.lift()
+            return
+        s = self.app.settings
+        w = self.win = tk.Toplevel(self.app.root)
+        w.title("Desktop Pests -- settings")
+        w.resizable(False, False)
+        w.configure(bg="#fffdf6", padx=14, pady=10)
+        try:
+            w.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        self.v = {}
+        bg = "#fffdf6"
+
+        cols = tk.Frame(w, bg=bg)
+        cols.pack(fill="both")
+        left = tk.Frame(cols, bg=bg)
+        right = tk.Frame(cols, bg=bg)
+        left.pack(side="left", fill="y", anchor="n", padx=(0, 8))
+        right.pack(side="left", fill="y", anchor="n")
+        holder = [left]
+
+        def section(title):
+            f = tk.LabelFrame(holder[0], text=title, bg=bg, padx=8, pady=4,
+                              font=("Segoe UI", 10, "bold") if IS_WIN else None)
+            f.pack(fill="x", pady=4)
+            return f
+
+        def check(parent, key, label):
+            self.v[key] = tk.BooleanVar(value=bool(s[key]))
+            tk.Checkbutton(parent, text=label, variable=self.v[key], bg=bg, activebackground=bg,
+                           anchor="w").pack(fill="x")
+
+        def number(parent, key, before, after, lo=1, hi=480):
+            row = tk.Frame(parent, bg=bg)
+            row.pack(fill="x", pady=1)
+            tk.Label(row, text=before, bg=bg).pack(side="left")
+            self.v[key] = tk.StringVar(value=str(s[key]))
+            tk.Spinbox(row, from_=lo, to=hi, width=5, textvariable=self.v[key]).pack(side="left", padx=4)
+            tk.Label(row, text=after, bg=bg).pack(side="left")
+
+        f = section("Pomodoro timer")
+        check(f, "pomodoro_enabled", "Enabled")
+        number(f, "pomo_work", "Focus for", "minutes")
+        number(f, "pomo_short", "Short break", "minutes")
+        number(f, "pomo_long", "Long break", "minutes")
+        number(f, "pomo_long_every", "Long break after every", "pomodoros", 1, 12)
+        check(f, "pomo_auto_breaks", "Start breaks automatically")
+        check(f, "pomo_auto_focus", "Start the next focus automatically after a break")
+        check(f, "pomo_quiet", "Pests stay quiet while you focus")
+        check(f, "pomo_badge", "Show the timer badge")
+
+        f = section("To-do list")
+        check(f, "todo_enabled", "Enabled")
+        number(f, "todo_nag_minutes", "Nudge me about open tasks every", "min (0 = never)", 0, 480)
+
+        holder[0] = right
+        f = section("Hydration reminder")
+        check(f, "hydration_enabled", "Enabled")
+        number(f, "hydration_minutes", "Every", "minutes")
+        check(f, "hydration_on_clock", "Line up with the clock (60 = top of every hour)")
+
+        f = section("Movement reminder")
+        check(f, "movement_enabled", "Enabled")
+        number(f, "movement_minutes", "Every", "minutes")
+        check(f, "movement_on_clock", "Line up with the clock (30 = on the hour and half hour)")
+
+        f = section("General")
+        check(f, "calm", "Calm mode (pests move less, only talk when you poke them)")
+        check(f, "chatty", "Speech bubbles")
+        check(f, "real_trash", "Recycle Bin jokes (reads file names only)")
+        self.v["style"] = tk.StringVar(value=s["style"])
+        row = tk.Frame(f, bg=bg)
+        row.pack(fill="x")
+        tk.Label(row, text="Art style:", bg=bg).pack(side="left")
+        for sid, label in self.app.styles:
+            tk.Radiobutton(row, text=label, value=sid, variable=self.v["style"], bg=bg,
+                           activebackground=bg).pack(side="left")
+
+        f = section("Monitors")
+        self.v["monitors"] = tk.StringVar(value=s["monitors"])
+        for val, label in (("primary", "Stay on my main monitor"), ("all", "Roam across all my monitors")):
+            tk.Radiobutton(f, text=label, value=val, variable=self.v["monitors"], bg=bg, activebackground=bg,
+                           anchor="w").pack(fill="x")
+        n = len(self.app.monitors)
+        tk.Label(f, text=f"({n} monitor{'s' if n != 1 else ''} detected)", bg=bg, fg="#8a8590").pack(anchor="w")
+
+        btns = tk.Frame(w, bg=bg)
+        btns.pack(fill="x", pady=(8, 0))
+        tk.Button(btns, text="Save", width=10, command=self.save).pack(side="right")
+        tk.Button(btns, text="Cancel", width=10, command=w.destroy).pack(side="right", padx=6)
+
+    def save(self):
+        s = self.app.settings
+        for key, var in self.v.items():
+            val = var.get()
+            if isinstance(DEFAULTS.get(key), int) and not isinstance(DEFAULTS.get(key), bool):
+                try:
+                    val = max(0, min(480, int(float(val))))
+                except ValueError:
+                    val = s[key]
+            s[key] = val
+        self.app.settings_changed()
+        self.win.destroy()
+
+
+# ---------------------------------------------------------------- system tray icon (Windows, no extra packages)
+
+if IS_WIN:
+    LRESULT = ctypes.c_ssize_t
+    WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+    class WNDCLASSW(ctypes.Structure):
+        _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8)]
+
+    class NOTIFYICONDATAW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT),
+                    ("uFlags", wintypes.UINT), ("uCallbackMessage", wintypes.UINT), ("hIcon", wintypes.HICON),
+                    ("szTip", wintypes.WCHAR * 128), ("dwState", wintypes.DWORD), ("dwStateMask", wintypes.DWORD),
+                    ("szInfo", wintypes.WCHAR * 256), ("uVersion", wintypes.UINT),
+                    ("szInfoTitle", wintypes.WCHAR * 64), ("dwInfoFlags", wintypes.DWORD),
+                    ("guidItem", GUID), ("hBalloonIcon", wintypes.HICON)]
+
+    _kernel32 = ctypes.windll.kernel32
+    _shell32 = ctypes.windll.shell32
+    _kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    _kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+    _user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    _user32.DefWindowProcW.restype = LRESULT
+    _user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+    _user32.RegisterClassW.restype = wintypes.ATOM
+    _user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                        wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    _user32.CreateWindowExW.restype = wintypes.HWND
+    _user32.DestroyWindow.argtypes = [wintypes.HWND]
+    _user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int,
+                                   ctypes.c_int, wintypes.UINT]
+    _user32.LoadImageW.restype = wintypes.HANDLE
+    _user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+    _user32.RegisterWindowMessageW.restype = wintypes.UINT
+    _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    _shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+    _shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+
+
+class Tray:
+    """Notification-area icon: click it for the full menu (handy when every pest is hidden or snoozed).
+    Tk's event loop already dispatches Windows messages for this thread, so a plain hidden window works."""
+    CALLBACK = 0x8000 + 1       # WM_APP + 1
+
+    def __init__(self, app):
+        self.app = app
+        self.ok = False
+        if not IS_WIN:
+            return
+        try:
+            self._proc = WNDPROC(self._wndproc)          # keep a reference or it gets garbage-collected
+            hinst = _kernel32.GetModuleHandleW(None)
+            wc = WNDCLASSW()
+            wc.lpfnWndProc = self._proc
+            wc.hInstance = hinst
+            wc.lpszClassName = "DesktopPestsTray"
+            _user32.RegisterClassW(ctypes.byref(wc))     # fails harmlessly if already registered
+            self.hwnd = _user32.CreateWindowExW(0, "DesktopPestsTray", APP_NAME, 0, 0, 0, 0, 0,
+                                                None, None, hinst, None)
+            ico = os.path.join(pets_dir(), "_trashcan", "app.ico")
+            size = _user32.GetSystemMetrics(49)          # SM_CXSMICON
+            self.hicon = _user32.LoadImageW(None, ico, 1, size, size, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+            self.taskbar_created = _user32.RegisterWindowMessageW("TaskbarCreated")
+            self.ok = bool(self.hwnd) and self._notify(0)  # NIM_ADD
+        except Exception as e:
+            log_error(f"tray: {e}")
+
+    def _data(self):
+        nid = NOTIFYICONDATAW()
+        nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+        nid.hWnd = self.hwnd
+        nid.uID = 1
+        nid.uFlags = 0x1 | 0x2 | 0x4                     # NIF_MESSAGE | NIF_ICON | NIF_TIP
+        nid.uCallbackMessage = self.CALLBACK
+        nid.hIcon = self.hicon
+        nid.szTip = f"{APP_NAME} -- click for the menu"
+        return nid
+
+    def _notify(self, action):
+        return bool(_shell32.Shell_NotifyIconW(action, ctypes.byref(self._data())))
+
+    def _wndproc(self, hwnd, msg, wparam, lparam):
+        try:
+            if msg == self.CALLBACK:
+                if (lparam & 0xFFFF) in (0x0202, 0x0205):    # WM_LBUTTONUP, WM_RBUTTONUP
+                    self.app.root.after(0, self.app.open_tray_menu)
+                return 0
+            if self.ok and msg == self.taskbar_created:      # Explorer restarted: put the icon back
+                self._notify(0)
+                return 0
+        except Exception as e:
+            log_error(f"tray msg: {e}")
+        return _user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    def remove(self):
+        if self.ok:
+            try:
+                self._notify(2)                              # NIM_DELETE
+                _user32.DestroyWindow(self.hwnd)
+            except Exception:
+                pass
+            self.ok = False
+
+
+# ---------------------------------------------------------------- About + first-run windows
+
+BG = "#fffdf6"
+INK = "#231f26"
+MUTED = "#6a6470"
+
+
+def ui_font(size=10, bold=False):
+    fam = "Segoe UI" if IS_WIN else "TkDefaultFont"
+    return (fam, size, "bold") if bold else (fam, size)
+
+
+def dialog(app, title):
+    w = tk.Toplevel(app.root)
+    w.title(title)
+    w.configure(bg=BG, padx=18, pady=14)
+    w.resizable(False, False)
+    try:
+        w.attributes("-topmost", True)
+        ico = os.path.join(pets_dir(), "_trashcan", "app.ico")
+        if IS_WIN and os.path.exists(ico):
+            w.iconbitmap(ico)
+    except tk.TclError:
+        pass
+    return w
+
+
+def center(win):
+    win.update_idletasks()
+    w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+    x = (win.winfo_screenwidth() - w) // 2
+    y = max(20, (win.winfo_screenheight() - h) // 3)
+    win.geometry(f"+{x}+{y}")
+
+
+class AboutWindow:
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.deiconify()
+            self.win.lift()
+            return
+        w = self.win = dialog(self.app, f"About {APP_NAME}")
+        try:
+            self.art = tk.PhotoImage(file=os.path.join(pets_dir(), "jimothy", "frames", "idle_0_r.png")).zoom(3)
+            tk.Label(w, image=self.art, bg=BG).pack()
+        except tk.TclError:
+            pass
+        tk.Label(w, text=APP_NAME, font=ui_font(16, True), bg=BG, fg=INK).pack()
+        byline = f"version {VERSION}" + (f"  \u00b7  by {AUTHOR}" if AUTHOR else "")
+        tk.Label(w, text=byline, font=ui_font(9), bg=BG, fg=MUTED).pack(pady=(0, 8))
+        body = (
+            "Little pixel critters that live on your taskbar, dig through your trash, "
+            "and remind you to drink water.\n\n"
+            "Jimothy is an unofficial fan tribute to the real short-spined raccoon of Ballard, Seattle. "
+            "This app isn't affiliated with him, his fans' pages, or any licensed merchandise. "
+            "If you ever see him (or any wildlife): admire from afar, and don't feed him.\n\n"
+            f"{CREDITS}\n\n"
+            "Privacy: Desktop Pests never connects to the internet and collects nothing. "
+            "Settings and to-dos are stored only on this computer."
+        )
+        tk.Label(w, text=body, font=ui_font(10), bg=BG, fg=INK, justify="left", wraplength=380).pack(anchor="w")
+        tk.Label(w, text="Uninstalling", font=ui_font(10, True), bg=BG, fg=INK).pack(anchor="w", pady=(10, 0))
+        tk.Label(w, text="1. Untick \"Start with Windows\" in the menu (if you turned it on).\n"
+                         "2. Quit, then delete the Desktop Pests folder.\n"
+                         "3. Delete your settings folder (button below).",
+                 font=ui_font(10), bg=BG, fg=INK, justify="left").pack(anchor="w")
+        btns = tk.Frame(w, bg=BG)
+        btns.pack(fill="x", pady=(12, 0))
+        tk.Button(btns, text="Close", width=10, command=w.destroy).pack(side="right")
+        tk.Button(btns, text="Open settings folder", command=self.open_folder).pack(side="right", padx=6)
+        if ITCH_URL:
+            tk.Button(btns, text="itch.io page", command=self.open_page).pack(side="right")
+        center(w)
+
+    def open_folder(self):
+        folder = os.path.dirname(settings_path())
+        try:
+            if IS_WIN:
+                os.startfile(folder)
+            else:
+                import webbrowser
+                webbrowser.open("file://" + folder)
+        except Exception as e:
+            log_error(f"open folder: {e}")
+
+    def open_page(self):
+        import webbrowser
+        webbrowser.open(ITCH_URL)
+
+
+class SetupWindow:
+    """First-run welcome: pick pests, helpers, and opt in (or not) to the Recycle Bin jokes."""
+
+    def __init__(self, app, done):
+        self.app = app
+        self.done = done
+        s = app.settings
+        w = self.win = dialog(app, f"Welcome to {APP_NAME}")
+        w.protocol("WM_DELETE_WINDOW", self.finish)
+        tk.Label(w, text="Welcome to Desktop Pests!", font=ui_font(15, True), bg=BG, fg=INK).pack(anchor="w")
+        tk.Label(w, text="A few quick choices. You can change all of these later by right-clicking a pest.",
+                 font=ui_font(10), bg=BG, fg=MUTED, wraplength=420, justify="left").pack(anchor="w", pady=(0, 8))
+
+        def section(title):
+            f = tk.LabelFrame(w, text=title, bg=BG, padx=8, pady=4, font=ui_font(10, True))
+            f.pack(fill="x", pady=4)
+            return f
+
+        def check(parent, var, label, state="normal"):
+            tk.Checkbutton(parent, text=label, variable=var, bg=BG, activebackground=BG, anchor="w",
+                           justify="left", wraplength=400, state=state).pack(fill="x")
+
+        f = section("Who's moving in?")
+        self.pests = {}
+        for pid in app.available:
+            self.pests[pid] = tk.BooleanVar(value=pid in s["pests"])
+            check(f, self.pests[pid], app.names[pid])
+
+        f = section("Helpers")
+        self.v = {k: tk.BooleanVar(value=bool(s[k])) for k in
+                  ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "calm")}
+        check(f, self.v["todo_enabled"], "To-do list (pests nudge you about open tasks)")
+        check(f, self.v["pomodoro_enabled"], "Pomodoro focus timer")
+        check(f, self.v["hydration_enabled"], "Hydration reminder (top of every hour)")
+        check(f, self.v["movement_enabled"], "Movement reminder (every 30 minutes)")
+        check(f, self.v["calm"], "Calm mode (pests move less and stay quiet unless you talk to them)")
+
+        f = section("Trash jokes (optional)")
+        self.v["real_trash"] = tk.BooleanVar(value=False)
+        check(f, self.v["real_trash"],
+              "Let pests read the names of files in my Recycle Bin and joke about them. "
+              "Names only: nothing is opened, changed or sent anywhere. "
+              "(Maybe leave this off on a work computer or when you share your screen.)",
+              state="normal" if IS_WIN else "disabled")
+        self.start = tk.BooleanVar(value=False)
+        if IS_WIN:
+            check(f, self.start, "Start Desktop Pests when I log in to Windows")
+
+        tk.Label(w, text="Tip: right-click any pest (or the tray icon) for everything else. "
+                         "Click a speech bubble to dismiss it.",
+                 font=ui_font(9), bg=BG, fg=MUTED, wraplength=420, justify="left").pack(anchor="w", pady=(6, 0))
+        tk.Button(w, text="Let them loose!", font=ui_font(11, True), command=self.finish,
+                  padx=12, pady=3).pack(anchor="e", pady=(10, 0))
+        center(w)
+        w.lift()
+        w.focus_force()
+
+    def finish(self):
+        s = self.app.settings
+        chosen = [p for p, v in self.pests.items() if v.get()] or self.app.available[:1]
+        s["pests"] = chosen
+        for k, v in self.v.items():
+            s[k] = v.get()
+        s["setup_done"] = True
+        if IS_WIN and self.start.get():
+            self.app.vars["start"].set(True)
+            self.app.toggle_startup()
+        save_settings(s)
+        self.win.destroy()
+        self.done()
+
+
+# ---------------------------------------------------------------- app
+
+class App:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.title(APP_NAME)
+        self.settings = load_settings()
+        PREFS["topmost"] = self.settings["topmost"]
+        self.dpi = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
+        self.scale = self.scale_for(self.settings["size"])
+        self.monitors, self.primary = all_work_areas(self.root)
+        self.area = self.primary
+        self.ptr = None
+        self.fs_mon = None
+        self.todo = Todo(self)
+        self.pomo = Pomodoro(self)
+        self.reminders = Reminders(self)
+        self.settings_win = SettingsWindow(self)
+        self.trash = TrashIntel()
+        self.can = TrashCan(self)
+        self.can.place_default(self.settings.get("can_x"))
+        self.available = available_pests()
+        self.styles = available_styles()
+        if self.settings["style"] not in [sid for sid, _ in self.styles]:
+            self.settings["style"] = "pixel"
+        self.loaded_style = self.settings["style"]
+        self.names = {}
+        for pid in self.available:
+            try:
+                with open(os.path.join(pets_dir(), pid, "pet.json"), encoding="utf-8") as f:
+                    self.names[pid] = json.load(f).get("name", pid.title())
+            except Exception:
+                self.names[pid] = pid.title()
+        self.critters = {}
+        self.vars = {}
+        self.make_vars()
+        self.menu = None
+        self.snooze_until = 0.0
+        self.snoozing = False
+        self.about = AboutWindow(self)
+        self.menu_anchor = None
+        if IS_WIN:          # an invisible window the tray menu can belong to, so it closes properly
+            try:
+                self.menu_anchor = make_overlay(self.root)
+                self.menu_anchor.geometry("1x1+-60+-60")
+                self.menu_anchor.attributes("-alpha", 0.0)
+            except tk.TclError:
+                self.menu_anchor = None
+        self.tray = Tray(self)
+        self.last = time.monotonic()
+        self.last_lift = 0.0
+        self.fs_checked = 0.0
+        self.slow_checked = 0.0
+        self.mon_checked = time.monotonic()
+        if self.settings["setup_done"]:
+            self.spawn_initial()
+        else:
+            self.setup = SetupWindow(self, self.spawn_initial)
+        self.root.after(TICK_MS, self.tick)
+
+    def spawn_initial(self):
+        wanted = [p for p in self.settings["pests"] if p in self.available] or self.available[:1]
+        for pid in wanted:
+            self.add_critter(pid, greet=True)
+        if self.settings["real_trash"]:
+            self.trash.refresh(force=True)
+        self.reminders.reschedule()
+        self.apply_monitor_mode()
+
+    def scale_for(self, size):
+        return max(1, int(round(SIZES.get(size, 3) * self.dpi)))
+
+    def any_critter(self):
+        return next(iter(self.critters.values()), None)
+
+    # ---- monitors
+    def multi_monitor(self):
+        return self.settings["monitors"] == "all" and len(self.monitors) > 1
+
+    def spawn_area(self):
+        return random.choice(self.monitors) if self.multi_monitor() else self.primary
+
+    def apply_monitor_mode(self):
+        """In single-monitor mode, bring everyone (and the can) home to the main monitor."""
+        if self.settings["monitors"] != "primary":
+            return
+        p = self.primary
+        for c in self.critters.values():
+            if c.area != p and not c.dragging:
+                c.recall()
+                c.area = p
+                c.x = random.uniform(p[0] + 40, max(p[0] + 41, p[2] - c.w - 40))
+                c.y = c.ground_y()
+                c.win.unhide()
+                c.land()
+        if self.can.area != p and self.can.occupant is None and self.can.percher is None:
+            self.can.x = p[2] - self.can.win.w - 160
+            self.can.y = p[3] - self.can.win.h
+            self.can.ground()
+
+    # ---- productivity hooks
+    def quiet(self):
+        return self.settings["calm"] or (
+            self.settings["pomodoro_enabled"] and self.settings["pomo_quiet"] and self.pomo.focusing())
+
+    # ---- snooze: everyone disappears for a while (reminders pause too)
+    def snoozed(self):
+        return time.time() < self.snooze_until
+
+    def snooze(self, minutes=60):
+        self.snooze_until = time.time() + minutes * 60
+        for c in self.critters.values():
+            c.recall()
+            c.land()
+            c.win.hide()
+            c.bubble.hush()
+        self.can.win.hide()
+
+    def unsnooze(self):
+        self.snooze_until = 0.0
+        self.snoozing = False
+        for c in self.critters.values():
+            if not c.hidden:
+                c.win.unhide()
+        self.reminders.reschedule()
+        c = self.any_critter()
+        if c:
+            c.say(random.choice(["we're back!", "did you miss us?", "*yawn* ok we're up"]), 2.5, reply=True)
+
+    def open_tray_menu(self):
+        try:
+            if IS_WIN and self.menu_anchor is not None:
+                _user32.SetForegroundWindow(int(self.menu_anchor.wm_frame(), 16))
+        except Exception:
+            pass
+        px, py = self.root.winfo_pointerxy()
+        self.open_menu(type("E", (), {"x_root": px, "y_root": py})(), None)
+
+    def available_critters(self):
+        return [c for c in self.critters.values() if c.shy_since is None and not c.dragging]
+
+    def nearest_to_pointer(self, cands):
+        px, py = self.ptr or (0, 0)
+        return min(cands, key=lambda c: math.hypot(c.center()[0] - px, c.center()[1] - py))
+
+    def announce(self, key, lines, seconds=25, **fmt):
+        cands = [c for c in self.available_critters() if c.state != "announce"]
+        if not cands:
+            return False
+        c = self.nearest_to_pointer(cands)
+        try:
+            text = random.choice(c.lines.get(key) or lines).format(**fmt)
+        except (KeyError, IndexError, ValueError):
+            text = random.choice(lines).format(**fmt)
+        c.announce(text, seconds)
+        return True
+
+    def cheer(self, text):
+        cands = self.available_critters()
+        if cands:
+            self.nearest_to_pointer(cands).cheer(text)
+
+    def settings_changed(self):
+        save_settings(self.settings)
+        if self.settings["real_trash"]:
+            self.trash.refresh(force=True)
+        self.reminders.reschedule()
+        if not self.settings["pomodoro_enabled"]:
+            self.pomo.stop()
+        if self.settings["style"] != self.loaded_style:
+            self.set_style(self.settings["style"])
+        self.apply_monitor_mode()
+
+    def covered(self, x, y):
+        m = self.fs_mon
+        return bool(m) and m[0] <= x < m[2] and m[1] <= y < m[3]
+
+    def add_critter(self, pid, greet=True):
+        if pid in self.critters:
+            return
+        c = Critter(self, pid)
+        self.critters[pid] = c
+        if greet:
+            c.say(c.line("hello", "hi"), 3)
+
+    def remove_critter(self, pid):
+        c = self.critters.pop(pid, None)
+        if c:
+            c.destroy()
+
+    def tick(self):
+        now = time.monotonic()
+        dt = min(0.1, now - self.last)
+        self.last = now
+        try:
+            if now - self.fs_checked > 0.5:
+                self.fs_checked = now
+                self.fs_mon = fullscreen_monitor() if self.settings["hide_fullscreen"] else None
+            px, py = self.root.winfo_pointerxy()
+            speed = 0.0 if self.ptr is None else math.hypot(px - self.ptr[0], py - self.ptr[1]) / max(dt, 1e-3)
+            self.ptr = (px, py)
+            if self.snoozed():
+                self.snoozing = True
+                if now - self.slow_checked > 0.25:
+                    self.slow_checked = now
+                    self.pomo.tick(time.time())
+                self.root.after(TICK_MS, self.tick)
+                return
+            if self.snoozing:
+                self.unsnooze()
+            for c in list(self.critters.values()):
+                if c.dragging or not self.covered(*c.center()):
+                    if c.shy_since is not None:          # the fullscreen app is gone: come back
+                        away = now - c.shy_since
+                        c.shy_since = None
+                        if not c.hidden:
+                            c.win.unhide()
+                            if away > 5:
+                                c.say(c.line("back"), 2.5)
+                    c.watch_pointer(px, py, speed)
+                    c.update(dt)
+                    c.bubble.follow(*c.bubble_anchor())
+                elif c.shy_since is None:                # duck out and freeze until it's gone
+                    c.shy_since = now
+                    c.win.hide()
+                    c.bubble.hush()
+            self.can.update(dt)
+            if PREFS["topmost"] and now - self.last_lift > 4:   # stay above other always-on-top windows
+                self.last_lift = now
+                wins = [self.can.win] + [c.win for c in self.critters.values()]
+                for w in wins:
+                    if w.visible:
+                        w.win.lift()
+                if self.pomo.badge.visible:
+                    self.pomo.badge.win.lift()
+            if now - self.slow_checked > 0.25:
+                self.slow_checked = now
+                wall = time.time()
+                self.pomo.tick(wall)
+                self.reminders.tick(wall)
+            if now - self.mon_checked > 5:      # monitors plugged in / unplugged / taskbar moved
+                self.mon_checked = now
+                mons, prim = all_work_areas(self.root)
+                if (mons, prim) != (self.monitors, self.primary):
+                    self.monitors, self.primary = mons, prim
+                    for c in self.critters.values():
+                        if c.area not in mons and not c.hidden and not c.dragging:
+                            c.refresh_area()
+                            c.y = c.ground_y()
+                    self.can.ground()
+                    self.apply_monitor_mode()
+            if self.settings["real_trash"]:
+                self.trash.refresh()
+        except Exception:
+            import traceback
+            log_error(traceback.format_exc())
+        self.root.after(TICK_MS, self.tick)
+
+    # ---- menu
+    def make_vars(self):
+        v = self.vars
+        v["can"] = tk.BooleanVar(value=self.settings["show_can"])
+        v["real"] = tk.BooleanVar(value=self.settings["real_trash"])
+        v["chat"] = tk.BooleanVar(value=self.settings["chatty"])
+        v["top"] = tk.BooleanVar(value=self.settings["topmost"])
+        v["fs"] = tk.BooleanVar(value=self.settings["hide_fullscreen"])
+        v["size"] = tk.StringVar(value=self.settings["size"])
+        v["start"] = tk.BooleanVar(value=self.startup_enabled())
+        for pid in self.available:
+            v["pest_" + pid] = tk.BooleanVar(value=pid in self.critters)
+        for key in ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "pomo_badge"):
+            v[key] = tk.BooleanVar(value=self.settings[key])
+        v["monitors"] = tk.StringVar(value=self.settings["monitors"])
+        v["calm"] = tk.BooleanVar(value=self.settings["calm"])
+        v["style"] = tk.StringVar(value=self.settings["style"])
+
+    def open_menu(self, e, critter):
+        if self.menu is not None:
+            self.menu.destroy()
+        m = self.menu = tk.Menu(self.root, tearoff=0)
+        if critter:
+            n = critter.name
+            bird = critter.kind == "bird"
+            m.add_command(label=f"Pet {n}", command=critter.petted)
+            m.add_command(label="Come here", command=lambda: self.order(critter, critter.come_here))
+            m.add_command(label="Go raid the trash" if bird else "Go dig in the trash",
+                          command=lambda: self.order(critter, critter.go_dig))
+            hide_label = {"fly_away": "Fly away", "play_dead": "Play dead"}.get(critter.spook_style, "Go hide")
+            hide_fn = critter.play_dead if critter.spook_style == "play_dead" else critter.hide
+            m.add_command(label=hide_label, command=lambda: self.order(critter, hide_fn))
+            m.add_command(label="Nap time", command=lambda: self.order(critter, critter.nap))
+            m.add_separator()
+        s, v = self.settings, self.vars
+        for key in ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "pomo_badge"):
+            v[key].set(s[key])
+        v["real"].set(s["real_trash"])
+        v["chat"].set(s["chatty"])
+        v["can"].set(s["show_can"])
+        v["monitors"].set(s["monitors"])
+        if s["todo_enabled"]:
+            left = sum(1 for i in self.todo.items if not i["done"])
+            m.add_command(label=f"To-do list... ({left})" if left else "To-do list...", command=self.todo.open)
+        if s["pomodoro_enabled"]:
+            P = self.pomo
+            pm = tk.Menu(m, tearoff=0)
+            if P.phase == "idle":
+                pm.add_command(label=f"Start focus ({P.minutes('focus')} min)", command=lambda: P.start("focus"))
+                pm.add_command(label=f"Start short break ({P.minutes('short')} min)", command=lambda: P.start("short"))
+                pm.add_command(label=f"Start long break ({P.minutes('long')} min)", command=lambda: P.start("long"))
+            else:
+                secs = int(P.remaining())
+                pm.add_command(label=f"{P.LABELS[P.phase].title()}: {secs // 60}:{secs % 60:02d} left", state="disabled")
+                pm.add_command(label="Resume" if P.paused else "Pause", command=P.toggle)
+                pm.add_command(label="Skip to break" if P.phase == "focus" else "Skip break", command=P.skip)
+                pm.add_command(label="Stop", command=P.stop)
+            pm.add_separator()
+            pm.add_checkbutton(label="Show timer badge", variable=v["pomo_badge"],
+                               command=lambda: self.set_feature("pomo_badge"))
+            m.add_cascade(label="Pomodoro timer", menu=pm)
+        feats = tk.Menu(m, tearoff=0)
+        for key, label in (("todo_enabled", "To-do list"), ("pomodoro_enabled", "Pomodoro timer"),
+                           ("hydration_enabled", f"Hydration reminder (every {s['hydration_minutes']} min)"),
+                           ("movement_enabled", f"Movement reminder (every {s['movement_minutes']} min)")):
+            feats.add_checkbutton(label=label, variable=v[key], command=lambda k=key: self.set_feature(k))
+        feats.add_separator()
+        feats.add_command(label="Intervals & more settings...", command=self.settings_win.open)
+        m.add_cascade(label="Features", menu=feats)
+        m.add_separator()
+        pests = tk.Menu(m, tearoff=0)
+        for pid in self.available:
+            self.vars["pest_" + pid].set(pid in self.critters)
+            pests.add_checkbutton(label=self.names[pid], variable=self.vars["pest_" + pid],
+                                  command=lambda p=pid: self.toggle_pest(p))
+        m.add_cascade(label="Pests", menu=pests)
+        v = self.vars
+        m.add_checkbutton(label="Show the trash can", variable=v["can"], command=self.toggle_can)
+        m.add_checkbutton(label="Let them rummage through my Recycle Bin (names only)", variable=v["real"],
+                          command=self.toggle_real, state="normal" if IS_WIN else "disabled")
+        m.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
+        m.add_checkbutton(label="Always on top", variable=v["top"], command=self.toggle_topmost)
+        m.add_checkbutton(label="Hide during fullscreen apps", variable=v["fs"], command=self.toggle_fullscreen,
+                          state="normal" if IS_WIN else "disabled")
+        size = tk.Menu(m, tearoff=0)
+        for name in ("small", "medium", "large"):
+            size.add_radiobutton(label=name.title(), value=name, variable=v["size"],
+                                 command=lambda n=name: self.set_size(n))
+        m.add_cascade(label="Size", menu=size)
+        styles = tk.Menu(m, tearoff=0)
+        v["style"].set(s["style"])
+        for sid, label in self.styles:
+            styles.add_radiobutton(label=label, value=sid, variable=v["style"], command=self.set_style)
+        m.add_cascade(label="Art style", menu=styles)
+        mons = tk.Menu(m, tearoff=0)
+        n = len(self.monitors)
+        mons.add_radiobutton(label="Stay on my main monitor", value="primary", variable=v["monitors"],
+                             command=self.set_monitors)
+        mons.add_radiobutton(label=f"Roam across all monitors ({n} found)", value="all", variable=v["monitors"],
+                             command=self.set_monitors)
+        m.add_cascade(label="Monitors", menu=mons)
+        m.add_command(label="Settings...", command=self.settings_win.open)
+        v["calm"].set(s["calm"])
+        m.add_checkbutton(label="Calm mode (less moving, less talking)", variable=v["calm"],
+                          command=lambda: self.set_feature("calm"))
+        if IS_WIN:
+            m.add_checkbutton(label="Start with Windows", variable=v["start"], command=self.toggle_startup)
+        m.add_separator()
+        if self.snoozed():
+            left = int((self.snooze_until - time.time()) / 60) + 1
+            m.add_command(label=f"Wake the pests up ({left} min of snooze left)", command=self.unsnooze)
+        else:
+            snz = tk.Menu(m, tearoff=0)
+            for mins, label in ((15, "15 minutes"), (60, "1 hour"), (240, "4 hours")):
+                snz.add_command(label=label, command=lambda mm=mins: self.snooze(mm))
+            m.add_cascade(label="Snooze the pests", menu=snz)
+        if critter and len(self.critters) > 1:
+            m.add_command(label=f"Send {critter.name} home", command=lambda: self.toggle_pest(critter.id, False))
+        m.add_command(label=f"About {APP_NAME}...", command=self.about.open)
+        m.add_command(label="Quit Desktop Pests", command=self.quit)
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    def set_feature(self, key):
+        self.settings[key] = self.vars[key].get()
+        self.settings_changed()
+
+    def set_monitors(self):
+        self.settings["monitors"] = self.vars["monitors"].get()
+        self.settings_changed()
+
+    def order(self, critter, fn):
+        critter.recall()
+        fn()
+
+    def toggle_pest(self, pid, on=None):
+        if on is None:
+            on = self.vars["pest_" + pid].get()
+        if on:
+            self.add_critter(pid)
+        else:
+            if len(self.critters) <= 1 and pid in self.critters:
+                self.vars["pest_" + pid].set(True)
+                self.critters[pid].say("I'm the last one. use Quit to close.", 2.5, force=True)
+                return
+            c = self.critters.get(pid)
+            if c:
+                c.say(c.line("bye", "bye!"), 1.0)
+                self.root.after(700, lambda: self.remove_critter(pid))
+        staying = set(self.critters) - ({pid} if not on else set())
+        self.settings["pests"] = [p for p in self.available if p in staying]
+        save_settings(self.settings)
+
+    def toggle_can(self):
+        self.settings["show_can"] = self.vars["can"].get()
+        if not self.settings["show_can"]:
+            for c in self.critters.values():
+                if c.state in ("perch", "perch_loot"):
+                    c.leave_perch()
+                elif c.state == "in_can":
+                    c.emerge()
+        save_settings(self.settings)
+
+    def toggle_real(self):
+        self.settings["real_trash"] = self.vars["real"].get()
+        if self.settings["real_trash"]:
+            self.trash.refresh(force=True)
+        save_settings(self.settings)
+
+    def toggle_chat(self):
+        self.settings["chatty"] = self.vars["chat"].get()
+        if not self.settings["chatty"]:
+            for c in self.critters.values():
+                c.bubble.hush()
+        save_settings(self.settings)
+
+    def toggle_topmost(self):
+        on = self.vars["top"].get()
+        self.settings["topmost"] = PREFS["topmost"] = on
+        wins = [self.can.win.win, self.pomo.badge.win] + \
+            [w for c in self.critters.values() for w in (c.win.win, c.bubble.win)]
+        for w in wins:
+            try:
+                w.attributes("-topmost", on)
+                if on:
+                    w.lift()
+            except tk.TclError:
+                pass
+        save_settings(self.settings)
+
+    def toggle_fullscreen(self):
+        self.settings["hide_fullscreen"] = self.vars["fs"].get()
+        if not self.settings["hide_fullscreen"]:
+            self.fs_mon = None
+        save_settings(self.settings)
+
+    def set_size(self, name):
+        self.settings["size"] = name
+        save_settings(self.settings)
+        self.scale = self.scale_for(name)
+        self.can.rescale()
+        for c in self.critters.values():
+            c.rescale()
+
+    def set_style(self, name=None):
+        self.settings["style"] = name or self.vars["style"].get()
+        self.loaded_style = self.settings["style"]
+        save_settings(self.settings)
+        self.can.rescale()
+        for c in self.critters.values():
+            c.rescale()
+
+    # ---- start with Windows (HKCU\\...\\Run registry value; per-user, no admin rights needed)
+    RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    RUN_NAME = "DesktopPests"
+
+    def startup_command(self):
+        if getattr(sys, "frozen", False):
+            return f'"{sys.executable}"'
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        return f'"{pyw if os.path.exists(pyw) else sys.executable}" "{os.path.abspath(__file__)}"'
+
+    def startup_enabled(self):
+        if not IS_WIN:
+            return False
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.RUN_KEY) as k:
+                winreg.QueryValueEx(k, self.RUN_NAME)
+            return True
+        except OSError:
+            return False
+
+    def toggle_startup(self):
+        if not IS_WIN:
+            return
+        import winreg
+        on = self.vars["start"].get()
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                if on:
+                    winreg.SetValueEx(k, self.RUN_NAME, 0, winreg.REG_SZ, self.startup_command())
+                else:
+                    try:
+                        winreg.DeleteValue(k, self.RUN_NAME)
+                    except FileNotFoundError:
+                        pass
+        except OSError as e:
+            log_error(f"startup: {e}")
+        self.vars["start"].set(self.startup_enabled())
+
+    def quit(self):
+        self.tray.remove()
+        for c in self.critters.values():
+            c.say(c.line("bye", "bye!"), 1.2, force=True)
+        save_settings(self.settings)
+        self.root.after(900, self.root.destroy)
+
+    def run(self):
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    App().run()

@@ -1,0 +1,21 @@
+# build output
+build/
+dist/
+release/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# art tool scratch files (keep source .aseprite/.psd files out of pets/ unless agreed)
+*.tmp

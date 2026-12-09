@@ -1,0 +1,32 @@
+name: New pest idea
+description: Propose a new critter (or a new behaviour for an existing one)
+labels: ["new pest", "idea"]
+body:
+  - type: input
+    id: pest
+    attributes:
+      label: Which critter?
+      placeholder: Pigeon, squirrel, cockroach, goose...
+    validations:
+      required: true
+  - type: textarea
+    id: personality
+    attributes:
+      label: Personality and behaviour
+      description: What does it do on the taskbar? How does it react to being startled, picked up, or the trash can? Any special trick?
+    validations:
+      required: true
+  - type: textarea
+    id: lines
+    attributes:
+      label: A few things it might say
+  - type: dropdown
+    id: helping
+    attributes:
+      label: Can you help make it?
+      multiple: true
+      options:
+        - I can draw it (pixel art)
+        - I can draw it (Painted style)
+        - I can code the behaviour
+        - Just an idea!

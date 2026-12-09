@@ -1,0 +1,8 @@
+* text=auto
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.gif binary
+*.psd binary
+*.aseprite binary
+*.kra binary

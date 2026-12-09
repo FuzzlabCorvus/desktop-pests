@@ -1,0 +1,193 @@
+{
+  "name": "Stray Cat",
+  "kind": "ground",
+  "spook": "hide",
+  "can": "dig",
+  "nocturnal": true,
+  "hunts": [
+    "bird",
+    "rat"
+  ],
+  "grab": [
+    0.5,
+    0.1
+  ],
+  "top_row": 8,
+  "peek_cols": 22,
+  "speeds": {
+    "walk": 50,
+    "run": 280
+  },
+  "lines": {
+    "hello": [
+      "mrrp.",
+      "*stares at you, then sits*",
+      "I am not your cat. (I am your cat now.)"
+    ],
+    "pet": [
+      "*purrs*",
+      "*headbutt*",
+      "...ok. one more.",
+      "*slow blink*"
+    ],
+    "dig": [
+      "*rustle*",
+      "*CLANG*",
+      "*sniff sniff*"
+    ],
+    "loot_real": [
+      "found \"{f}\". knocking it off your desk later.",
+      "\"{f}\"... not food. disappointing.",
+      "I sat on \"{f}\". it's mine now."
+    ],
+    "loot_junk": [
+      "a fish skeleton. elegant.",
+      "half a sardine!!",
+      "a bottle cap to bat around",
+      "string!!!"
+    ],
+    "spook": [
+      "*HISS*",
+      "!!"
+    ],
+    "grabbed": [
+      "*goes limp*",
+      "unhand me, servant",
+      "mrrOW"
+    ],
+    "land": [
+      "*lands on feet, obviously*"
+    ],
+    "wake": [
+      "...",
+      "*one eye opens*"
+    ],
+    "evicted": [
+      "*HISS*",
+      "*swats*"
+    ],
+    "back": [
+      "*slinks back*"
+    ],
+    "bye": [
+      "*leaves without looking back*"
+    ],
+    "water": [
+      "drink water. I'll watch. judgmentally."
+    ],
+    "move": [
+      "stretch! like this. *big stretch*"
+    ],
+    "hunt": [
+      "*wiggles butt*",
+      "*chitters at it*",
+      "*crouches*"
+    ],
+    "pounce": [
+      "*POUNCE*",
+      "mrrRAH!"
+    ]
+  },
+  "animations": {
+    "idle": {
+      "fps": 2,
+      "frames": [
+        "idle_0",
+        "idle_1",
+        "idle_0",
+        "idle_1",
+        "idle_blink"
+      ]
+    },
+    "walk": {
+      "fps": 9,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "run": {
+      "fps": 16,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "happy": {
+      "fps": 4,
+      "frames": [
+        "happy_0",
+        "happy_1"
+      ]
+    },
+    "alert": {
+      "fps": 1,
+      "frames": [
+        "alert"
+      ]
+    },
+    "stand": {
+      "fps": 1.2,
+      "frames": [
+        "stand_0",
+        "stand_0",
+        "stand_1",
+        "stand_blink",
+        "groom_0",
+        "groom_0",
+        "stand_0",
+        "stand_1"
+      ]
+    },
+    "hold": {
+      "fps": 2,
+      "frames": [
+        "hold_0",
+        "hold_0",
+        "hold_1"
+      ]
+    },
+    "dangle": {
+      "fps": 4,
+      "frames": [
+        "dangle_0",
+        "dangle_1"
+      ]
+    },
+    "sleep": {
+      "fps": 0.8,
+      "frames": [
+        "sleep_0",
+        "sleep_1"
+      ]
+    },
+    "can_dig": {
+      "fps": 8,
+      "frames": [
+        "can_dig_0",
+        "can_dig_1",
+        "can_dig_2",
+        "can_dig_3"
+      ]
+    },
+    "can_peek": {
+      "fps": 1.5,
+      "frames": [
+        "can_peek_0",
+        "can_peek_1",
+        "can_peek_0",
+        "can_peek_2",
+        "can_peek_0",
+        "can_peek_blink"
+      ]
+    }
+  },
+  "frame_size": [
+    40,
+    32
+  ]
+}

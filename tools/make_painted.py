@@ -1,0 +1,692 @@
+"""
+Painted fantasy style for Desktop Pests: every pest and the trash can.
+
+Run:  python tools/make_painted.py          (needs numpy + Pillow: pip install numpy pillow)
+      python tools/make_painted.py --quick  (scale 4 only, for fast previews)
+
+Writes pets/<pest>/styles/painted/ and pets/_trashcan/styles/painted/ with the same frame names the
+pixel-art versions use, pre-rendered at every size the app can ask for (scale 2, 3, 4 and 6).
+"""
+import json
+import math
+import os
+import sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paintkit import (S, W, H, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_line, taper_poly, feather,
+                      rotate, mirror_x, blur, noise, streaks, lines_mask, to_sprite, preview)
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pets")
+SCALES = [2, 3, 4, 6]          # the app picks the nearest; 5 -> 6, 8 -> 6
+
+# ---------------------------------------------------------------- palette (moonlit fantasy)
+OUTLINE = rgb("#09080d")
+INK = rgb("#0f0f18")
+FEATHER = rgb("#17171f")
+FEATHER_LIGHT = rgb("#34374a")
+TEAL = rgb("#2f6e7c")
+VIOLET = rgb("#5a4590")
+MOON = rgb("#a9c4ff")
+WARM = rgb("#6b4a35")
+BEAK = rgb("#2a2a33")
+BEAK_HI = rgb("#8b8fa3")
+LEG = rgb("#2c2c35")
+EYE = rgb("#ffb43a")
+EYE_DEEP = rgb("#c4561b")
+GOLD = rgb("#f2c45a")
+GOLD_DEEP = rgb("#9a6420")
+GEM = rgb("#46e0c8")
+
+
+# ================================================================= birds (crow, magpie, seagull)
+
+BIRDS = {
+    "crow": dict(body=FEATHER, body_edge=FEATHER_LIGHT, head=FEATHER, head_edge=FEATHER_LIGHT, wing=rgb("#18181f"),
+                 wing_mass=rgb("#15151d"), primary=rgb("#18181f"), wing_edge=FEATHER_LIGHT, covert=rgb("#1f2030"),
+                 covert_line=rgb("#454a63"), tail=FEATHER, tail_edge=FEATHER_LIGHT, sheen=(TEAL, VIOLET), spec=0.3,
+                 beak=BEAK, beak_hi=BEAK_HI, beak_len=1.0, spot=None, bristles=True, hackles=True, leg=LEG,
+                 eye=EYE, eye_deep=EYE_DEEP, eye_glow=0.35, eye_ring=None, tail_len=0.0, belly=None, scap=None,
+                 item="ring", rim=0.6),
+    "magpie": dict(body=rgb("#111115"), body_edge=rgb("#2a2c38"), head=rgb("#0f0f13"), head_edge=rgb("#2a2c38"),
+                   wing=rgb("#121624"), wing_mass=rgb("#11141f"), primary=rgb("#131a2c"), wing_edge=rgb("#3a5a9a"),
+                   covert=rgb("#18203a"), covert_line=rgb("#4d6fb0"), tail=rgb("#10181c"), tail_edge=rgb("#3d8a7c"),
+                   sheen=(rgb("#2c4f9c"), rgb("#2a7a6c")), spec=0.22, beak=rgb("#1c1c22"), beak_hi=rgb("#7a7e90"),
+                   beak_len=0.8, spot=None, bristles=True, hackles=False, leg=rgb("#24242a"),
+                   eye=rgb("#5a3a24"), eye_deep=rgb("#241208"), eye_glow=0.12, eye_ring=None, tail_len=3.4,
+                   belly=rgb("#f2f0ea"), scap=rgb("#f2f0ea"), item="ring", rim=0.6),
+    "seagull": dict(body=rgb("#eceef2"), body_edge=rgb("#b9c0cc"), head=rgb("#f2f3f6"), head_edge=rgb("#c3c9d4"),
+                    wing=rgb("#9aa6b6"), wing_mass=rgb("#97a3b3"), primary=rgb("#1c1c22"), wing_edge=rgb("#d7dde6"),
+                    covert=rgb("#a7b2c1"), covert_line=rgb("#7b8798"), tail=rgb("#eceef2"), tail_edge=rgb("#b9c0cc"),
+                    sheen=(rgb("#c9d8ff"), rgb("#ffffff")), spec=0.15, beak=rgb("#f0c232"), beak_hi=rgb("#fff1a8"),
+                    beak_len=1.12, spot=rgb("#d9322a"), bristles=False, hackles=False, leg=rgb("#e7a59a"),
+                    eye=rgb("#f6e59a"), eye_deep=rgb("#b89b3a"), eye_glow=0.0, eye_ring=rgb("#d9502f"), tail_len=0.0,
+                    belly=None, scap=None, item="fry", rim=0.35, white=True),
+}
+BC = dict(BIRDS["crow"])
+
+
+def feather_layer(c, feathers, base, edge_col, rad=0.9, sheen=0.3, rim=0.45, vane=True, barbs=True,
+                  streak=0.22):
+    """Draw feathers back-to-front, each lit separately so they overlap like real feathers,
+    with brush streaks along the feather and fine barbs for painted detail."""
+    for f in feathers:
+        poly, spine, width = f[0], f[1], (f[2] if len(f) > 2 else 1.0)
+        m = mask_poly(poly, smooth=False)
+        root, tip = spine[0], spine[-1]
+        ang = math.degrees(math.atan2(tip[1] - root[1], tip[0] - root[0]))
+        col = lit(m, base, rad * S, amb=0.45, diff=0.75, spec=sheen, sheen=BC["sheen"], shine=9,
+                  rim=rim * (0.5 if BC.get("white") else 1.0), rim_col=MOON)
+        col = col * (1 + streak * streaks(ang, seed=len(spine)))[..., None]
+        c.paint(m, col)
+        if barbs:
+            segs = []
+            dx, dy = tip[0] - root[0], tip[1] - root[1]
+            ln = math.hypot(dx, dy) or 1
+            ux, uy = dx / ln, dy / ln
+            n_b = max(4, int(ln * 2.2))
+            for i in range(1, n_b):
+                t = i / n_b
+                k = min(len(spine) - 1, int(t * (len(spine) - 1)))
+                px = spine[k][0] + (spine[min(k + 1, len(spine) - 1)][0] - spine[k][0]) * (t * (len(spine) - 1) - k)
+                py = spine[k][1] + (spine[min(k + 1, len(spine) - 1)][1] - spine[k][1]) * (t * (len(spine) - 1) - k)
+                half = width * 0.5 * math.sin(math.pi * min(1.0, t * 1.1)) * 0.95
+                for side in (1, -1):
+                    # barbs sweep back toward the tip at ~40 degrees
+                    bx = -uy * side * 0.77 + ux * 0.64
+                    by_ = ux * side * 0.77 + uy * 0.64
+                    segs.append(((px, py), (px + bx * half * 1.25, py + by_ * half * 1.25)))
+            bm = lines_mask(segs, 0.05) * m
+            c.paint(bm, edge_col, 0.22, silhouette=False)
+        if vane:   # light rachis down the middle + a soft lighter edge
+            c.paint(mask_line(spine[:-1], 0.08) * m, edge_col, 0.5, silhouette=False)
+            inner = blur(m, S * 0.22)
+            rim_band = np.clip(m - inner * 1.12, 0, 1)
+            c.paint(rim_band, edge_col, 0.5, silhouette=False)
+
+
+def crow_tail(c, by, spread=0.0, lift=0.0):
+    tl = BC["tail_len"]
+    tips = [(4.2 - tl, by + 2.0 - lift - tl * 0.2), (3.9 - tl, by + 3.0 - lift - tl * 0.15),
+            (4.1 - tl, by + 4.0 - lift - tl * 0.1), (4.6 - tl, by + 4.9 - lift - tl * 0.05)]
+    fs = []
+    for i, (tx, ty) in enumerate(tips):
+        ty += (i - 1.5) * spread
+        fs.append(feather((13.6, by + 0.6 + i * 0.45), (tx, ty), 1.7 - BC["tail_len"] * 0.05, bend=-0.3,
+                          round_tip=0.55))
+    feather_layer(c, fs, BC["tail"], BC["tail_edge"], rad=0.7, sheen=BC["spec"] + 0.1)
+
+
+def crow_body(c, by, fluff=0.0):
+    f = 1 + fluff * 0.12
+    pts = [(24.8, by - 3.0), (25.9, by - 0.5), (25.0, by + 2.6), (21.5, by + 4.9), (17.0, by + 4.7),
+           (13.6, by + 2.5), (12.3, by - 0.4), (14.8, by - 3.6), (19.5, by - 4.9), (23.0, by - 4.7)]
+    pts = [(19 + (x - 19) * f, by + (y - by) * f) for x, y in pts]
+    m = mask_poly(pts)
+    col = lit(m, BC["body"], 2.6 * S, amb=0.42, diff=0.72, spec=BC["spec"], sheen=BC["sheen"], shine=7,
+              rim=BC["rim"], rim_col=MOON, bounce=0.3, bounce_col=WARM)
+    col = col * (1 + 0.14 * streaks(200, seed=2, length=0.6))[..., None]
+    c.paint(m, col)
+    # breast/belly feather scallops: many small soft arcs
+    segs = []
+    for row in range(7):
+        for k in range(7):
+            x = 25.0 - row * 1.05 - (k % 2) * 0.4
+            y = by - 2.6 + k * 1.05 + row * 0.12
+            segs += [((x - 0.6, y - 0.25), (x, y + 0.2)), ((x, y + 0.2), (x + 0.35, y - 0.05))]
+    c.paint(lines_mask(segs, 0.07) * m, BC["body_edge"], 0.3, silhouette=False)
+    if BC["belly"] is not None:      # magpie's white belly
+        bel = mask_ellipse(21.4, by + 1.9, 5.0 * f, 3.3 * f) * m
+        bcol = lit(bel, BC["belly"], 1.2 * S, amb=0.55, diff=0.55, rim=0.3, rim_col=MOON)
+        c.paint(bel, bcol * (1 + 0.08 * streaks(200, seed=12, length=0.5))[..., None])
+    return m
+
+
+def crow_wing_folded(c, by, fluff=0.0):
+    f = 1 + fluff * 0.08
+    def F(pts):
+        return [(19 + (x - 19) * f, by + (y - by) * f) for x, y in pts]
+    # one defined wing mass lying along the side of the body
+    wing = F([(23.4, by - 2.4), (21.0, by - 3.7), (17.2, by - 3.2), (13.2, by - 1.2), (9.4, by + 1.4),
+              (6.6, by + 3.0), (8.6, by + 3.7), (12.6, by + 3.6), (17.0, by + 3.0), (20.8, by + 1.8), (23.2, by - 0.2)])
+    wm = mask_poly(wing)
+    col = lit(wm, BC["wing_mass"], 1.3 * S, amb=0.45, diff=0.72, spec=BC["spec"], sheen=BC["sheen"], shine=8,
+              rim=BC["rim"], rim_col=MOON)
+    c.paint(wm, col * (1 + 0.16 * streaks(200, seed=6, length=1.4))[..., None])
+    # flight feathers along the trailing edge, back to front
+    fs = []
+    tl = BC["tail_len"] * 0.25
+    prim_tips = [(6.7 - tl, by + 3.0), (7.6 - tl, by + 3.4), (8.7 - tl, by + 3.6), (9.9, by + 3.7), (11.2, by + 3.7)]
+    for i, tip in enumerate(prim_tips):
+        fs.append(feather(F([(15.2 - i * 0.2, by + 0.6 + i * 0.25)])[0], F([tip])[0], 1.35, bend=-0.3))
+    feather_layer(c, fs, BC["primary"], BC["wing_edge"] if not BC.get("white") else rgb("#3a3a44"), rad=0.6,
+                  sheen=BC["spec"] * 0.8, rim=0.35)
+    if BC.get("white"):     # white "mirror" spots near the gull's wingtips
+        for tip in prim_tips[:3]:
+            tx, ty = F([tip])[0]
+            c.paint(mask_ellipse(tx + 1.1, ty - 0.35, 0.35, 0.22), (0.95, 0.96, 0.98), 0.9, silhouette=False)
+    fs = []
+    sec_tips = [(12.6, by + 3.6), (13.9, by + 3.55), (15.2, by + 3.35), (16.5, by + 3.0), (17.8, by + 2.5)]
+    for i, tip in enumerate(sec_tips):
+        fs.append(feather(F([(19.0 - i * 0.15, by - 0.2 + i * 0.3)])[0], F([tip])[0], 1.5, bend=-0.35, round_tip=0.6))
+    feather_layer(c, fs, BC["wing"], BC["wing_edge"], rad=0.6, sheen=BC["spec"] * 0.8, rim=0.35)
+    # coverts: soft scallop edges, no separate shapes
+    segs = []
+    for row, (y0, n, x0) in enumerate(((by - 2.6, 5, 22.2), (by - 1.6, 6, 21.8), (by - 0.6, 6, 21.2), (by + 0.5, 5, 20.4))):
+        for k in range(n):
+            x = x0 - k * 1.05 - row * 0.3
+            y = y0 + k * 0.18
+            segs += [((x - 0.9, y - 0.15), (x - 0.35, y + 0.35)), ((x - 0.35, y + 0.35), (x + 0.15, y + 0.15))]
+    segs = [(F([a])[0], F([b])[0]) for a, b in segs]
+    c.paint(lines_mask(segs, 0.09) * wm, BC["covert_line"], 0.55, silhouette=False)
+    if BC["scap"] is not None:       # magpie's white shoulder patch
+        sp = mask_poly(F([(22.6, by - 2.0), (19.5, by - 2.9), (15.5, by - 2.2), (14.2, by - 1.2), (17.5, by - 0.8),
+                          (21.5, by - 0.7)])) * wm
+        c.paint(sp, lit(sp, BC["scap"], 0.6 * S, amb=0.55, diff=0.55))
+
+
+def crow_wing_open(c, by, mode, far=False):
+    """Flight wings: 'up', 'mid', 'down', 'out'. The far wing is drawn darker, behind the body."""
+    sx, sy = (20.6, by - 2.3) if not far else (19.6, by - 2.8)
+    tips = {
+        "up": [(8.5, by - 12.5), (10.8, by - 14.2), (13.3, by - 15.0), (15.8, by - 14.6), (17.8, by - 13.3),
+               (19.3, by - 11.4), (20.4, by - 9.6)],
+        "mid": [(1.6, by - 4.4), (2.4, by - 5.9), (3.9, by - 7.0), (5.9, by - 7.4), (8.2, by - 7.2),
+                (10.6, by - 6.6), (13.0, by - 5.8)],
+        "down": [(12.4, by + 11.2), (14.0, by + 11.9), (15.7, by + 12.0), (17.4, by + 11.5), (18.9, by + 10.4),
+                 (20.1, by + 9.0), (21.0, by + 7.4)],
+        "out": [(6.0, by - 6.0), (7.0, by - 7.5), (8.6, by - 8.6), (10.6, by - 9.0), (12.8, by - 8.6),
+                (14.8, by - 7.7), (16.6, by - 6.5)],
+    }[mode]
+    if far:
+        tips = [(x + 1.6, y + (0.8 if mode != "down" else -0.6)) for x, y in tips]
+    prim, secs = [], []
+    for i, tip in enumerate(tips):
+        w = 1.9 if i < 4 else 2.2
+        root = (sx - 0.4 * i, sy + 0.15 * i)
+        (prim if i < 4 else secs).append(feather(root, tip, w, bend=0.35 if mode != "down" else -0.35))
+    dim = 1.0 if not far else 0.62
+    pcol = BC["primary"] * dim
+    if BC["scap"] is not None and not far:      # magpie: white inner primaries flash in flight
+        pcol = BC["primary"]
+    feather_layer(c, prim, pcol, BC["wing_edge"] * dim, rad=0.8, sheen=BC["spec"] if not far else 0.1,
+                  rim=0.6 if not far else 0.2)
+    if BC["scap"] is not None and not far:
+        for poly, spine, w in prim:
+            inner = mask_poly(taper_poly(spine[:4], w * 0.25, w * 0.15), smooth=False)
+            c.paint(inner * mask_poly(poly, smooth=False), BC["scap"], 0.85, silhouette=False)
+    feather_layer(c, secs, BC["wing"] * dim, BC["wing_edge"] * dim, rad=0.8, sheen=BC["spec"] if not far else 0.1,
+                  rim=0.6 if not far else 0.2)
+    # covert patch near the shoulder
+    if not far:
+        ang = {"up": -70, "mid": -160, "down": 75, "out": -140}[mode]
+        cov = []
+        for k in range(4):
+            a = math.radians(ang + (k - 1.5) * 14)
+            ln = 3.4
+            cov.append(feather((sx, sy), (sx + math.cos(a) * ln, sy + math.sin(a) * ln), 1.6, bend=0.2, round_tip=0.7))
+        feather_layer(c, cov, BC["covert"], BC["covert_line"], rad=0.45, sheen=BC["spec"], vane=False, barbs=False)
+        if BC["scap"] is not None:
+            c.paint(mask_ellipse(sx - 0.6, sy + 0.2, 1.3, 1.0), BC["scap"], 0.9)
+
+
+def crow_leg(c, hip, foot, curl=0.0, far=False, toes=True):
+    col = BC["leg"] if not far else BC["leg"] * 0.7
+    hx, hy = hip
+    fx, fy = foot
+    m = mask_poly(taper_poly([hip, ((hx + fx) / 2, (hy + fy) / 2), foot], 0.75, 0.5), smooth=False)
+    c.paint(m, lit(m, col, 0.3 * S, amb=0.45, diff=0.7, spec=0.5, spec_col=(0.6, 0.6, 0.7), shine=14))
+    # scales
+    n = 5
+    for i in range(1, n):
+        t = i / n
+        x, y = hx + (fx - hx) * t, hy + (fy - hy) * t
+        c.paint(mask_line([(x - 0.3, y), (x + 0.3, y + 0.05)], 0.06) * m, (0.45, 0.45, 0.5), 0.5, silhouette=False)
+    if not toes:
+        return
+    for (dx, dy, w) in ((1.6, 0.25 + curl, 0.32), (1.1, 0.5 + curl, 0.3), (-1.0, 0.35 + curl * 0.6, 0.3)):
+        tip = (fx + dx, fy + dy)
+        tm = mask_poly(taper_poly([foot, ((fx + tip[0]) / 2, fy + dy * 0.3), tip], w, 0.1), smooth=False)
+        c.paint(tm, lit(tm, col, 0.2 * S, amb=0.45, diff=0.7))
+        claw = (tip[0] + (0.35 if dx > 0 else -0.35), tip[1] + 0.25)
+        cm = mask_line([tip, claw], 0.12)
+        c.paint(cm, rgb("#0d0d10"))
+
+
+def beak_points(open_=False):
+    """Beak relative to its base (0, 0), pointing right."""
+    upper = [(0.0, -1.55), (1.6, -1.45), (3.4, -0.95), (5.0, -0.1), (5.9, 0.75), (5.5, 0.95), (3.6, 0.55),
+             (1.6, 0.35), (0.0, 0.35)]
+    lower = [(0.1, 0.3), (2.2, 0.55), (4.6, 0.95), (5.3, 1.1), (4.0, 1.5), (2.0, 1.75), (0.2, 1.9)]
+    if open_:
+        lower = rotate(lower, 0, 0.3, 22)
+        upper = rotate(upper, 0, 0.3, -6)
+    return upper, lower
+
+
+def crow_head(c, hx, hy, look="fwd", beak="closed", eye="open", item=False, beak_angle=0.0):
+    # neck / throat mass + shaggy hackles (raven-ish, very fantasy)
+    if look != "tucked" and BC["hackles"]:
+        hack = []
+        for k in range(6):
+            x = hx - 0.6 + k * 0.55
+            hack.append(feather((x, hy + 1.6), (x + 0.9 + k * 0.08, hy + 4.4 + (k % 2) * 0.4), 0.9, bend=0.25,
+                                round_tip=0.2))
+        feather_layer(c, hack, BC["head"], BC["head_edge"], rad=0.4, vane=False)
+    r = 3.9 if look != "tucked" else 3.4
+    head_pts = [(hx - r, hy + 0.4), (hx - r * 0.75, hy - r * 0.65), (hx, hy - r * 0.92), (hx + r * 0.7, hy - r * 0.75),
+                (hx + r * 0.95, hy - 0.1), (hx + r * 0.6, hy + r * 0.7), (hx - 0.2, hy + r * 0.85),
+                (hx - r * 0.8, hy + r * 0.55)]
+    hm = mask_poly(head_pts)
+    hcol = lit(hm, BC["head"], 1.4 * S, amb=0.42, diff=0.78, spec=BC["spec"] + 0.08, sheen=BC["sheen"], shine=8,
+               rim=BC["rim"] + 0.1, rim_col=MOON)
+    c.paint(hm, hcol * (1 + 0.18 * streaks(170, seed=4, length=0.6))[..., None])
+    # crown streaks
+    for k in range(5):
+        x = hx - 2.4 + k * 1.0
+        c.paint(mask_line([(x, hy - 2.9 + abs(k - 2) * 0.2), (x + 0.9, hy - 2.2 + abs(k - 2) * 0.2)], 0.11) * hm,
+                BC["head_edge"], 0.4, silhouette=False)
+
+    flip = look == "back"
+    if look == "tucked":
+        base = (hx + 2.0, hy + 0.6)
+        angle, scale_b = 38, 0.62
+    elif look in ("peck", "peck_low"):
+        base = (hx + 2.4, hy + 0.2)
+        angle, scale_b = (55 if look == "peck" else 72), 1.0
+    else:
+        base = (hx + 2.6, hy - 0.1)
+        angle, scale_b = beak_angle, 1.0
+    scale_b *= BC["beak_len"]
+    up, lo = beak_points(beak == "open")
+    def place(pts):
+        pts = [(base[0] + x * scale_b, base[1] + y * scale_b) for x, y in pts]
+        pts = rotate(pts, base[0], base[1], angle)
+        return mirror_x(pts, hx) if flip else pts
+    upper, lower = place(up), place(lo)
+    if beak == "open":
+        mouth = place([(0.1, 0.2), (3.8, 0.6), (3.6, 1.2), (0.2, 1.4)])
+        c.paint(mask_poly(mouth), rgb("#3a1f2a"))
+    for pts, hi in ((lower, 0.45), (upper, 1.0)):
+        m = mask_poly(pts)
+        c.paint(m, lit(m, BC["beak"], 0.55 * S, amb=0.45, diff=0.7, spec=0.9 * hi, spec_col=BC["beak_hi"], shine=16,
+                       rim=0.5, rim_col=MOON))
+    if BC["spot"] is not None:       # gull's red spot on the lower bill
+        sx_, sy_ = place([(4.6, 1.25)])[0]
+        c.paint(mask_ellipse(sx_, sy_, 0.42 * scale_b, 0.32 * scale_b), BC["spot"], 1.0, silhouette=False)
+    # culmen highlight + nasal bristles
+    ridge = place([(0.4, -1.2), (2.4, -1.0), (4.2, -0.35)])
+    c.paint(mask_line(ridge, 0.13), BC["beak_hi"], 0.55, silhouette=False)
+    for k in range(4 if BC["bristles"] else 0):
+        bx0, by0 = place([(0.0 - k * 0.15, -1.2 + k * 0.45)])[0]
+        bx1, by1 = place([(1.4 - k * 0.1, -0.9 + k * 0.3)])[0]
+        c.paint(mask_line([(bx0, by0), (bx1, by1)], 0.22), BC["head_edge"], 0.9)
+
+    # eye: glowing amber with a soft halo (inside the head)
+    if look == "tucked":
+        ex, ey = hx + 0.9, hy - 0.5
+    elif flip:
+        ex, ey = hx - 1.2, hy - 0.9
+    elif look in ("peck", "peck_low"):
+        ex, ey = hx + 1.0, hy - 0.6
+    else:
+        ex, ey = hx + 1.1, hy - 0.9
+    if eye == "open":
+        if BC["eye_glow"]:
+            glow = mask_ellipse(ex, ey, 1.6, 1.6)
+            c.glaze(blur(glow, S * 0.4) * hm, BC["eye"] * BC["eye_glow"], 1.0, mode="add")
+        if BC["eye_ring"] is not None:
+            c.paint(mask_ellipse(ex, ey, 0.95, 0.95), BC["eye_ring"])
+        c.paint(mask_ellipse(ex, ey, 0.78, 0.78), rgb("#08070a"))
+        iris = mask_ellipse(ex, ey, 0.6, 0.6)
+        ir = lit(iris, BC["eye"], 0.25 * S, amb=0.75, diff=0.5)
+        ir = ir * 0.65 + BC["eye_deep"][None, None, :] * 0.35 * (1 - blur(iris, S * 0.15))[..., None] + ir * 0.35
+        c.paint(iris, ir)
+        c.paint(mask_ellipse(ex + 0.1, ey, 0.24, 0.32), rgb("#050405"))
+        c.paint(mask_ellipse(ex - 0.2, ey - 0.25, 0.14, 0.14), (1, 1, 0.95))
+    else:
+        c.paint(mask_line([(ex - 0.7, ey + 0.1), (ex, ey + 0.4), (ex + 0.7, ey + 0.1)], 0.16), BC["head_edge"], 0.9)
+
+    if item and BC["item"] == "fry":     # the seagull's stolen chip
+        tipx, tipy = place([(5.6, 1.0)])[0]
+        fm = mask_line([(tipx - 0.6, tipy + 0.3), (tipx + 2.2, tipy + 1.6)], 0.55, smooth=False)
+        c.paint(fm, lit(fm, rgb("#f0c060"), 0.2 * S, amb=0.6, diff=0.6, spec=0.4))
+    elif item:   # a stolen golden ring with a glowing gem
+        tipx, tipy = place([(5.6, 1.0)])[0]
+        cx, cy = tipx + 0.2, tipy + 0.9
+        ring = np.clip(mask_ellipse(cx, cy, 1.05, 1.05) - mask_ellipse(cx, cy, 0.6, 0.6), 0, 1)
+        c.paint(ring, lit(ring, GOLD, 0.25 * S, amb=0.5, diff=0.7, spec=1.0, spec_col=(1, 0.95, 0.8), shine=12))
+        gem = mask_ellipse(cx, cy - 1.0, 0.45, 0.45)
+        c.paint(gem, lit(gem, GEM, 0.2 * S, amb=0.7, diff=0.5, spec=1.0, shine=10))
+    return hm
+
+
+def sparkle(c, x, y, r):
+    pts = [(x, y - r), (x + r * 0.22, y - r * 0.22), (x + r, y), (x + r * 0.22, y + r * 0.22), (x, y + r),
+           (x - r * 0.22, y + r * 0.22), (x - r, y), (x - r * 0.22, y - r * 0.22)]
+    m = mask_poly(pts, smooth=False)
+    c.paint(m, GOLD * 0.6 + np.array([0.4, 0.38, 0.3], np.float32))
+    c.paint(mask_ellipse(x, y, r * 0.25, r * 0.25), (1, 1, 0.95))
+
+
+def bird(kind, **kw):
+    BC.clear()
+    BC.update(BIRDS[kind])
+    return crow(**kw)
+
+
+def crow(by=20.0, legs="stand", phase=0, look="fwd", eye="open", beak="closed", item=False, wings="folded",
+         fluff=0.0, hx=26.3, sparkles=False, beak_angle=0.0):
+    c = Canvas()
+    hy = by - 6.2
+    flying = wings in ("up", "mid", "down", "out")
+    if flying:
+        crow_wing_open(c, by, wings, far=True)
+    crow_tail(c, by, spread=0.35 if flying else 0.0)
+    # legs
+    hipf, hipn = (18.2, by + 3.4), (21.0, by + 3.6)
+    if legs == "stand":
+        dx = ((1.4, -0.7), (0, 0), (-0.7, 1.4), (0, 0))[phase]
+        crow_leg(c, hipf, (18.0 + dx[0], 28.55), far=True)
+    elif legs == "crouch":
+        crow_leg(c, hipf, (17.4, 28.55), far=True)
+    elif legs == "tucked":
+        crow_leg(c, hipf, (15.6, by + 5.4), curl=0.4, far=True)
+    elif legs == "dangle":
+        crow_leg(c, hipf, (17.6, by + 9.6), curl=0.7, far=True)
+    crow_body(c, by, fluff)
+    if legs == "stand":
+        crow_leg(c, hipn, (21.2 + dx[1], 28.55))
+    elif legs == "crouch":
+        crow_leg(c, hipn, (21.0, 28.55))
+    elif legs == "tucked":
+        crow_leg(c, hipn, (18.6, by + 5.6), curl=0.4)
+    elif legs == "dangle":
+        crow_leg(c, hipn, (22.2, by + 9.8), curl=0.7)
+    if flying:
+        crow_wing_open(c, by, wings)
+    else:
+        crow_wing_folded(c, by, fluff)
+    if look == "tucked":
+        crow_head(c, 24.6, by - 3.0, look="tucked", eye="closed")
+    else:
+        if look == "peck":
+            hx2, hy2 = 28.0, by + 0.8
+        elif look == "peck_low":
+            hx2, hy2 = 29.0, by + 3.6
+        elif look == "back":
+            hx2, hy2 = hx - 1.0, hy - 2.4
+        else:
+            hx2, hy2 = hx, hy
+        crow_head(c, hx2, hy2, look=look, beak=beak, eye=eye, item=item, beak_angle=beak_angle)
+    if sparkles:
+        sparkle(c, 33.8, by - 9.0, 0.9)
+        sparkle(c, 30.5, by - 11.2, 0.55)
+    c.texture(0.05, seed=3)
+    return c.finish(OUTLINE)
+
+
+def bird_frames(kind):
+    return {name: (lambda make=make: (BC.clear(), BC.update(BIRDS[kind]), make())[2])
+            for name, make in crow_frames().items()}
+
+
+def crow_frames():
+    f = {}
+    for i in range(4):
+        f[f"walk_{i}"] = lambda i=i: crow(phase=i, hx=26.3 + (0.6 if i in (0, 2) else 0), by=20 - (0.7 if i % 2 else 0))
+    f["hop_0"] = lambda: crow(by=21, legs="crouch")
+    f["hop_1"] = lambda: crow(by=16.5, legs="tucked", wings="out")
+    f["idle_0"] = lambda: crow()
+    f["idle_1"] = lambda: crow(hx=26.9, beak_angle=-4)
+    f["idle_blink"] = lambda: crow(eye="closed")
+    f["stand_0"] = lambda: crow(look="back")
+    f["stand_1"] = lambda: crow(by=19.4, beak_angle=-8)
+    f["happy_0"] = lambda: crow(fluff=0.9, eye="closed", sparkles=True)
+    f["happy_1"] = lambda: crow(fluff=0.9, eye="closed", by=19.2)
+    f["alert"] = lambda: crow(beak="open", wings="out", by=19, beak_angle=-10)
+    f["hold_0"] = lambda: crow(item=True, sparkles=True)
+    f["hold_1"] = lambda: crow(item=True, hx=26.9, beak_angle=-5)
+    f["peck_0"] = lambda: crow(look="peck")
+    f["peck_1"] = lambda: crow(look="peck_low")
+    f["fly_0"] = lambda: crow(by=17, legs="tucked", wings="up")
+    f["fly_1"] = lambda: crow(by=17, legs="tucked", wings="mid")
+    f["fly_2"] = lambda: crow(by=17, legs="tucked", wings="down")
+    f["dangle_0"] = lambda: crow(by=14.5, legs="dangle", wings="up", beak="open", beak_angle=-12)
+    f["dangle_1"] = lambda: crow(by=14.5, legs="dangle", wings="down", beak="open", beak_angle=-12)
+    f["sleep_0"] = lambda: crow(by=22.6, legs="none", look="tucked", fluff=1.3)
+    f["sleep_1"] = lambda: crow(by=22.4, legs="none", look="tucked", fluff=1.55)
+    return f
+
+
+# ================================================================= the trash can
+
+IRON = rgb("#46505c")
+IRON_DARK = rgb("#2a3039")
+BRASS = rgb("#b98a3e")
+RUST = rgb("#8a4a22")
+MOSS = rgb("#4f7a3a")
+MOSS_LIGHT = rgb("#9bc25a")
+RUNE = rgb("#5ff0d8")
+PARCH = rgb("#e8d8b0")
+
+
+def cylinder_shade(mask, x_left, x_right, base, ribs=0, rib_depth=0.18, spec=0.6, spec_col=(1, 1, 1)):
+    """Shading for a front-facing cylinder between x_left..x_right (logical), lit from the upper left."""
+    xs = (np.arange(W, dtype=np.float32) + 0.5) / S
+    u = np.clip((xs - (x_left + x_right) / 2) / ((x_right - x_left) / 2), -0.999, 0.999)
+    nz = np.sqrt(1 - u * u)
+    diff = np.clip(-0.62 * u + 0.78 * nz, 0, 1)
+    s = np.clip(-0.35 * u + 0.94 * nz, 0, 1) ** 24 * spec
+    shade = 0.28 + 0.85 * diff
+    if ribs:
+        shade = shade * (1 - rib_depth * (0.5 + 0.5 * np.cos(u * math.pi * ribs)) ** 3)
+    col = np.asarray(base, np.float32)[None, None, :] * shade[None, :, None] + \
+        np.asarray(spec_col, np.float32)[None, None, :] * s[None, :, None]
+    return np.broadcast_to(col, (H, W, 3)) * mask[..., None]
+
+
+def draw_lid(c, o, dy=0.0, tilt=0.0):
+    """Domed lid + rim + brass handle. dy lifts it, tilt rotates it (degrees) around its left edge."""
+    def T(pts):
+        pts = [(x, y + dy) for x, y in pts]
+        return rotate(pts, 9.4 + o, 12.6 + dy, tilt) if tilt else pts
+    dome = mask_poly(T([(10.0 + o, 12.3), (12.2 + o, 10.9), (16.0 + o, 10.0), (20.0 + o, 9.8), (24.0 + o, 10.0),
+                        (27.8 + o, 10.9), (30.0 + o, 12.3), (20 + o, 12.6)]))
+    c.paint(dome, lit(dome, rgb("#6c7886"), 1.2 * S, amb=0.38, diff=0.85, spec=0.7, spec_col=(0.85, 0.9, 1),
+                      shine=14, rim=0.6, rim_col=MOON))
+    lidrim = mask_poly(T([(9.4 + o, 12.0), (30.6 + o, 12.0), (30.4 + o, 13.1), (9.6 + o, 13.1)]), smooth=False)
+    c.paint(lidrim, cylinder_shade(lidrim, 9.4 + o, 30.6 + o, rgb("#8794a3"), spec=1.0))
+    handle = mask_line(T([(16.9 + o, 10.1), (17.3 + o, 8.6), (20.0 + o, 8.0), (22.7 + o, 8.6), (23.1 + o, 10.1)]), 0.6)
+    c.paint(handle, lit(handle, BRASS, 0.25 * S, amb=0.4, diff=0.8, spec=1.0, spec_col=(1, 0.92, 0.7), shine=12,
+                        rim=0.6, rim_col=MOON))
+
+
+def trash_can(rattle=0.0, shift=0.0, lid="on", behind=None, in_gap=None, after=None):
+    """lid: "on" | "off" (knocked off, leaning beside the can) | "raised" (propped up, something peeking out).
+    behind(c, o) draws before the can, in_gap(c, o, gap_mask) inside the dark gap under a raised lid,
+    after(c, o) on top of everything (e.g. a rump sticking out of the open can)."""
+    c = Canvas()
+    o = shift
+    if behind:
+        behind(c, o)
+    if lid == "off":     # the lid, standing on its edge, leaning against the can
+        lm = mask_poly([(5.4 + o, 30.2), (4.9 + o, 24.0), (5.6 + o, 17.6), (7.3 + o, 17.2), (8.2 + o, 23.6),
+                        (7.8 + o, 30.2)])
+        c.paint(lm, lit(lm, rgb("#6c7886"), 0.8 * S, amb=0.4, diff=0.85, spec=0.7, spec_col=(0.85, 0.9, 1),
+                        rim=0.5, rim_col=MOON))
+        c.paint(mask_line([(7.6 + o, 17.6), (8.1 + o, 23.6), (7.7 + o, 29.8)], 0.35), rgb("#8794a3"), 0.9)
+        hb = mask_line([(5.0 + o, 21.6), (4.1 + o, 23.2), (4.9 + o, 25.0)], 0.45)
+        c.paint(hb, lit(hb, BRASS, 0.2 * S, amb=0.45, diff=0.8, spec=0.9))
+    # body
+    body_pts = [(10.6 + o, 13.8), (29.4 + o, 13.8), (28.5 + o, 30.1), (11.5 + o, 30.1)]
+    bm = mask_poly(body_pts, smooth=False)
+    c.paint(bm, cylinder_shade(bm, 10.6 + o, 29.4 + o, IRON, ribs=7, rib_depth=0.35, spec=0.45, spec_col=(0.8, 0.85, 0.95)))
+    # hammered dents + grime
+    dents = noise(S * 0.9, 11) * 0.6 + noise(S * 0.25, 12) * 0.4
+    c.rgb = c.rgb * (1 + 0.1 * dents * bm)[..., None]
+    c.rgb = c.rgb * (1 + 0.12 * streaks(90, seed=8, length=1.6) * bm)[..., None]     # vertical brushed wear
+    rng0 = np.random.default_rng(3)
+    scratches = [((x, y), (x + rng0.uniform(-0.8, 0.8), y + rng0.uniform(0.3, 1.2)))
+                 for x, y in zip(rng0.uniform(11.5, 28.5, 40) + o, rng0.uniform(15, 29, 40))]
+    c.paint(lines_mask(scratches, 0.05) * bm, rgb("#9aa6b4"), 0.25, silhouette=False)
+    grime_y = np.clip(((np.arange(H, dtype=np.float32) / S) - 22) / 8, 0, 1)[:, None]
+    c.glaze(bm * grime_y * (0.6 + 0.4 * noise(S * 1.5, 13)), rgb("#3b3326"), 0.55, mode="mix")
+    # rust drips under the bands
+    rng = np.random.default_rng(5)
+    for x in (12.6, 15.4, 19.8, 24.2, 27.3):
+        for y0 in (17.4, 27.8):
+            ln = rng.uniform(1.5, 4.5) if y0 < 20 else rng.uniform(0.8, 1.8)
+            drip = mask_line([(x + o, y0), (x + o + rng.uniform(-0.2, 0.2), y0 + ln)], rng.uniform(0.25, 0.5))
+            c.glaze(blur(drip, S * 0.25) * bm, RUST, 0.55, mode="mix")
+    # rolled top rim
+    rim = mask_poly([(10.2 + o, 13.0), (29.8 + o, 13.0), (29.8 + o, 14.5), (10.2 + o, 14.5)], smooth=False)
+    c.paint(rim, cylinder_shade(rim, 10.2 + o, 29.8 + o, rgb("#7c8896"), spec=0.9))
+    c.paint(mask_line([(10.4 + o, 14.45), (29.6 + o, 14.45)], 0.12), IRON_DARK, 0.8, silhouette=False)
+    # brass bands with rivets
+    for (y0, y1) in ((16.3, 17.4), (26.5, 27.7)):
+        band = mask_poly([(10.5 + o, y0), (29.4 + o, y0), (29.0 + o, y1), (10.9 + o, y1)], smooth=False)
+        c.paint(band, cylinder_shade(band, 10.4 + o, 29.4 + o, BRASS, spec=1.1, spec_col=(1, 0.9, 0.6)))
+        c.paint(mask_line([(10.6 + o, y1), (29.2 + o, y1)], 0.1), rgb("#4a3214"), 0.8, silhouette=False)
+        for x in (12.2, 15.0, 17.9, 20.0, 22.1, 25.0, 27.8):
+            rv = mask_ellipse(x + o, (y0 + y1) / 2, 0.32, 0.32)
+            c.paint(rv, lit(rv, BRASS * 1.1, 0.12 * S, amb=0.4, diff=0.8, spec=1.0, spec_col=(1, 0.95, 0.75), shine=10))
+    # glowing rune sigil
+    cx, cy = 20 + o, 21.9
+    ring = np.clip(mask_ellipse(cx, cy, 2.7, 2.7) - mask_ellipse(cx, cy, 2.35, 2.35), 0, 1)
+    glyph = np.maximum.reduce([
+        mask_line([(cx, cy - 1.8), (cx, cy + 1.8)], 0.2, smooth=False),
+        mask_line([(cx - 1.3, cy - 0.6), (cx, cy + 0.3), (cx + 1.3, cy - 0.6)], 0.2, smooth=False),
+        mask_line([(cx - 0.9, cy + 1.2), (cx + 0.9, cy + 1.2)], 0.2, smooth=False),
+        mask_ellipse(cx, cy - 1.95, 0.3, 0.3),
+    ])
+    sig = np.maximum(ring, glyph)
+    c.glaze(blur(sig, S * 0.9) * bm, RUNE, 0.55, mode="add")           # soft glow
+    c.paint(sig * bm, RUNE * 0.55 + np.array([0.4, 0.45, 0.42], np.float32), 0.95, silhouette=False)
+    if lid == "on":
+        draw_lid(c, o)
+    elif lid == "off":   # dark open mouth of the can
+        c.paint(mask_poly([(10.8 + o, 13.15), (29.2 + o, 13.15), (28.8 + o, 13.9), (11.2 + o, 13.9)], smooth=False),
+                rgb("#060608"))
+    elif lid == "raised":
+        gap = mask_poly([(10.4 + o, 13.2), (10.9 + o, 9.6), (29.4 + o, 8.4), (29.8 + o, 13.2)], smooth=False)
+        c.paint(gap, rgb("#050507"))
+        if in_gap:
+            in_gap(c, o, gap)
+        draw_lid(c, o, dy=-3.3, tilt=-4.0)
+    # a glowing potion bottle wedged under the lid
+    if lid == "on":
+        draw_bottle(c, o)
+    if lid == "on" or lid == "raised":
+        draw_ivy_and_moss(c, o)
+    else:
+        draw_ivy_and_moss(c, o)
+    if after:
+        after(c, o)
+    c.texture(0.05, seed=21)
+    prem = c.finish(OUTLINE)
+    if rattle:
+        prem = rotate_master(prem, rattle, (20 + o) * S, 30 * S)
+    return prem
+
+
+def draw_bottle(c, o):
+    bottle = mask_poly([(26.4 + o, 13.2), (25.4 + o, 11.4), (26.2 + o, 9.9), (27.9 + o, 9.4), (29.2 + o, 10.4),
+                        (29.2 + o, 12.2), (28.4 + o, 13.4)])
+    neck = mask_line([(28.6 + o, 9.9), (30.4 + o, 8.2)], 0.75, smooth=False)
+    glass = np.maximum(bottle, neck)
+    c.glaze(blur(bottle, S * 0.8), rgb("#7dff8a"), 0.35, mode="add")
+    c.paint(glass, lit(glass, rgb("#3fbf5a"), 0.5 * S, amb=0.7, diff=0.5, spec=1.2, spec_col=(0.9, 1, 0.9), shine=20))
+    c.paint(mask_ellipse(26.7 + o, 11.3, 0.35, 0.7) * bottle, (0.9, 1.0, 0.9), 0.6, silhouette=False)
+    cork = mask_line([(30.2 + o, 8.4), (30.9 + o, 7.7)], 0.7, smooth=False)
+    c.paint(cork, lit(cork, rgb("#9a6b3e"), 0.2 * S, amb=0.5, diff=0.7))
+
+
+def draw_ivy_and_moss(c, o):
+    # ivy creeping up the left side
+    vine = [(11.6 + o, 30.0), (11.0 + o, 27.0), (12.4 + o, 24.4), (11.2 + o, 21.6), (12.2 + o, 19.0),
+            (11.0 + o, 16.4), (11.8 + o, 14.2)]
+    c.paint(mask_line(vine, 0.22), rgb("#3b4a24"))
+    rng = np.random.default_rng(4)
+    for i, (vx, vy) in enumerate(vine[1:]):
+        side = 1 if i % 2 else -1
+        lx, ly = vx + side * 0.9, vy - 0.4
+        leaf = mask_poly([(vx, vy), (lx - 0.2 * side, ly - 0.7), (lx + 0.7 * side, ly - 0.2), (lx + 0.2 * side, ly + 0.6)])
+        c.paint(leaf, lit(leaf, rgb("#4f8a3a") * rng.uniform(0.85, 1.15), 0.3 * S, amb=0.45, diff=0.8,
+                          spec=0.3, rim=0.4, rim_col=MOSS_LIGHT))
+        c.paint(mask_line([(vx, vy), (lx + 0.3 * side, ly - 0.1)], 0.06) * leaf, MOSS_LIGHT, 0.6, silhouette=False)
+    # moss, grass and glowing mushrooms at the foot
+    for k in range(16):
+        x = 10.8 + k * 1.2 + rng.uniform(-0.3, 0.3)
+        r = rng.uniform(0.55, 1.0)
+        mm = mask_ellipse(x + o, 29.9 - r * 0.3, r * 1.15, r * 0.8)
+        mcol = lit(mm, MOSS * rng.uniform(0.75, 1.1), 0.4 * S, amb=0.4, diff=0.85, rim=0.35, rim_col=MOSS_LIGHT)
+        c.paint(mm, mcol * (1 + 0.25 * noise(S * 0.12, 30))[..., None])
+    blades = []
+    for k in range(34):
+        x = 10.6 + k * 0.56 + rng.uniform(-0.2, 0.2)
+        h = rng.uniform(0.7, 1.8)
+        blades.append(((x + o, 30.2), (x + o + rng.uniform(-0.5, 0.5), 30.2 - h)))
+    gm = lines_mask(blades, 0.12)
+    c.paint(gm, lit(gm, rgb("#6f9e45"), 0.15 * S, amb=0.6, diff=0.6))
+    for (mx, mh, mr) in ((12.8, 2.3, 0.95), (14.0, 1.5, 0.6), (27.2, 1.9, 0.8)):
+        stem = mask_line([(mx + o, 30.0), (mx + o + 0.1, 30.0 - mh)], 0.3, smooth=False)
+        c.paint(stem, lit(stem, rgb("#e8e2cc"), 0.12 * S))
+        cap = mask_poly([(mx - mr + o, 30.0 - mh + 0.15), (mx + o, 30.0 - mh - mr * 0.85), (mx + mr + o, 30.0 - mh + 0.15)])
+        c.glaze(blur(cap, S * 0.7), RUNE, 0.45, mode="add")
+        c.paint(cap, lit(cap, rgb("#3fd8c0"), 0.25 * S, amb=0.75, diff=0.5, spec=0.8, shine=8))
+        for sx2 in (-0.35, 0.25):
+            c.paint(mask_ellipse(mx + o + sx2 * mr, 30.0 - mh - mr * 0.35, 0.12, 0.09), (0.95, 1, 0.98),
+                    silhouette=False)
+
+
+def rotate_master(prem, deg, cx, cy):
+    out = []
+    for i in range(4):
+        im = Image.fromarray(np.ascontiguousarray(prem[..., i]), "F")
+        out.append(np.asarray(im.rotate(deg, resample=Image.BICUBIC, center=(cx, cy)), dtype=np.float32))
+    return np.dstack(out)
+
+
+# ================================================================= output
+
+def save_style(folder, frames, scales, meta):
+    base = os.path.join(ROOT, folder, "styles", "painted")
+    for s in scales:
+        os.makedirs(os.path.join(base, "frames", str(s)), exist_ok=True)
+    masters = {}
+    for name, make in frames.items():
+        prem = make()
+        masters[name] = prem
+        for s in scales:
+            d = os.path.join(base, "frames", str(s))
+            to_sprite(prem, s, OUTLINE).save(os.path.join(d, f"{name}_r.png"), optimize=True)
+            to_sprite(prem, s, OUTLINE, flip=True).save(os.path.join(d, f"{name}_l.png"), optimize=True)
+        print(f"  {folder}/{name}", flush=True)
+    with open(os.path.join(base, "style.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(meta, scales=scales), f, indent=2)
+    return masters
+
+
+def main():
+    quick = "--quick" in sys.argv
+    scales = [4] if quick else SCALES
+    only = [a for a in sys.argv[1:] if not a.startswith("--")]
+    meta = {"name": "Painted", "smooth": True}
+    for kind in ("crow", "magpie", "seagull"):
+        if not only or kind in only:
+            save_style(kind, bird_frames(kind), scales, meta)
+    import painted_mammals
+    for kind in ("jimothy", "raccoon", "possum", "rat", "cat"):
+        if not only or kind in only:
+            save_style(kind, painted_mammals.frames_for(kind), scales, meta)
+    if not only or "can" in only:
+        save_style("_trashcan", {"can_idle": lambda: trash_can(),
+                                 "can_rattle_0": lambda: trash_can(rattle=3.0, shift=0.4),
+                                 "can_rattle_1": lambda: trash_can(rattle=-3.0, shift=-0.4)}, scales, meta)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,186 @@
+{
+  "name": "Regular Raccoon",
+  "kind": "ground",
+  "spook": "hide",
+  "can": "dig",
+  "nocturnal": true,
+  "grab": [
+    0.55,
+    0.1
+  ],
+  "top_row": 3,
+  "peek_cols": 23,
+  "speeds": {
+    "walk": 60,
+    "run": 260
+  },
+  "lines": {
+    "hello": [
+      "*trash panda noises*",
+      "evening. got any trash?",
+      "a regular raccoon has entered the chat"
+    ],
+    "pet": [
+      "*chirr*",
+      "♥",
+      "*washes your hand*",
+      "ok, that's nice"
+    ],
+    "dig": [
+      "*rummage*",
+      "*CLANG CLANG*",
+      "*crinkle*",
+      "*industrious rustling*"
+    ],
+    "loot_real": [
+      "\"{f}\". premium garbage.",
+      "acquired: \"{f}\"",
+      "I am washing \"{f}\" now",
+      "you threw out \"{f}\"? amateur."
+    ],
+    "loot_junk": [
+      "a whole bagel. jackpot.",
+      "chicken bone. classic.",
+      "half a donut, washed",
+      "a lid. I collect lids.",
+      "fries. cold. perfect."
+    ],
+    "spook": [
+      "!",
+      "nope"
+    ],
+    "grabbed": [
+      "hey!!",
+      "*angry chitter*",
+      "this is assault"
+    ],
+    "land": [
+      "oof",
+      "rude"
+    ],
+    "wake": [
+      "*grumble*",
+      "it's DAYTIME",
+      "mrrrf"
+    ],
+    "evicted": [
+      "occupied!!",
+      "*HISS*",
+      "I was WORKING"
+    ],
+    "back": [
+      "coast clear?",
+      "*peeks*"
+    ],
+    "bye": [
+      "*waddles off into the night*"
+    ],
+    "water": [
+      "go wash something. then drink some water.",
+      "water time. I'm going to go wash a grape."
+    ],
+    "move": [
+      "stretch! raccoons stretch. probably."
+    ]
+  },
+  "animations": {
+    "idle": {
+      "fps": 2,
+      "frames": [
+        "idle_0",
+        "idle_1",
+        "idle_0",
+        "idle_1",
+        "idle_blink"
+      ]
+    },
+    "walk": {
+      "fps": 9,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "run": {
+      "fps": 16,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "happy": {
+      "fps": 4,
+      "frames": [
+        "happy_0",
+        "happy_1"
+      ]
+    },
+    "alert": {
+      "fps": 1,
+      "frames": [
+        "alert"
+      ]
+    },
+    "stand": {
+      "fps": 1.2,
+      "frames": [
+        "stand_0",
+        "stand_0",
+        "stand_1",
+        "stand_blink",
+        "stand_0",
+        "stand_1"
+      ]
+    },
+    "hold": {
+      "fps": 2,
+      "frames": [
+        "hold_0",
+        "hold_0",
+        "hold_1"
+      ]
+    },
+    "dangle": {
+      "fps": 4,
+      "frames": [
+        "dangle_0",
+        "dangle_1"
+      ]
+    },
+    "sleep": {
+      "fps": 0.8,
+      "frames": [
+        "sleep_0",
+        "sleep_1"
+      ]
+    },
+    "can_dig": {
+      "fps": 8,
+      "frames": [
+        "can_dig_0",
+        "can_dig_1",
+        "can_dig_2",
+        "can_dig_3"
+      ]
+    },
+    "can_peek": {
+      "fps": 1.5,
+      "frames": [
+        "can_peek_0",
+        "can_peek_1",
+        "can_peek_0",
+        "can_peek_2",
+        "can_peek_0",
+        "can_peek_blink"
+      ]
+    }
+  },
+  "frame_size": [
+    40,
+    32
+  ]
+}

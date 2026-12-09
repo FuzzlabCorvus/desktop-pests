@@ -1,0 +1,44 @@
+# Changelog
+
+## 1.0.0-rc3
+
+- Four new pests: **Rat**, **Stray Cat** (a scruffy ginger tabby with a notched ear), **Magpie** and **Seagull**,
+  in both art styles. The cat stalks the birds and the rat, then pounces; they flee.
+- The **Painted** style now covers every pest, including their dig and hide animations inside the painted trash can.
+- Painted frames are rendered at sizes 2, 3, 4 and 6 (the app uses the nearest), which keeps the download smaller.
+
+## 1.0.0-rc2
+
+- New **Art style** setting (right-click menu, or Settings): *Pixel art* (unchanged) or *Painted (test)*.
+- Painted style, first pieces: a detailed, moonlit fantasy crow (layered feathers, glowing amber eye,
+  a stolen gold ring) and a fantasy trash can (aged pewter, brass bands, glowing rune, potion bottle,
+  ivy, moss and glowing mushrooms). Pests without painted art yet keep their pixel art.
+- Painted frames are pre-rendered at every size the app uses, so they stay sharp at any size and display scaling.
+
+## 1.0.0-rc1
+
+First release candidate.
+
+**Pests**
+- Jimothy (unofficial fan tribute), Regular Raccoon, Possum and Crow, each with their own behaviour:
+  digging, hiding, playing dead, flying, perching on the trash can, raiding it for loot.
+- Run any combination at once. Small / medium / large sizes.
+
+**Helpers** (each can be switched off)
+- To-do list with nudges about open tasks, and a cheer when you finish one.
+- Pomodoro timer with a draggable badge, adjustable lengths, auto-start options, and quiet-while-focusing.
+- Hydration reminder (top of every hour by default) and movement reminder (every 30 minutes by default),
+  both adjustable, and they can line up with the clock.
+
+**Desktop**
+- Multi-monitor support: roam across all monitors, or stay on the main one.
+- Hide automatically during fullscreen apps. Always-on-top setting.
+- System-tray icon with the full menu.
+- Calm mode (less motion, only talks when you interact) and snooze for 15 min / 1 h / 4 h.
+- First-run setup. About box with privacy note and uninstall steps.
+
+**Privacy and safety**
+- No network access, no analytics. Settings and to-dos are stored in `%APPDATA%\DesktopPests`.
+- Recycle Bin jokes are opt-in. Item names are read directly from the Recycle Bin index files;
+  nothing is opened or changed.
+- No PowerShell or other helper processes. "Start with Windows" uses a per-user registry entry.
