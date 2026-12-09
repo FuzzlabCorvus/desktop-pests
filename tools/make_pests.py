@@ -1124,7 +1124,7 @@ PESTS = {
         },
         animations=POSSUM_ANIMS),
     "crow": dict(
-        name="Crow", kind="bird", spook="fly_away", can="perch", nocturnal=False,
+        name="Crow", kind="bird", spook="fly_away", can="perch", nocturnal=False, murder=True,
         grab=[0.5, 0.4], top_row=10, peek_cols=0, speeds={"walk": 40, "run": 90, "fly": 320},
         lines={
             "hello": ["CAW.", "caw caw. hello.", "*lands dramatically*"],
@@ -1138,6 +1138,7 @@ PESTS = {
             "land": ["*hop*"], "wake": ["*grumpy caw*", "too early."],
             "evicted": ["CAW!", "*indignant flapping*"],
             "back": ["caw?", "*returns*"], "bye": ["*flies off into the sunset* CAW"],
+            "murder": ["CAW CAW CAW!!", "*summons the murder*", "FRIENDS!!"],
             "water": ["CAW. water. now.", "the birdbath is calling. drink water."],
             "move": ["CAW! up! stretch your wings.", "go for a walk. I'll watch your stuff. *eyes your stuff*"],
         },

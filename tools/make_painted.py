@@ -652,19 +652,38 @@ def rotate_master(prem, deg, cx, cy):
 
 # ================================================================= output
 
+def pixel_ground(folder, ref):
+    """Bottom edge (in logical rows) of the pixel-art version of this pest -- where its feet meet the taskbar."""
+    path = os.path.join(ROOT, folder, "frames", f"{ref}_r.png")
+    alpha = np.asarray(Image.open(path).convert("RGBA"))[..., 3]
+    rows = np.nonzero(alpha.max(axis=1) > 0)[0]
+    return float(rows.max() + 1)
+
+
 def save_style(folder, frames, scales, meta):
+    """Render every frame, lowered so the painted feet sit on exactly the same ground line as the pixel art."""
     base = os.path.join(ROOT, folder, "styles", "painted")
     for s in scales:
         os.makedirs(os.path.join(base, "frames", str(s)), exist_ok=True)
+    ref = "can_idle" if "can_idle" in frames else "idle_0"
+    ref_master = frames[ref]()
+    rows = np.nonzero(ref_master[..., 3].max(axis=1) >= 0.5)[0]
+    painted_ground = (rows.max() + 1) / S
+    shift = int(round((pixel_ground(folder, ref) - painted_ground) * S))
     masters = {}
     for name, make in frames.items():
-        prem = make()
+        prem = ref_master if name == ref else make()
+        if shift > 0:                      # move down; whatever falls off the bottom is cropped
+            prem = np.concatenate([np.zeros((shift,) + prem.shape[1:], prem.dtype), prem[:-shift]], axis=0)
+        elif shift < 0:
+            prem = np.concatenate([prem[-shift:], np.zeros((-shift,) + prem.shape[1:], prem.dtype)], axis=0)
         masters[name] = prem
         for s in scales:
             d = os.path.join(base, "frames", str(s))
             to_sprite(prem, s, OUTLINE).save(os.path.join(d, f"{name}_r.png"), optimize=True)
             to_sprite(prem, s, OUTLINE, flip=True).save(os.path.join(d, f"{name}_l.png"), optimize=True)
         print(f"  {folder}/{name}", flush=True)
+    print(f"  {folder}: lowered {shift / S:.2f} px to match the pixel-art ground line", flush=True)
     with open(os.path.join(base, "style.json"), "w", encoding="utf-8") as f:
         json.dump(dict(meta, scales=scales), f, indent=2)
     return masters

@@ -39,6 +39,10 @@ because smooth art can't be scaled up cleanly. Provide each size listed in `styl
 | 4 | 160 x 128 | Large, or Medium on high-DPI screens |
 | 6 | 240 x 192 | Large on high-DPI screens |
 
+Keep the feet on the same ground line as the pixel art: the lowest opaque pixel (including outline) should be on
+row `31 * scale - 1`, i.e. the bottom edge of row 30 of the 40x32 grid. `tools/make_painted.py` does this
+automatically for generated art.
+
 Tip: paint big (e.g. 640 x 512) and scale down. Missing a size or frame is OK while you work: the app uses the nearest
 size it has, and falls back to the pixel-art frame for anything missing.
 

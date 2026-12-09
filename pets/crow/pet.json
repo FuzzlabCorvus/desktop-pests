@@ -80,6 +80,11 @@
     "move": [
       "CAW! up! stretch your wings.",
       "go for a walk. I'll watch your stuff. *eyes your stuff*"
+    ],
+    "murder": [
+      "CAW CAW CAW!!",
+      "*summons the murder*",
+      "FRIENDS!!"
     ]
   },
   "animations": {
@@ -179,5 +184,6 @@
   "frame_size": [
     40,
     32
-  ]
+  ],
+  "murder": true
 }

@@ -13,7 +13,8 @@ Little pixel critters that live on your taskbar and help you get through the day
 - **Stray Cat**: a scruffy ginger tabby with a notched ear. Naps, grooms, and stalks the birds and the rat
   before pouncing
 - **Crow**, **Magpie** and **Seagull**: strut, peck, fly around the screen, raid the trash can from the lid,
-  and fly away when startled. The magpie steals shiny things; the seagull says MINE
+  and fly away when startled. The magpie steals shiny things; the seagull says MINE. The crow can also
+  **Commit Murder**: right-click it to flood the screen with a flock that lands, wanders, and slowly drifts away
 
 They wander, nap (on their own schedules: raccoons and possums are night owls, the crow keeps day hours),
 hide, and dig through a shared trash can. They also deliver your reminders.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc4
+
+- **Commit Murder** (crow only, in its right-click menu): a flock of crows floods the screen, lands on the taskbar,
+  wanders, pecks and raids the can, then drifts away a few at a time until only your crow is left. Swipe the mouse to
+  scatter them, or choose *Disperse the murder*. The stray cat may go after them.
+- Painted pests now stand exactly on the taskbar, on the same ground line as the pixel art (they were floating
+  1-1.5 pixels-of-art too high). The painted generator now lines this up automatically for every pest.
+
 ## 1.0.0-rc3
 
 - Four new pests: **Rat**, **Stray Cat** (a scruffy ginger tabby with a notched ear), **Magpie** and **Seagull**,

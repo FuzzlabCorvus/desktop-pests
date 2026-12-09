@@ -35,7 +35,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc3"
+VERSION = "1.0.0-rc4"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -635,10 +635,13 @@ class TrashCan:
 # ---------------------------------------------------------------- critters
 
 class Critter:
-    def __init__(self, app, pid):
+    def __init__(self, app, pid, sprites=None, temp=False):
         self.app = app
         self.id = pid
-        self.s = Sprites(pid, app.scale, app.settings["style"])
+        self.s = sprites or Sprites(pid, app.scale, app.settings["style"])
+        self.temp = temp            # a visiting flock member (Commit Murder); leaves on its own
+        self.leave_at = None
+        self.expired = False
         m = self.s.meta
         self.name = m.get("name", pid.title())
         self.kind = m.get("kind", "ground")
@@ -745,7 +748,7 @@ class Critter:
     # ---- hunting (the stray cat stalks birds and the rat, then pounces)
     def find_prey(self):
         ok = ("idle", "walk", "look", "hold")
-        prey = [c for c in self.app.critters.values()
+        prey = [c for c in list(self.app.critters.values()) + list(self.app.flock)
                 if c is not self and (c.kind in self.hunts or c.id in self.hunts)
                 and not c.hidden and not c.dragging and c.area == self.area and c.state in ok
                 and c.shy_since is None]
@@ -1045,6 +1048,10 @@ class Critter:
     def offscreen(self):
         self.hidden = True
         self.win.hide()
+        if self.temp:                 # a visiting flock crow has gone home
+            self.expired = True
+            self.go("offscreen", 999)
+            return
         self.go("offscreen", random.uniform(2, 5) if self.kind != "bird" else random.uniform(5, 12))
 
     def come_back(self):
@@ -1082,6 +1089,12 @@ class Critter:
     # ---- per-frame update
     def update(self, dt):
         self.t += dt
+        if self.temp and self.leave_at and time.monotonic() > self.leave_at \
+                and self.state in ("idle", "walk", "look", "hold", "sleep", "happy"):
+            self.leave_at = None
+            if random.random() < 0.35:
+                self.say(random.choice(["caw.", "*flaps off*", "CAW"]), 1.2)
+            self.fly_away()
         getattr(self, "do_" + self.state)(dt)
         if self.hidden:
             return
@@ -2165,6 +2178,8 @@ class App:
             except Exception:
                 self.names[pid] = pid.title()
         self.critters = {}
+        self.flock = []             # temporary crows from Commit Murder
+        self.murder_id = 0
         self.vars = {}
         self.make_vars()
         self.menu = None
@@ -2241,6 +2256,7 @@ class App:
         return time.time() < self.snooze_until
 
     def snooze(self, minutes=60):
+        self.disperse_murder(instant=True)
         self.snooze_until = time.time() + minutes * 60
         for c in self.critters.values():
             c.recall()
@@ -2316,6 +2332,57 @@ class App:
         if greet:
             c.say(c.line("hello", "hi"), 3)
 
+    # ---- Commit Murder: a flock of crows floods the screen, lands, wanders, and drifts away
+    def commit_murder(self, crow):
+        if crow.id not in self.critters:
+            return
+        if self.flock:               # a few stragglers left over: send them off first
+            self.disperse_murder(instant=True)
+        crow.recall()
+        crow.anim.play("alert")
+        crow.go("idle", 2.0)
+        crow.say(crow.line("murder", "CAW CAW CAW!!"), 2.5, reply=True)
+        a = crow.area
+        n = max(10, min(26, int((a[2] - a[0]) / (crow.w * 0.9))))
+        self.murder_id += 1
+        mid = self.murder_id
+        for i in range(n):
+            self.root.after(int(i * random.uniform(70, 150)), lambda: self.spawn_flock_crow(crow, mid))
+
+    def spawn_flock_crow(self, crow, mid):
+        if crow.id not in self.critters or self.snoozed() or mid != self.murder_id:
+            return
+        c = Critter(self, crow.id, sprites=crow.s, temp=True)
+        a = c.area = crow.area
+        side = random.choice(("l", "r", "t", "t"))
+        if side == "l":
+            c.x, c.y = a[0] - c.w - random.uniform(0, 160), random.uniform(a[1], a[1] + (a[3] - a[1]) * 0.6)
+        elif side == "r":
+            c.x, c.y = a[2] + random.uniform(0, 160), random.uniform(a[1], a[1] + (a[3] - a[1]) * 0.6)
+        else:
+            c.x, c.y = random.uniform(a[0], a[2] - c.w), a[1] - c.h - random.uniform(0, 120)
+        swirl = (random.uniform(a[0], a[2] - c.w), random.uniform(a[1] + 40, max(a[1] + 41, a[3] - c.h * 2.5)))
+        land_x = random.uniform(a[0], a[2] - c.w)
+        c.fly_to(*swirl, then=lambda: c.fly_to(land_x, c.ground_y()), fast=True)
+        c.leave_at = time.monotonic() + random.uniform(15, 80)
+        c.spook_cooldown = time.monotonic() + 3
+        if random.random() < 0.3:
+            c.say(random.choice(["CAW!", "caw caw", "CAW CAW", "*flap flap*"]), 1.5)
+        self.flock.append(c)
+
+    def disperse_murder(self, instant=False):
+        self.murder_id += 1          # crows still on their way in stay away
+        for c in list(self.flock):
+            if instant:
+                self.flock.remove(c)
+                c.destroy()
+            elif c.state == "fly":
+                c.leave_at = time.monotonic()        # leaves as soon as it lands
+            elif c.state != "offscreen":
+                c.recall()
+                c.leave_at = None
+                c.fly_away()
+
     def remove_critter(self, pid):
         c = self.critters.pop(pid, None)
         if c:
@@ -2341,7 +2408,10 @@ class App:
                 return
             if self.snoozing:
                 self.unsnooze()
-            for c in list(self.critters.values()):
+            for c in [c for c in self.flock if c.expired]:
+                self.flock.remove(c)
+                c.destroy()
+            for c in list(self.critters.values()) + list(self.flock):
                 if c.dragging or not self.covered(*c.center()):
                     if c.shy_since is not None:          # the fullscreen app is gone: come back
                         away = now - c.shy_since
@@ -2411,6 +2481,15 @@ class App:
         if self.menu is not None:
             self.menu.destroy()
         m = self.menu = tk.Menu(self.root, tearoff=0)
+        if critter is not None and critter.temp:      # one of the visiting flock
+            m.add_command(label="Pet this crow", command=critter.petted)
+            m.add_command(label="Shoo", command=lambda: (critter.recall(), critter.fly_away()))
+            m.add_command(label="Disperse the murder", command=self.disperse_murder)
+            try:
+                m.tk_popup(e.x_root, e.y_root)
+            finally:
+                m.grab_release()
+            return
         if critter:
             n = critter.name
             bird = critter.kind == "bird"
@@ -2422,6 +2501,11 @@ class App:
             hide_fn = critter.play_dead if critter.spook_style == "play_dead" else critter.hide
             m.add_command(label=hide_label, command=lambda: self.order(critter, hide_fn))
             m.add_command(label="Nap time", command=lambda: self.order(critter, critter.nap))
+            if critter.s.meta.get("murder"):
+                if self.flock:
+                    m.add_command(label="Disperse the murder", command=self.disperse_murder)
+                else:
+                    m.add_command(label="Commit Murder", command=lambda: self.commit_murder(critter))
             m.add_separator()
         s, v = self.settings, self.vars
         for key in ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "pomo_badge"):
@@ -2538,6 +2622,8 @@ class App:
                 return
             c = self.critters.get(pid)
             if c:
+                if any(f.id == pid for f in self.flock):
+                    self.disperse_murder(instant=True)
                 c.say(c.line("bye", "bye!"), 1.0)
                 self.root.after(700, lambda: self.remove_critter(pid))
         staying = set(self.critters) - ({pid} if not on else set())
@@ -2591,6 +2677,7 @@ class App:
         self.settings["size"] = name
         save_settings(self.settings)
         self.scale = self.scale_for(name)
+        self.disperse_murder(instant=True)
         self.can.rescale()
         for c in self.critters.values():
             c.rescale()
@@ -2599,6 +2686,7 @@ class App:
         self.settings["style"] = name or self.vars["style"].get()
         self.loaded_style = self.settings["style"]
         save_settings(self.settings)
+        self.disperse_murder(instant=True)
         self.can.rescale()
         for c in self.critters.values():
             c.rescale()
