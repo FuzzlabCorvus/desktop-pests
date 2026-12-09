@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-rc6
+
+- Pests sent home now say goodbye and walk off the nearest edge of the screen (birds fly away) instead of vanishing.
+  Pests hiding in the trash can climb out first. Tick them back on before they're gone and they turn around and stay.
+- Quitting: everyone heads off screen at once (about 3 seconds), then the app closes. Quit again to close immediately.
+- A crow's murder flies off with it when the crow is sent home.
+
 ## 1.0.0-rc5
 
 - Fixed: during Commit Murder, a crow that reached the trash can lid after another crow had taken it would stay at

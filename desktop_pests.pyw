@@ -35,7 +35,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc5"
+VERSION = "1.0.0-rc6"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -642,6 +642,7 @@ class Critter:
         self.temp = temp            # a visiting flock member (Commit Murder); leaves on its own
         self.leave_at = None
         self.expired = False
+        self.departing = None       # set while walking/flying off for good (sent home, or quitting)
         m = self.s.meta
         self.name = m.get("name", pid.title())
         self.kind = m.get("kind", "ground")
@@ -750,7 +751,7 @@ class Critter:
         ok = ("idle", "walk", "look", "hold")
         prey = [c for c in list(self.app.critters.values()) + list(self.app.flock)
                 if c is not self and (c.kind in self.hunts or c.id in self.hunts)
-                and not c.hidden and not c.dragging and c.area == self.area and c.state in ok
+                and not c.hidden and not c.dragging and not c.departing and c.area == self.area and c.state in ok
                 and c.shy_since is None]
         if not prey:
             return None
@@ -1078,7 +1079,55 @@ class Critter:
         self.anim.play("idle")
         self.go("idle", random.uniform(1.5, 3))
 
+    # ---- leaving for good: sent home, or the app is quitting
+    def depart(self, on_gone, fast=False):
+        """Walk (or fly) off the nearest edge of the screen, then call on_gone()."""
+        if self.departing:
+            return
+        self.recall()
+        self.departing = on_gone
+        self.prey = None
+        self.bubble.on_dismiss = None
+        a = self.area
+        cx = self.center()[0]
+        side = "l" if cx - a[0] < a[2] - cx else "r"
+        limit = 3.5 if fast else 6.0          # seconds, so a wide screen isn't a marathon
+        if self.kind == "bird":
+            tx = a[0] - self.w - 30 if side == "l" else a[2] + 30
+            ty = a[1] + (a[3] - a[1]) * random.uniform(0.05, 0.3)
+            self.fly_to(tx, ty, then=self._gone, fast=True)
+            x0, y0, x1, y1, T, arc = self.flight
+            self.flight = (x0, y0, x1, y1, min(T, limit), arc)
+        else:
+            tx = a[0] - self.w - 2 if side == "l" else a[2] + 2
+            dist = abs(tx - self.x)
+            walk = self.s.meta["speeds"]["walk"] * self.sc / 3
+            self.exiting = True                # hide on crossing the edge (no floating on a neighbour monitor)
+            self.walk_to(tx, run=dist / limit > walk * 1.8, then=self._gone, clamp=False)
+            self.speed = max(self.speed, dist / limit)
+
+    def _gone(self):
+        self.exiting = False
+        self.hidden = True
+        self.win.hide()
+        self.bubble.hush()
+        self.go("offscreen", 999)
+        cb = self.departing
+        if callable(cb):
+            cb()
+
+    def cancel_depart(self):
+        """Changed your mind before it got off screen: it turns around and stays."""
+        if not self.departing:
+            return
+        self.departing = None
+        self.recall()
+        self.land()
+        self.say(random.choice(["...actually, I'll stay.", "oh! ok!", "*turns around*"]), 2, reply=True)
+
     def spook(self, forced=False):
+        if self.departing:
+            return
         if self.state in ("sleep", "dead", "fly", "perch", "perch_loot", "announce", "in_can", "offscreen"):
             return
         if self.dragging or self.hidden:
@@ -1277,6 +1326,8 @@ class Critter:
 
     # ---- mouse
     def watch_pointer(self, px, py, speed):
+        if self.departing:
+            return
         if self.app.settings["calm"]:
             return
         if self.hidden or self.dragging or self.state not in ("idle", "walk", "look", "hold"):
@@ -1288,6 +1339,8 @@ class Critter:
             self.spook()
 
     def on_press(self, e):
+        if self.departing:
+            return
         self.press = (e.x_root, e.y_root)
         self.motion = [(time.monotonic(), e.x_root, e.y_root)]
 
@@ -1334,6 +1387,8 @@ class Critter:
         self.go("fall")
 
     def petted(self):
+        if self.departing:
+            return
         if self.hidden or self.state in ("fly", "perch", "perch_loot"):
             return
         if self.state == "announce":
@@ -1626,7 +1681,7 @@ class Pomodoro:
 
     def tick(self, now):
         s = self.app.settings
-        if not s["pomodoro_enabled"]:
+        if not s["pomodoro_enabled"] or self.app.quitting:
             self.badge.show(False)
             return
         if self.phase != "idle" and not self.paused and now >= self.ends:
@@ -2191,6 +2246,7 @@ class App:
                 self.names[pid] = pid.title()
         self.critters = {}
         self.flock = []             # temporary crows from Commit Murder
+        self.quitting = False
         self.murder_id = 0
         self.vars = {}
         self.make_vars()
@@ -2298,7 +2354,7 @@ class App:
         self.open_menu(type("E", (), {"x_root": px, "y_root": py})(), None)
 
     def available_critters(self):
-        return [c for c in self.critters.values() if c.shy_since is None and not c.dragging]
+        return [c for c in self.critters.values() if c.shy_since is None and not c.dragging and not c.departing]
 
     def nearest_to_pointer(self, cands):
         px, py = self.ptr or (0, 0)
@@ -2493,6 +2549,8 @@ class App:
         if self.menu is not None:
             self.menu.destroy()
         m = self.menu = tk.Menu(self.root, tearoff=0)
+        if critter is not None and critter.departing:
+            critter = None
         if critter is not None and critter.temp:      # one of the visiting flock
             m.add_command(label="Pet this crow", command=critter.petted)
             m.add_command(label="Shoo", command=lambda: (critter.recall(), critter.fly_away()))
@@ -2626,19 +2684,24 @@ class App:
         if on is None:
             on = self.vars["pest_" + pid].get()
         if on:
-            self.add_critter(pid)
+            c = self.critters.get(pid)
+            if c is not None and c.departing:      # still on its way out: call it back
+                c.cancel_depart()
+            else:
+                self.add_critter(pid)
         else:
-            if len(self.critters) <= 1 and pid in self.critters:
+            staying_now = [p for p, c in self.critters.items() if not c.departing]
+            if staying_now == [pid]:
                 self.vars["pest_" + pid].set(True)
                 self.critters[pid].say("I'm the last one. use Quit to close.", 2.5, force=True)
                 return
             c = self.critters.get(pid)
-            if c:
+            if c and not c.departing:
                 if any(f.id == pid for f in self.flock):
-                    self.disperse_murder(instant=True)
-                c.say(c.line("bye", "bye!"), 1.0)
-                self.root.after(700, lambda: self.remove_critter(pid))
-        staying = set(self.critters) - ({pid} if not on else set())
+                    self.disperse_murder()
+                c.depart(lambda p=pid: self.remove_critter(p))
+                c.say(c.line("bye", "bye!"), 2.0, reply=True)
+        staying = {p for p, c in self.critters.items() if not c.departing}
         self.settings["pests"] = [p for p in self.available if p in staying]
         save_settings(self.settings)
 
@@ -2743,11 +2806,30 @@ class App:
         self.vars["start"].set(self.startup_enabled())
 
     def quit(self):
-        self.tray.remove()
-        for c in self.critters.values():
-            c.say(c.line("bye", "bye!"), 1.2, force=True)
+        """Everyone heads off screen, then the app closes. Quitting a second time closes immediately."""
         save_settings(self.settings)
-        self.root.after(900, self.root.destroy)
+        if self.quitting or self.snoozed():
+            self.root.destroy()
+            return
+        self.quitting = True
+        self.tray.remove()
+        self.pomo.badge.show(False)
+        self.disperse_murder()
+        leaving = [c for c in self.critters.values()
+                   if not (c.hidden and c.state == "offscreen") and c.shy_since is None]
+        left = {"n": len(leaving)}
+
+        def one_gone():
+            left["n"] -= 1
+            if left["n"] <= 0:
+                self.root.after(300, self.root.destroy)
+        for c in leaving:
+            c.departing = None
+            c.depart(one_gone, fast=True)
+            c.say(c.line("bye", "bye!"), 2.5, force=True)
+        if not leaving:
+            self.root.after(200, self.root.destroy)
+        self.root.after(6000, self.root.destroy)       # in case anyone dawdles
 
     def run(self):
         self.root.mainloop()
