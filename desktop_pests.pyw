@@ -35,7 +35,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc6"
+VERSION = "1.0.0-rc7"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -97,7 +97,7 @@ def settings_path():
 
 DEFAULTS = {
     "pests": ["jimothy"], "size": "medium", "show_can": True, "real_trash": False, "chatty": True,
-    "calm": False, "setup_done": False, "style": "pixel",
+    "calm": False, "setup_done": False, "style": "pixel", "container": "can",
     "can_x": None, "topmost": True, "hide_fullscreen": True,
     "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
     # productivity
@@ -364,6 +364,9 @@ class Sprites:
                     styled = os.path.join(self.sdir, "frames", str(scale), f"{name}_{d}.png") if self.sdir else None
                     if styled and os.path.exists(styled):
                         self.images[(name, d)] = tk.PhotoImage(file=styled)
+                    elif styled and d == "l" and (name, "r") in self.images and \
+                            os.path.exists(styled[:-6] + "_r.png"):
+                        self.images[(name, d)] = self.images[(name, "r")]    # one-way frames (containers)
                     else:
                         base = tk.PhotoImage(file=os.path.join(self.dir, "frames", f"{name}_{d}.png"))
                         self.images[(name, d)] = base.zoom(scale) if scale > 1 else base
@@ -531,8 +534,13 @@ class TrashCan:
         self.s = Sprites("_trashcan", app.scale, app.settings["style"])
         self.win = SpriteWindow(app.root, self.s.w, self.s.h)
         self.anim = Anim(self.s)
-        self.anim.play("can_idle")
+        self.kind = app.settings.get("container", "can")
+        if self.kind not in self.containers():
+            self.kind = "can"
+        self.anim.play(f"{self.kind}_idle")
         self.occ_anim = None
+        self.fire_until = 0.0       # dumpster fire
+        self.smoke_until = 0.0
         self.x = 0.0
         self.y = 0.0
         self.occupant = None        # critter inside the can
@@ -565,21 +573,67 @@ class TrashCan:
         self.y = self.area[3] - self.win.h + self.s.scale
         self.x = min(max(self.x, self.area[0]), self.area[2] - self.win.w)
 
+    def containers(self):
+        """{"can": {...}, "dumpster": {...}, "bin": {...}} from pets/_trashcan/pet.json."""
+        return self.s.meta.get("containers") or {"can": {"name": "Trash can", "perch_row": 7}}
+
     def perch_y(self, critter_scale):
-        """Window y for a bird whose feet should stand on the lid handle."""
-        return self.y + self.s.meta.get("perch_row", 7) * self.s.scale - FEET_ROW * critter_scale
+        """Window y for a bird whose feet should stand on the lid (or its handle)."""
+        row = self.containers().get(self.kind, {}).get("perch_row", self.s.meta.get("perch_row", 7))
+        return self.y + row * self.s.scale - FEET_ROW * critter_scale
+
+    # ---- which container, and setting it on fire
+    def can_burn(self):
+        return bool(self.containers().get(self.kind, {}).get("fire"))
+
+    def burning(self):
+        return time.monotonic() < self.fire_until
+
+    def smoking(self):
+        return time.monotonic() < self.smoke_until
+
+    def set_kind(self, kind):
+        if kind not in self.containers() or kind == self.kind:
+            return
+        self.fire_until = self.smoke_until = 0.0
+        if self.occupant:
+            self.occupant.evict()
+        if self.percher:
+            self.percher.evict()
+        self.kind = kind
+        self.win.img = None
+        self.rattle(0.4)
+
+    def start_fire(self, seconds=22):
+        if not self.can_burn() or not self.visible:
+            return
+        if self.occupant:
+            self.occupant.emerge(self.occupant.line("fire", "FIRE!!"))
+        if self.percher:
+            self.percher.leave_perch()
+        self.fire_until = time.monotonic() + seconds
+        self.smoke_until = self.fire_until + 6
+        self.app.fire_alarm()
+
+    def put_out(self, quiet=False):
+        if self.burning():
+            self.fire_until = time.monotonic()
+            self.smoke_until = self.fire_until + (0 if quiet else 5)
 
     @property
     def visible(self):
         return self.app.settings["show_can"]
 
     def free(self):
-        return self.visible and self.occupant is None and self.percher is None
+        return self.visible and self.occupant is None and self.percher is None and not self.burning()
 
     def occupy(self, critter, mode):
         self.occupant, self.mode = critter, mode
         self.occ_anim = Anim(critter.s)
-        self.occ_anim.play("can_dig" if mode == "dig" else "can_peek")
+        name = f"{self.kind}_{'dig' if mode == 'dig' else 'peek'}"
+        if name not in critter.s.anims:        # a pest drawn before this container existed
+            name = "can_dig" if mode == "dig" else "can_peek"
+        self.occ_anim.play(name)
 
     def vacate(self):
         self.occupant, self.mode, self.occ_anim = None, None, None
@@ -592,11 +646,20 @@ class TrashCan:
             self.win.hide()
             return
         self.win.unhide()
-        if self.occupant and self.occ_anim:
+        k = self.kind
+        if self.burning() and self.can_burn() and "dumpster_fire" in self.s.anims:
+            self.anim.play("dumpster_fire")
+            self.anim.step(dt)
+            img = self.anim.image("r")
+        elif self.smoking() and self.can_burn() and "dumpster_smoke" in self.s.anims and not self.occupant:
+            self.anim.play("dumpster_smoke")
+            self.anim.step(dt)
+            img = self.anim.image("r")
+        elif self.occupant and self.occ_anim:
             self.occ_anim.step(dt)
             img = self.occ_anim.image("r")
         else:
-            self.anim.play("can_rattle" if time.monotonic() < self.rattle_until else "can_idle")
+            self.anim.play(f"{k}_rattle" if time.monotonic() < self.rattle_until else f"{k}_idle")
             self.anim.step(dt)
             img = self.anim.image("r")
         self.win.show(img)
@@ -858,6 +921,10 @@ class Critter:
 
     # ---- decision making
     def think(self):
+        can = self.app.can
+        if can.burning() and can.area == self.area:
+            self.flee_fire()
+            return
         hour = time.localtime().tm_hour
         if self.nocturnal:
             active, sleepy = (hour >= 20 or hour < 6), (9 <= hour < 17)
@@ -1125,8 +1192,49 @@ class Critter:
         self.land()
         self.say(random.choice(["...actually, I'll stay.", "oh! ok!", "*turns around*"]), 2, reply=True)
 
+    # ---- dumpster fire: run to the far side of the screen and cower until it's out
+    FIRE_LINES = ["FIRE!!", "nope nope nope", "this is fine.", "*runs*", "AAAA!"]
+    PHEW_LINES = ["phew.", "is it out?", "*cautiously returns*", "that was a lot."]
+
+    def flee_fire(self):
+        can = self.app.can
+        if self.departing or self.dragging or (self.hidden and self.state != "in_can") or can.area != self.area:
+            return
+        if self.state == "in_can":
+            self.emerge()
+        if self.state in ("perch", "perch_loot") and can.percher is self:
+            can.percher = None
+        self.prey = None
+        self.bubble.on_dismiss = None
+        a = self.area
+        right = (can.x + can.win.w / 2) < (a[0] + a[2]) / 2
+        margin = random.uniform(0, self.w * 3.0)
+        tx = a[2] - self.w - margin if right else a[0] + margin
+        self.say(self.line("fire") or random.choice(self.FIRE_LINES), 2.0, reply=True)
+        if self.kind == "bird":
+            self.fly_to(tx, self.ground_y(), then=self.cower, fast=True)
+        else:
+            if self.state in ("fall", "dangle", "dead", "sleep"):
+                self.y = self.ground_y()
+            self.walk_to(tx, run=True, then=self.cower)
+
+    def cower(self):
+        can = self.app.can
+        self.facing = "r" if (can.x + can.win.w / 2) > self.x else "l"     # keep an eye on it
+        self.anim.play("alert")
+        self.go("cower", 999)
+
+    def do_cower(self, dt):
+        can = self.app.can
+        if not can.burning():
+            self.say(random.choice(self.PHEW_LINES), 2.0)
+            self.land()
+            return
+        if random.random() < dt * 0.12:
+            self.say(self.line("fire") or random.choice(self.FIRE_LINES), 1.5)
+
     def spook(self, forced=False):
-        if self.departing:
+        if self.departing or self.state == "cower":
             return
         if self.state in ("sleep", "dead", "fly", "perch", "perch_loot", "announce", "in_can", "offscreen"):
             return
@@ -1138,7 +1246,7 @@ class Critter:
         self.go("alert", 0.45)
 
     # ---- per-frame update
-    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek")
+    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek", "cower")
 
     def update(self, dt):
         self.t += dt
@@ -2438,6 +2546,16 @@ class App:
             c.say(random.choice(["CAW!", "caw caw", "CAW CAW", "*flap flap*"]), 1.5)
         self.flock.append(c)
 
+    def fire_alarm(self):
+        for c in list(self.critters.values()) + list(self.flock):
+            c.flee_fire()
+
+    def set_container(self, kind=None):
+        kind = kind or self.vars["container"].get()
+        self.settings["container"] = kind
+        self.can.set_kind(kind)
+        save_settings(self.settings)
+
     def disperse_murder(self, instant=False):
         self.murder_id += 1          # crows still on their way in stay away
         for c in list(self.flock):
@@ -2544,6 +2662,7 @@ class App:
         v["monitors"] = tk.StringVar(value=self.settings["monitors"])
         v["calm"] = tk.BooleanVar(value=self.settings["calm"])
         v["style"] = tk.StringVar(value=self.settings["style"])
+        v["container"] = tk.StringVar(value=self.settings.get("container", "can"))
 
     def open_menu(self, e, critter):
         if self.menu is not None:
@@ -2621,6 +2740,17 @@ class App:
         m.add_cascade(label="Pests", menu=pests)
         v = self.vars
         m.add_checkbutton(label="Show the trash can", variable=v["can"], command=self.toggle_can)
+        cont = tk.Menu(m, tearoff=0)
+        v["container"].set(self.can.kind)
+        for kind, info in self.can.containers().items():
+            cont.add_radiobutton(label=info.get("name", kind.title()), value=kind, variable=v["container"],
+                                 command=self.set_container)
+        m.add_cascade(label="Trash container", menu=cont)
+        if self.can.can_burn() and s["show_can"]:
+            if self.can.burning():
+                m.add_command(label="Put out the fire", command=self.can.put_out)
+            else:
+                m.add_command(label="Start a dumpster fire", command=self.can.start_fire)
         m.add_checkbutton(label="Let them rummage through my Recycle Bin (names only)", variable=v["real"],
                           command=self.toggle_real, state="normal" if IS_WIN else "disabled")
         m.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
@@ -2708,6 +2838,7 @@ class App:
     def toggle_can(self):
         self.settings["show_can"] = self.vars["can"].get()
         if not self.settings["show_can"]:
+            self.can.put_out(quiet=True)
             for c in self.critters.values():
                 if c.state in ("perch", "perch_loot"):
                     c.leave_perch()

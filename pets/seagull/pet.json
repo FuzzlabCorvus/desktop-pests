@@ -69,6 +69,10 @@
     ],
     "move": [
       "go for a walk. leave your food here. I'll watch it."
+    ],
+    "fire": [
+      "MY CHIPS!!",
+      "SCREEEE"
     ]
   },
   "animations": {

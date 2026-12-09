@@ -81,6 +81,10 @@
     ],
     "move": [
       "stretch! raccoons stretch. probably."
+    ],
+    "fire": [
+      "not the TRASH!!",
+      "my dinner!!"
     ]
   },
   "animations": {
@@ -176,6 +180,46 @@
         "can_peek_2",
         "can_peek_0",
         "can_peek_blink"
+      ]
+    },
+    "dumpster_dig": {
+      "fps": 8,
+      "frames": [
+        "dumpster_dig_0",
+        "dumpster_dig_1",
+        "dumpster_dig_2",
+        "dumpster_dig_3"
+      ]
+    },
+    "dumpster_peek": {
+      "fps": 1.5,
+      "frames": [
+        "dumpster_peek_0",
+        "dumpster_peek_1",
+        "dumpster_peek_0",
+        "dumpster_peek_2",
+        "dumpster_peek_0",
+        "dumpster_peek_blink"
+      ]
+    },
+    "bin_dig": {
+      "fps": 8,
+      "frames": [
+        "bin_dig_0",
+        "bin_dig_1",
+        "bin_dig_2",
+        "bin_dig_3"
+      ]
+    },
+    "bin_peek": {
+      "fps": 1.5,
+      "frames": [
+        "bin_peek_0",
+        "bin_peek_1",
+        "bin_peek_0",
+        "bin_peek_2",
+        "bin_peek_0",
+        "bin_peek_blink"
       ]
     }
   },

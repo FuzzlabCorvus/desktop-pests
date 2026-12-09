@@ -1,6 +1,21 @@
 {
   "name": "Trash can",
   "perch_row": 7,
+  "containers": {
+    "can": {
+      "name": "Classic can",
+      "perch_row": 7
+    },
+    "dumpster": {
+      "name": "Dumpster",
+      "perch_row": 11,
+      "fire": true
+    },
+    "bin": {
+      "name": "Wheelie bin",
+      "perch_row": 8
+    }
+  },
   "animations": {
     "can_idle": {
       "fps": 1,
@@ -15,6 +30,53 @@
         "can_idle",
         "can_rattle_1",
         "can_idle"
+      ]
+    },
+    "dumpster_idle": {
+      "fps": 1,
+      "frames": [
+        "dumpster_idle"
+      ]
+    },
+    "dumpster_rattle": {
+      "fps": 12,
+      "frames": [
+        "dumpster_rattle_0",
+        "dumpster_idle",
+        "dumpster_rattle_1",
+        "dumpster_idle"
+      ]
+    },
+    "bin_idle": {
+      "fps": 1,
+      "frames": [
+        "bin_idle"
+      ]
+    },
+    "bin_rattle": {
+      "fps": 12,
+      "frames": [
+        "bin_rattle_0",
+        "bin_idle",
+        "bin_rattle_1",
+        "bin_idle"
+      ]
+    },
+    "dumpster_fire": {
+      "fps": 9,
+      "frames": [
+        "dumpster_fire_0",
+        "dumpster_fire_1",
+        "dumpster_fire_2",
+        "dumpster_fire_3"
+      ]
+    },
+    "dumpster_smoke": {
+      "fps": 3,
+      "frames": [
+        "dumpster_smoke_0",
+        "dumpster_smoke_1",
+        "dumpster_smoke_2"
       ]
     }
   },

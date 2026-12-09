@@ -8,7 +8,7 @@ For each pets/<pest>/pet.json, and each art style under pets/<pest>/styles/<styl
   - frames are the right size (frame_size x scale)
   - pixels are fully opaque or fully transparent (the desktop window can't do partial transparency)
   - no opaque pixel is pure magenta #FF00FF (that colour is see-through on the desktop)
-  - the animations each kind of pest needs are all there
+  - the animations each kind of pest needs are all there (ground pests: dig + peek for every trash container)
 Exits with status 1 if anything is wrong (that's what makes the GitHub check fail).
 """
 import json
@@ -47,6 +47,11 @@ def check_png(path, size):
 
 def main():
     pests = sorted(d for d in os.listdir(ROOT) if os.path.exists(os.path.join(ROOT, d, "pet.json")))
+    with open(os.path.join(ROOT, "_trashcan", "pet.json"), encoding="utf-8") as f:
+        containers = json.load(f).get("containers") or {"can": {}}
+    for k in containers:
+        if k != "can":
+            REQUIRED["ground"] += [f"{k}_dig", f"{k}_peek"]
     for pid in pests:
         folder = os.path.join(ROOT, pid)
         with open(os.path.join(folder, "pet.json"), encoding="utf-8") as f:
@@ -54,6 +59,11 @@ def main():
         fw, fh = meta.get("frame_size", [40, 32])
         anims = meta.get("animations", {})
         names = sorted({n for a in anims.values() for n in a.get("frames", [])})
+        if pid == "_trashcan":
+            for k, info in containers.items():
+                for a in (f"{k}_idle", f"{k}_rattle") + (("dumpster_fire", "dumpster_smoke") if info.get("fire") else ()):
+                    if a not in anims:
+                        errors.append(f"_trashcan/pet.json: missing the '{a}' animation")
         if not pid.startswith("_"):
             need = list(REQUIRED.get(meta.get("kind", "ground"), []))
             if meta.get("spook") == "play_dead":
@@ -87,7 +97,8 @@ def main():
                     errors.append(f"{pid}/styles/{st}/style.json: 'scales' is empty")
                 for sc in scales:
                     for n in names:
-                        for d in "rl":
+                        one_way = n.startswith(("can_", "dumpster_", "bin_"))
+                        for d in ("r" if one_way else "rl"):
                             p = os.path.join(styles, st, "frames", str(sc), f"{n}_{d}.png")
                             if os.path.exists(p):
                                 check_png(p, (fw * sc, fh * sc))

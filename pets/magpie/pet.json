@@ -69,6 +69,10 @@
     ],
     "move": [
       "hop up! stretch those wings!"
+    ],
+    "fire": [
+      "CHAK CHAK CHAK!",
+      "the shinies!!"
     ]
   },
   "animations": {

@@ -67,6 +67,7 @@ Frame names must match the pest's `pet.json`. These are the standard sets:
 | `sleep_0`, `sleep_1` | curled up, breathing |
 | `can_dig_0` ... `can_dig_3` | **includes the trash can**: lid off, rump and legs sticking out, trash flying |
 | `can_peek_0`, `_1`, `_2`, `_blink` | **includes the trash can**: lid propped up, eyes in the dark (centre, left, right, closed) |
+| `dumpster_dig_*`, `dumpster_peek_*`, `bin_dig_*`, `bin_peek_*` | the same, in the dumpster and the wheelie bin |
 | possum only: `dead_0`, `dead_1` | playing dead |
 | cat only: `groom_0` | licking a paw |
 
@@ -83,8 +84,11 @@ Frame names must match the pest's `pet.json`. These are the standard sets:
 | `dangle_0`, `dangle_1` | flapping while picked up |
 | `sleep_0`, `sleep_1` | fluffed up, head tucked |
 
-**Trash can:** `can_idle`, `can_rattle_0`, `can_rattle_1`. Birds perch on the lid handle: `"perch_row": 7` in
-`pets/_trashcan/pet.json` is the row their feet land on.
+**Trash containers** (`pets/_trashcan/`): for each of `can`, `dumpster` and `bin`, an `<kind>_idle` frame and
+`<kind>_rattle_0` / `_1`; the dumpster also has `dumpster_fire_0`..`3` and `dumpster_smoke_0`..`2`. The
+`"containers"` section of `pets/_trashcan/pet.json` lists them, with each one's menu name and `perch_row` (the row a
+perching bird's feet land on). Container frames (including pests' dig / peek frames) are only ever shown facing
+right, so styles other than pixel art don't need `_l` versions of them.
 
 `pet.json` also sets `top_row` (where speech bubbles appear), `peek_cols` (how far the head pokes out when peeking
 from a screen edge) and `grab` (where the mouse holds the pest).

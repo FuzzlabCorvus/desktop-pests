@@ -78,6 +78,8 @@ fullscreen app waits until you're back.
   your Recycle Bin ("why would you throw out "budget_v3_FINAL.xlsx"??"). Only the names are read, from the
   Recycle Bin's own index files: nothing is opened, restored or deleted, and nothing leaves your computer.
   With it off, they find burritos and bottle caps instead.
+- **Trash container**: a *Classic can*, a *Dumpster* or a *Wheelie bin*. The dumpster has one extra option:
+  **Start a dumpster fire**, which sends every critter on that screen fleeing to the far edge until it burns out.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).

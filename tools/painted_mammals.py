@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from paintkit import (S, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_line, taper_poly, blur, streaks,
+from paintkit import (S, W, H, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_line, taper_poly, blur, streaks,
                       lines_mask, polys_mask, rotate)
 import make_painted as MP
 
@@ -679,17 +679,43 @@ def face_in_dark(c, o, gap, eyes):
         c.paint(mask_ellipse(ex - 0.2, ey - 0.15, 0.13, 0.13) * gap, (1, 1, 0.95), silhouette=False)
 
 
-def can_dig(frame):
+# where each container's opening is, relative to the classic can (logical px, + = lower)
+DIG_DY = {"can": 0.0, "dumpster": 2.0, "bin": 0.0}
+PEEK_DY = {"can": 0.0, "dumpster": 1.7, "bin": -0.5}
+
+
+def can_dig(frame, kind="can"):
     o = (0.0, 0.4, 0.0, -0.4)[frame]
+    tilt = (0, 1.2, 0, -1.2)[frame]
 
     def after(c, o2):
-        rump(c, o2, frame)
-        debris(c, frame)
-    return MP.trash_can(shift=o, lid="off", after=after, rattle=(0, 1.2, 0, -1.2)[frame])
+        layer = Canvas()
+        if kind == "can":
+            rump(layer, o2, frame)
+        debris(layer, frame)
+        c.merge(layer.shifted(DIG_DY[kind]))
+
+    def inside(c, o2):               # dumpster / bin: the rump sits inside, behind the front wall
+        layer = Canvas()
+        rump(layer, o2, frame)
+        c.merge(layer.shifted(DIG_DY[kind]))
+    if kind == "dumpster":
+        return MP.dumpster(shift=o, lid="off", inside=inside, after=after, rattle=tilt * 0.5)
+    if kind == "bin":
+        return MP.wheelie_bin(shift=o, lid="off", inside=inside, after=after, rattle=tilt)
+    return MP.trash_can(shift=o, lid="off", after=after, rattle=tilt)
 
 
-def can_peek(eyes):
-    return MP.trash_can(lid="raised", in_gap=lambda c, o, gap: face_in_dark(c, o, gap, eyes))
+def can_peek(eyes, kind="can"):
+    def in_gap(c, o, gap):
+        layer = Canvas()
+        face_in_dark(layer, o, np.ones((H, W), np.float32), eyes)
+        c.merge(layer.shifted(PEEK_DY[kind]), clip=gap)
+    if kind == "dumpster":
+        return MP.dumpster(lid="raised", in_gap=in_gap)
+    if kind == "bin":
+        return MP.wheelie_bin(lid="raised", in_gap=in_gap)
+    return MP.trash_can(lid="raised", in_gap=in_gap)
 
 
 # ---------------------------------------------------------------- frame sets
@@ -750,8 +776,9 @@ def frames_for(name):
         f["dangle_1"] = w(cat_dangle, 1)
     f["sleep_0"] = w(curled, 0)
     f["sleep_1"] = w(curled, 1)
-    for i in range(4):
-        f[f"can_dig_{i}"] = w(can_dig, i)
-    for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
-        f[f"can_peek_{n}"] = w(can_peek, e)
+    for kind in ("can", "dumpster", "bin"):
+        for i in range(4):
+            f[f"{kind}_dig_{i}"] = w(can_dig, i, kind)
+        for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
+            f[f"{kind}_peek_{n}"] = w(can_peek, e, kind)
     return f

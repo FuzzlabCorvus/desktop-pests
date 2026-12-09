@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-rc7
+
+- Three trash containers to choose from (right-click > *Trash container*): the **Classic can**, a **Dumpster** and a
+  **Wheelie bin**, in both art styles, with every ground pest's dig and hide animations for each.
+- **Start a dumpster fire** (Dumpster only): flames and embers, then smoke. Every critter on that screen drops what it's
+  doing and flees to the far edge, cowers facing the fire (with suitably panicked remarks), and returns once it's out.
+  *Put out the fire* ends it early; hiding the container or switching to another one puts it out too.
+- Painted containers no longer jump by a pixel when a pest starts digging in them.
+- Smaller download: painted container frames are stored facing right only (they're never shown mirrored).
+
 ## 1.0.0-rc6
 
 - Pests sent home now say goodbye and walk off the nearest edge of the screen (birds fly away) instead of vanishing.

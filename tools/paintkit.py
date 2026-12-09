@@ -283,6 +283,31 @@ class Canvas:
         else:
             self.rgb = self.rgb * (1 - m) + col * m
 
+    def shifted(self, dy_logical):
+        """A copy moved down (or up, if negative) by dy logical pixels."""
+        k = int(round(dy_logical * S))
+        out = Canvas()
+        if k == 0:
+            out.rgb, out.a, out.sil = self.rgb.copy(), self.a.copy(), self.sil.copy()
+            return out
+        for name in ("rgb", "a", "sil"):
+            src = getattr(self, name)
+            dst = np.zeros_like(src)
+            if k > 0:
+                dst[k:] = src[:-k]
+            else:
+                dst[:k] = src[-k:]
+            setattr(out, name, dst)
+        return out
+
+    def merge(self, layer, clip=None):
+        """Composite another canvas (painted from empty) on top of this one, optionally clipped to a mask."""
+        la = layer.a if clip is None else layer.a * clip
+        scale = np.where(layer.a > 1e-6, la / np.maximum(layer.a, 1e-6), 0)[..., None]
+        self.rgb = self.rgb * (1 - la[..., None]) + layer.rgb * scale
+        self.a = self.a + la * (1 - self.a)
+        self.sil = np.maximum(self.sil, layer.sil if clip is None else layer.sil * clip)
+
     def texture(self, amount=0.06, fine=1.6, coarse=10.0, seed=0):
         n = noise(fine, seed) * 0.6 + noise(coarse, seed + 1) * 0.4
         self.rgb = self.rgb * (1 + amount * n)[..., None]

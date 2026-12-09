@@ -17,7 +17,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paintkit import (S, W, H, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_line, taper_poly, feather,
-                      rotate, mirror_x, blur, noise, streaks, lines_mask, to_sprite, preview)
+                      rotate, mirror_x, blur, noise, streaks, lines_mask, polys_mask, catmull, to_sprite, preview)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pets")
 SCALES = [2, 3, 4, 6]          # the app picks the nearest; 5 -> 6, 8 -> 6
@@ -650,6 +650,263 @@ def rotate_master(prem, deg, cx, cy):
     return np.dstack(out)
 
 
+
+
+# ================================================================= dumpster & wheelie bin
+
+DUMP_GREEN = rgb("#2f5a3e")
+DUMP_LIGHT = rgb("#4f8460")
+LID_BLACK = rgb("#26272d")
+BIN_BODY = rgb("#2c4f86")
+BIN_LIGHT = rgb("#6d93cf")
+FIRE_RED = rgb("#d4421c")
+FIRE_ORANGE = rgb("#f6962a")
+FIRE_CORE = rgb("#ffe48a")
+SMOKE = rgb("#6d6a70")
+
+
+def ground_moss(c, x0, x1, seed=0, mushrooms=()):
+    rng = np.random.default_rng(seed)
+    n = int((x1 - x0) / 1.2)
+    for k in range(n):
+        x = x0 + k * 1.2 + rng.uniform(-0.3, 0.3)
+        r = rng.uniform(0.5, 0.95)
+        mm = mask_ellipse(x, 29.9 - r * 0.3, r * 1.15, r * 0.8)
+        mcol = lit(mm, MOSS * rng.uniform(0.75, 1.1), 0.4 * S, amb=0.4, diff=0.85, rim=0.35, rim_col=MOSS_LIGHT)
+        c.paint(mm, mcol * (1 + 0.25 * noise(S * 0.12, 30))[..., None])
+    blades = []
+    for k in range(int((x1 - x0) / 0.55)):
+        x = x0 + k * 0.55 + rng.uniform(-0.2, 0.2)
+        h = rng.uniform(0.6, 1.7)
+        blades.append(((x, 30.2), (x + rng.uniform(-0.5, 0.5), 30.2 - h)))
+    gm = lines_mask(blades, 0.12)
+    c.paint(gm, lit(gm, rgb("#6f9e45"), 0.15 * S, amb=0.6, diff=0.6))
+    for (mx, mh, mr) in mushrooms:
+        stem = mask_line([(mx, 30.0), (mx + 0.1, 30.0 - mh)], 0.3, smooth=False)
+        c.paint(stem, lit(stem, rgb("#e8e2cc"), 0.12 * S))
+        cap = mask_poly([(mx - mr, 30.0 - mh + 0.15), (mx, 30.0 - mh - mr * 0.85), (mx + mr, 30.0 - mh + 0.15)])
+        c.glaze(blur(cap, S * 0.7), RUNE, 0.45, mode="add")
+        c.paint(cap, lit(cap, rgb("#3fd8c0"), 0.25 * S, amb=0.75, diff=0.5, spec=0.8, shine=8))
+
+
+def wear(c, m, o, seed, rust_spots=6, x0=5, x1=35, y0=15, y1=29):
+    """Brushed wear, scratches, chipped paint with rust, and grime towards the ground."""
+    c.rgb = c.rgb * (1 + 0.1 * (noise(S * 0.9, 11 + seed) * 0.6 + noise(S * 0.25, 12 + seed) * 0.4) * m)[..., None]
+    rng = np.random.default_rng(seed)
+    scratches = [((x, y), (x + rng.uniform(-0.8, 0.8), y + rng.uniform(0.3, 1.2)))
+                 for x, y in zip(rng.uniform(x0, x1, 40) + o, rng.uniform(y0, y1, 40))]
+    c.paint(lines_mask(scratches, 0.05) * m, rgb("#b4bcb0"), 0.22, silhouette=False)
+    for k in range(rust_spots):
+        x, y = rng.uniform(x0 + 1, x1 - 1) + o, rng.uniform(y0 + 1, y1 - 1)
+        spot = blur(mask_ellipse(x, y, rng.uniform(0.4, 1.0), rng.uniform(0.3, 0.7)), S * 0.15) * m
+        c.glaze(spot, RUST, 0.8, mode="mix")
+        c.glaze(blur(mask_line([(x, y), (x + rng.uniform(-0.2, 0.2), y + rng.uniform(1, 3))], 0.3), S * 0.2) * m,
+                RUST, 0.45, mode="mix")
+    grime_y = np.clip(((np.arange(H, dtype=np.float32) / S) - 22) / 8, 0, 1)[:, None]
+    c.glaze(m * grime_y * (0.6 + 0.4 * noise(S * 1.5, 13)), rgb("#2e2a20"), 0.5, mode="mix")
+
+
+def rune_mark(c, m, cx, cy, r=1.9):
+    ring = np.clip(mask_ellipse(cx, cy, r, r) - mask_ellipse(cx, cy, r * 0.84, r * 0.84), 0, 1)
+    glyph = np.maximum.reduce([
+        mask_line([(cx - r * 0.55, cy + r * 0.5), (cx, cy - r * 0.6), (cx + r * 0.55, cy + r * 0.5)], 0.18, smooth=False),
+        mask_line([(cx - r * 0.45, cy + r * 0.05), (cx + r * 0.45, cy + r * 0.05)], 0.18, smooth=False),
+    ])
+    sig = np.maximum(ring, glyph)
+    c.glaze(blur(sig, S * 0.8) * m, RUNE, 0.5, mode="add")
+    c.paint(sig * m, RUNE * 0.55 + np.array([0.4, 0.45, 0.42], np.float32), 0.9, silhouette=False)
+
+
+def plastic_slab(c, pts, base, ribs=0, smooth=True):
+    m = mask_poly(pts, smooth=smooth)
+    c.paint(m, lit(m, base, 0.8 * S, amb=0.42, diff=0.8, spec=0.6, spec_col=(0.7, 0.72, 0.8), shine=16,
+                   rim=0.5, rim_col=MOON))
+    if ribs:
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        segs = [((x0 + (x1 - x0) * k / (ribs + 1), y0 + 0.4), (x0 + (x1 - x0) * k / (ribs + 1), y1 - 0.4))
+                for k in range(1, ribs + 1)]
+        c.paint(lines_mask(segs, 0.14) * m, base * 1.8, 0.5, silhouette=False)
+    return m
+
+
+def fire_layer(c, frame, x0=6.5, x1=33.5, base_y=14.8, height=10.5, seed=0):
+    """Tongues of flame rising from base_y; drawn before the front of the container."""
+    rng = np.random.default_rng(100 + seed)
+    phases = rng.uniform(0, 2 * math.pi, 12)
+    n = 10
+    outer, mid, core = [], [], []
+    for k in range(n):
+        x = x0 + (x1 - x0) * (k + 0.5) / n
+        h = height * (0.55 + 0.45 * (0.5 + 0.5 * math.sin(phases[k] + frame * 1.7)))
+        sway = 1.2 * math.sin(phases[k] * 2 + frame * 2.1)
+        w = (x1 - x0) / n * 1.25
+        def tongue(f_h, f_w):
+            top = base_y - h * f_h
+            return [(x - w * f_w, base_y), (x - w * f_w * 0.55, base_y - h * f_h * 0.45),
+                    (x + sway * f_h, top), (x + w * f_w * 0.55, base_y - h * f_h * 0.5), (x + w * f_w, base_y)]
+        outer.append(tongue(1.0, 1.0))
+        mid.append(tongue(0.72, 0.68))
+        core.append(tongue(0.42, 0.38))
+    om = polys_mask([catmull(p, n=6, closed=True) for p in outer])
+    c.glaze(blur(om, S * 1.2), FIRE_ORANGE * 0.6, 1.0, mode="add")
+    c.paint(om, lit(om, FIRE_RED, 0.8 * S, amb=0.95, diff=0.25))
+    mm = polys_mask([catmull(p, n=6, closed=True) for p in mid])
+    c.paint(mm, lit(mm, FIRE_ORANGE, 0.6 * S, amb=1.0, diff=0.2), silhouette=False)
+    cm = polys_mask([catmull(p, n=6, closed=True) for p in core])
+    c.paint(blur(cm, S * 0.12), FIRE_CORE, 1.0, silhouette=False)
+    # embers drifting up
+    for k in range(7):
+        ex = x0 + rng.uniform(0, x1 - x0) + math.sin(frame + k) * 0.6
+        ey = base_y - height - 0.6 - ((frame * 1.3 + k * 1.7) % 4.0)
+        if ey > 0.6:
+            c.paint(mask_ellipse(ex, ey, 0.32, 0.32), FIRE_CORE)
+
+
+def smoke_layer(c, frame, x0=8, x1=32, base_y=13.5):
+    rng = np.random.default_rng(7)
+    for k in range(6):
+        x = x0 + (x1 - x0) * rng.uniform(0, 1)
+        y = base_y - 2 - ((frame * 2.2 + k * 1.9) % 9.0)
+        if y < 1.5:
+            continue
+        r = 1.2 + (base_y - y) * 0.12
+        m = mask_ellipse(x + math.sin(frame + k) * 0.6, y, r * 1.2, r)
+        c.paint(m, lit(m, SMOKE * rng.uniform(0.85, 1.1), 0.8 * S, amb=0.6, diff=0.5, rim=0.3, rim_col=MOON))
+
+
+def dumpster(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, fire=None, smoke=None, inside=None):
+    """Painted fantasy dumpster. lid: closed | off (thrown back) | raised. fire/smoke: animation frame or None."""
+    c = Canvas()
+    o = shift
+    if lid in ("off", "fire"):
+        plastic_slab(c, [(5.2 + o, 13.6), (34.8 + o, 13.6), (34.0 + o, 5.6), (6.0 + o, 5.6)], LID_BLACK, ribs=5,
+                     smooth=False)
+        c.paint(mask_poly([(4.8 + o, 13.3), (35.2 + o, 13.3), (35.6 + o, 15.2), (4.4 + o, 15.2)], smooth=False),
+                rgb("#060608"))
+    elif lid == "raised":
+        gap = mask_poly([(4.6 + o, 11.0), (35.4 + o, 11.0), (35.6 + o, 15.2), (4.4 + o, 15.2)], smooth=False)
+        c.paint(gap, rgb("#050507"))
+        if in_gap:
+            in_gap(c, o, gap)
+        plastic_slab(c, [(4.2 + o, 11.2), (35.8 + o, 11.2), (35.0 + o, 9.0), (5.0 + o, 9.0)], LID_BLACK, ribs=5,
+                     smooth=False)
+    if inside:                      # something in the open dumpster, behind its front wall
+        inside(c, o)
+    if fire is not None:
+        fire_layer(c, fire, x0=6.0 + o, x1=34.0 + o, base_y=15.0)
+    if smoke is not None:
+        smoke_layer(c, smoke, x0=7 + o, x1=33 + o)
+    # sleeves, body, rim
+    for sx in (2.4, 35.6):
+        sl = mask_poly([(sx + o, 17.6), (sx + 2.0 + o, 17.6), (sx + 2.0 + o, 20.4), (sx + o, 20.4)], smooth=False)
+        c.paint(sl, lit(sl, DUMP_GREEN * 0.7, 0.3 * S, amb=0.45, diff=0.7))
+    bm = mask_poly([(4.2 + o, 15.0), (35.8 + o, 15.0), (35.2 + o, 29.4), (4.8 + o, 29.4)], smooth=False)
+    c.paint(bm, cylinder_shade(bm, 3.0 + o, 37.0 + o, DUMP_GREEN, ribs=9, rib_depth=0.28, spec=0.35,
+                               spec_col=(0.75, 0.9, 0.8)))
+    wear(c, bm, o, seed=3, rust_spots=8)
+    rim = mask_poly([(4.0 + o, 14.6), (36.0 + o, 14.6), (36.0 + o, 15.8), (4.0 + o, 15.8)], smooth=False)
+    c.paint(rim, cylinder_shade(rim, 3.5 + o, 36.5 + o, DUMP_LIGHT, spec=0.8))
+    band = mask_poly([(4.6 + o, 27.6), (35.4 + o, 27.6), (35.3 + o, 29.0), (4.7 + o, 29.0)], smooth=False)
+    c.paint(band, cylinder_shade(band, 3.5 + o, 36.5 + o, DUMP_GREEN * 0.7, spec=0.3))
+    # a peeling paper notice + the glowing rune someone painted on it
+    note = mask_poly([(16.4 + o, 18.6), (22.4 + o, 18.3), (22.6 + o, 21.6), (16.6 + o, 21.9)], smooth=False)
+    c.paint(note, lit(note, rgb("#d9d2bc"), 0.4 * S, amb=0.6, diff=0.5))
+    c.paint(lines_mask([((17.2 + o, 19.4), (21.6 + o, 19.2)), ((17.2 + o, 20.4), (20.8 + o, 20.3))], 0.12) * note,
+            rgb("#5a5446"), 0.7, silhouette=False)
+    rune_mark(c, bm, 27.4 + o, 22.2)
+    for wx in (7.6, 32.4):
+        wm = mask_ellipse(wx + o, 29.5, 1.35, 1.15)
+        c.paint(wm, lit(wm, rgb("#18181b"), 0.4 * S, amb=0.5, diff=0.7, spec=0.5))
+        c.paint(mask_ellipse(wx + o, 29.5, 0.45, 0.4), rgb("#6a6a70"), silhouette=False)
+    if lid == "closed":
+        plastic_slab(c, [(4.0 + o, 15.0), (36.0 + o, 15.0), (35.2 + o, 12.4), (4.8 + o, 12.4)], LID_BLACK, ribs=6,
+                     smooth=False)
+    if fire is not None:     # firelight on the rim and the top of the body
+        c.glaze(blur(mask_ellipse(20 + o, 14.8, 16, 2.6), S * 1.0), FIRE_ORANGE * 0.45, 1.0, mode="add")
+    ground_moss(c, 5.0 + o, 35.0 + o, seed=17, mushrooms=((9.2 + o, 2.0, 0.85), (10.4 + o, 1.3, 0.55),
+                                                         (30.6 + o, 1.7, 0.7)))
+    if after:
+        after(c, o)
+    c.texture(0.05, seed=23)
+    prem = c.finish(OUTLINE)
+    if rattle:
+        prem = rotate_master(prem, rattle, (20 + o) * S, 30 * S)
+    return prem
+
+
+def wheelie_bin(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, inside=None):
+    c = Canvas()
+    o = shift
+    if lid == "off":
+        plastic_slab(c, [(12.2 + o, 12.8), (27.8 + o, 12.8), (27.0 + o, 4.0), (13.0 + o, 4.0)], BIN_BODY * 0.8,
+                     smooth=False)
+        c.paint(mask_line([(13.2 + o, 4.6), (26.8 + o, 4.6)], 0.45), BIN_LIGHT, 0.9)
+        c.paint(mask_poly([(12.0 + o, 12.3), (28.0 + o, 12.3), (28.0 + o, 13.4), (12.0 + o, 13.4)], smooth=False),
+                rgb("#060608"))
+    elif lid == "raised":
+        gap = mask_poly([(12.0 + o, 9.0), (28.0 + o, 9.0), (28.0 + o, 12.8), (12.0 + o, 12.8)], smooth=False)
+        c.paint(gap, rgb("#050507"))
+        if in_gap:
+            in_gap(c, o, gap)
+        plastic_slab(c, [(11.4 + o, 9.2), (28.6 + o, 9.2), (28.0 + o, 7.0), (12.0 + o, 7.0)], BIN_BODY * 0.9,
+                     smooth=False)
+    if inside:
+        inside(c, o)
+    bm = mask_poly([(12.0 + o, 12.6), (28.0 + o, 12.6), (27.0 + o, 28.8), (13.0 + o, 28.8)], smooth=False)
+    # matte moulded plastic: soft broad shading, a gentle highlight down the left, faint scuffs
+    col = lit(bm, BIN_BODY, 2.2 * S, amb=0.5, diff=0.7, spec=0.18, spec_col=(0.8, 0.85, 1.0), shine=6,
+              rim=0.35, rim_col=MOON)
+    c.paint(bm, col * (1 + 0.06 * streaks(90, seed=3, length=1.2))[..., None])
+    c.paint(blur(mask_poly([(13.6 + o, 13.2), (15.4 + o, 13.2), (15.0 + o, 28.0), (14.2 + o, 28.0)], smooth=False),
+                 S * 0.35) * bm, BIN_LIGHT, 0.35, silhouette=False)
+    wear(c, bm, o, seed=5, rust_spots=0, x0=13, x1=27, y0=13, y1=28)
+    for gy in (17.2, 24.6):
+        c.paint(mask_line([(12.8 + o, gy), (27.2 + o, gy)], 0.22), BIN_BODY * 0.6, 0.8, silhouette=False)
+        c.paint(mask_line([(12.8 + o, gy + 0.25), (27.2 + o, gy + 0.25)], 0.08), BIN_LIGHT, 0.6, silhouette=False)
+    # embossed recycling triangle + a moon sticker
+    tri = [(20.0 + o, 18.8), (21.9 + o, 22.0), (18.1 + o, 22.0), (20.0 + o, 18.8)]
+    c.paint(mask_line(tri, 0.22, smooth=False) * bm, BIN_LIGHT * 1.2, 0.8, silhouette=False)
+    moon = np.clip(mask_ellipse(16.0 + o, 26.4, 1.0, 1.0) - mask_ellipse(16.5 + o, 26.1, 0.85, 0.85), 0, 1)
+    c.glaze(blur(moon, S * 0.4), RUNE * 0.5, 1.0, mode="add")
+    c.paint(moon, rgb("#f2e9b0"), silhouette=False)
+    foot = mask_poly([(15.0 + o, 28.4), (25.0 + o, 28.4), (25.0 + o, 29.8), (15.0 + o, 29.8)], smooth=False)
+    c.paint(foot, lit(foot, BIN_BODY * 0.7, 0.3 * S))
+    if lid == "closed":
+        handle = mask_line([(13.4 + o, 9.9), (26.6 + o, 9.9)], 0.6, smooth=False)
+        c.paint(handle, lit(handle, rgb("#202228"), 0.2 * S, amb=0.5, diff=0.7, spec=0.6))
+        plastic_slab(c, [(11.4 + o, 12.8), (28.6 + o, 12.8), (28.2 + o, 10.4), (11.8 + o, 10.4)], BIN_BODY * 0.9,
+                     smooth=False)
+        c.paint(mask_line([(11.8 + o, 12.6), (28.2 + o, 12.6)], 0.3), BIN_LIGHT, 0.7, silhouette=False)
+    # ivy up the right side
+    vine = [(27.6 + o, 30.0), (28.2 + o, 26.4), (27.2 + o, 23.0), (28.0 + o, 19.6), (27.2 + o, 16.6)]
+    c.paint(mask_line(vine, 0.2), rgb("#3b4a24"))
+    rng = np.random.default_rng(8)
+    for i, (vx, vy) in enumerate(vine[1:]):
+        side = 1 if i % 2 else -1
+        lx, ly = vx + side * 0.9, vy - 0.4
+        leaf = mask_poly([(vx, vy), (lx - 0.2 * side, ly - 0.7), (lx + 0.7 * side, ly - 0.2), (lx + 0.2 * side, ly + 0.6)])
+        c.paint(leaf, lit(leaf, rgb("#4f8a3a") * rng.uniform(0.85, 1.15), 0.3 * S, amb=0.45, diff=0.8,
+                          rim=0.4, rim_col=MOSS_LIGHT))
+    ground_moss(c, 15.0 + o, 25.0 + o, seed=19, mushrooms=((16.2 + o, 1.6, 0.6),))
+    for wx in (11.9, 28.1):      # chunky wheels at the back corners, in front of the moss
+        wm = mask_ellipse(wx + o, 28.6, 1.75, 1.7)
+        c.paint(wm, lit(wm, rgb("#1a1a1e"), 0.5 * S, amb=0.5, diff=0.75, spec=0.5, rim=0.4, rim_col=MOON))
+        c.paint(mask_ellipse(wx + o, 28.6, 0.7, 0.65), rgb("#8a8a92"), silhouette=False)
+        c.paint(mask_ellipse(wx + o, 28.6, 0.25, 0.25), rgb("#2a2a30"), silhouette=False)
+    if after:
+        after(c, o)
+    c.texture(0.05, seed=25)
+    prem = c.finish(OUTLINE)
+    if rattle:
+        prem = rotate_master(prem, rattle, (20 + o) * S, 30 * S)
+    return prem
+
+
+CONTAINER_FUNCS = {"can": None, "dumpster": dumpster, "bin": wheelie_bin}
+
+
 # ================================================================= output
 
 def pixel_ground(folder, ref):
@@ -660,7 +917,17 @@ def pixel_ground(folder, ref):
     return float(rows.max() + 1)
 
 
-def save_style(folder, frames, scales, meta):
+CONTAINER_PREFIXES = ("can_", "dumpster_", "bin_")
+
+
+def container_shift():
+    """How far to lower every frame that shows a trash container, so containers never jump between frames."""
+    m = trash_can()
+    rows = np.nonzero(m[..., 3].max(axis=1) >= 0.5)[0]
+    return int(round((pixel_ground("_trashcan", "can_idle") - (rows.max() + 1) / S) * S))
+
+
+def save_style(folder, frames, scales, meta, cshift=None):
     """Render every frame, lowered so the painted feet sit on exactly the same ground line as the pixel art."""
     base = os.path.join(ROOT, folder, "styles", "painted")
     for s in scales:
@@ -669,10 +936,13 @@ def save_style(folder, frames, scales, meta):
     ref_master = frames[ref]()
     rows = np.nonzero(ref_master[..., 3].max(axis=1) >= 0.5)[0]
     painted_ground = (rows.max() + 1) / S
-    shift = int(round((pixel_ground(folder, ref) - painted_ground) * S))
+    own_shift = int(round((pixel_ground(folder, ref) - painted_ground) * S))
     masters = {}
     for name, make in frames.items():
         prem = ref_master if name == ref else make()
+        shift = own_shift
+        if cshift is not None and name.startswith(CONTAINER_PREFIXES):
+            shift = cshift
         if shift > 0:                      # move down; whatever falls off the bottom is cropped
             prem = np.concatenate([np.zeros((shift,) + prem.shape[1:], prem.dtype), prem[:-shift]], axis=0)
         elif shift < 0:
@@ -681,9 +951,10 @@ def save_style(folder, frames, scales, meta):
         for s in scales:
             d = os.path.join(base, "frames", str(s))
             to_sprite(prem, s, OUTLINE).save(os.path.join(d, f"{name}_r.png"), optimize=True)
-            to_sprite(prem, s, OUTLINE, flip=True).save(os.path.join(d, f"{name}_l.png"), optimize=True)
+            if not name.startswith(CONTAINER_PREFIXES):    # containers are only ever shown facing right
+                to_sprite(prem, s, OUTLINE, flip=True).save(os.path.join(d, f"{name}_l.png"), optimize=True)
         print(f"  {folder}/{name}", flush=True)
-    print(f"  {folder}: lowered {shift / S:.2f} px to match the pixel-art ground line", flush=True)
+    print(f"  {folder}: lowered {own_shift / S:.2f} px to match the pixel-art ground line", flush=True)
     with open(os.path.join(base, "style.json"), "w", encoding="utf-8") as f:
         json.dump(dict(meta, scales=scales), f, indent=2)
     return masters
@@ -694,17 +965,29 @@ def main():
     scales = [4] if quick else SCALES
     only = [a for a in sys.argv[1:] if not a.startswith("--")]
     meta = {"name": "Painted", "smooth": True}
+    cshift = container_shift()
     for kind in ("crow", "magpie", "seagull"):
         if not only or kind in only:
-            save_style(kind, bird_frames(kind), scales, meta)
+            save_style(kind, bird_frames(kind), scales, meta, cshift)
     import painted_mammals
     for kind in ("jimothy", "raccoon", "possum", "rat", "cat"):
         if not only or kind in only:
-            save_style(kind, painted_mammals.frames_for(kind), scales, meta)
+            save_style(kind, painted_mammals.frames_for(kind), scales, meta, cshift)
     if not only or "can" in only:
-        save_style("_trashcan", {"can_idle": lambda: trash_can(),
-                                 "can_rattle_0": lambda: trash_can(rattle=3.0, shift=0.4),
-                                 "can_rattle_1": lambda: trash_can(rattle=-3.0, shift=-0.4)}, scales, meta)
+        cans = {"can_idle": lambda: trash_can(),
+                "can_rattle_0": lambda: trash_can(rattle=3.0, shift=0.4),
+                "can_rattle_1": lambda: trash_can(rattle=-3.0, shift=-0.4),
+                "dumpster_idle": lambda: dumpster(),
+                "dumpster_rattle_0": lambda: dumpster(rattle=1.2, shift=0.4),
+                "dumpster_rattle_1": lambda: dumpster(rattle=-1.2, shift=-0.4),
+                "bin_idle": lambda: wheelie_bin(),
+                "bin_rattle_0": lambda: wheelie_bin(rattle=3.0, shift=0.4),
+                "bin_rattle_1": lambda: wheelie_bin(rattle=-3.0, shift=-0.4)}
+        for i in range(4):
+            cans[f"dumpster_fire_{i}"] = lambda i=i: dumpster(lid="fire", fire=i)
+        for i in range(3):
+            cans[f"dumpster_smoke_{i}"] = lambda i=i: dumpster(lid="off", smoke=i)
+        save_style("_trashcan", cans, scales, meta, cshift)
 
 
 if __name__ == "__main__":

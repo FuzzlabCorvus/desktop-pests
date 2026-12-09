@@ -41,6 +41,10 @@ PAL = {
     "X": (124, 108, 98), "x": (86, 74, 68), "Z": (176, 164, 150),
     # stray cat (ginger tabby)
     "J": (214, 128, 60), "j": (156, 84, 38), "h": (242, 216, 172), "V": (132, 204, 88),
+    # dumpster (green steel, black plastic lid), wheelie bin (grey-blue plastic), fire, smoke
+    "d": (58, 102, 72), "e": (36, 66, 48), "f": (98, 146, 104), "i": (38, 38, 44), "l": (78, 80, 90),
+    "n": (50, 84, 142), "p": (34, 58, 102), "q": (104, 142, 204),
+    "a": (255, 226, 96), "s": (250, 146, 40), "z": (206, 62, 30), "I": (128, 124, 128),
 }
 
 
@@ -97,6 +101,10 @@ class Pix:
     def only_on(self, x, y, c, allowed):
         if self.get(x, y) in allowed:
             self.set(x, y, c)
+
+    def shift(self, dx, dy):
+        self.p = {(x + dx, y + dy): c for (x, y), c in self.p.items()
+                  if 0 <= x + dx < W and 0 <= y + dy < H}
 
     def outline(self, c="K"):
         add = [(x, y) for y in range(H) for x in range(W) if (x, y) not in self.p and any(
@@ -224,6 +232,162 @@ def possum_face_in_dark(c, eyes):
     else:
         c.set(17 + e, 11, "o")
         c.set(22 + e, 11, "o")
+
+
+# =========================================================================== dumpster & wheelie bin
+
+def dumpster_body(c, ox=0, lid="closed"):
+    """Front view, 32 wide. lid: closed | open (flipped back) | raised (propped up at the front)."""
+    if lid == "open":                          # lid flipped back, standing up behind
+        c.poly([(5 + ox, 14), (35 + ox, 14), (34 + ox, 6), (6 + ox, 6)], "i")
+        for x in (10, 16, 22, 28):
+            c.line(x + ox, 7, x + ox, 13, "l", 1)
+        c.rect(5 + ox, 13, 34 + ox, 14, "M")
+    elif lid == "raised":
+        c.rect(5 + ox, 11, 34 + ox, 14, "M")
+        c.poly([(4 + ox, 11), (36 + ox, 11), (35 + ox, 9), (5 + ox, 9)], "i")
+        c.rect(6 + ox, 9, 34 + ox, 9, "l")
+    c.rect(4 + ox, 15, 35 + ox, 29, "d")         # body
+    c.rect(4 + ox, 15, 35 + ox, 15, "f")         # rim
+    for x in (9, 15, 24, 30):
+        c.rect(x + ox, 17, x + ox, 27, "e")      # ribs
+    c.rect(5 + ox, 17, 6 + ox, 27, "f")
+    c.rect(4 + ox, 28, 35 + ox, 29, "e")
+    c.rect(2 + ox, 18, 3 + ox, 20, "e")          # lifting sleeves
+    c.rect(36 + ox, 18, 37 + ox, 20, "e")
+    c.rect(17 + ox, 19, 22 + ox, 21, "W")        # a scuffed sticker
+    c.rect(18 + ox, 20, 21 + ox, 20, "e")
+    c.set(12 + ox, 22, "j")                      # rust spots
+    c.set(27 + ox, 24, "j")
+    c.set(28 + ox, 24, "j")
+    for wx in (7, 32):
+        c.ellipse(wx + ox, 29.6, 1.4, 1.2, "M")
+    if lid == "closed":
+        c.poly([(4 + ox, 15), (36 + ox, 15), (35 + ox, 12.5), (5 + ox, 12.5)], "i")
+        c.rect(6 + ox, 12, 34 + ox, 12, "l")
+        c.rect(5 + ox, 14, 35 + ox, 14, "l")
+
+
+def bin_body(c, ox=0, lid="closed"):
+    """Wheelie bin, front view. lid: closed | open | raised."""
+    if lid == "open":
+        c.poly([(12 + ox, 12.5), (28 + ox, 12.5), (27 + ox, 4), (13 + ox, 4)], "p")
+        c.rect(13 + ox, 5, 27 + ox, 5, "q")
+        c.rect(12 + ox, 12, 27 + ox, 12, "M")
+    elif lid == "raised":
+        c.rect(12 + ox, 9, 27 + ox, 12, "M")
+        c.poly([(11 + ox, 9), (29 + ox, 9), (28 + ox, 7), (12 + ox, 7)], "p")
+        c.rect(12 + ox, 7, 27 + ox, 7, "q")
+    c.poly([(12 + ox, 13), (28 + ox, 13), (27 + ox, 28.5), (13 + ox, 28.5)], "n")
+    c.rect(14 + ox, 14, 15 + ox, 27, "q")
+    c.rect(25 + ox, 14, 26 + ox, 27, "p")
+    c.rect(13 + ox, 17, 26 + ox, 17, "p")        # groove
+    c.poly([(19.5 + ox, 20), (21.5 + ox, 23), (17.5 + ox, 23)], "Y")     # recycling triangle
+    c.set(19 + ox, 22, "n")
+    c.rect(15 + ox, 28, 24 + ox, 29, "p")        # foot
+    for wx in (12.5, 27.5):
+        c.ellipse(wx + ox, 28.6, 1.6, 1.6, "M")
+        c.set(int(wx + ox), 28, "l")
+    if lid == "closed":
+        c.rect(13 + ox, 9, 26 + ox, 9, "M")      # handle bar behind the lid
+        c.rect(11 + ox, 10, 28 + ox, 11, "p")
+        c.rect(11 + ox, 12, 28 + ox, 12, "n")
+        c.rect(12 + ox, 10, 27 + ox, 10, "q")
+
+
+def container_idle(kind, rattle=0):
+    c = Pix()
+    (dumpster_body if kind == "dumpster" else bin_body)(c, ox=rattle)
+    return c.outline()
+
+
+def dumpster_fire(frame):
+    """The lid is thrown back and the dumpster is ablaze."""
+    c = Pix()
+    dumpster_body(c, lid="open")
+    rnd = [(0.6, 1.0, 0.7, 0.9, 0.5, 0.8, 1.0, 0.6, 0.85), (0.9, 0.6, 1.0, 0.7, 0.85, 0.5, 0.8, 1.0, 0.6),
+           (0.7, 0.85, 0.6, 1.0, 0.7, 0.9, 0.6, 0.8, 1.0), (1.0, 0.7, 0.85, 0.6, 1.0, 0.7, 0.9, 0.7, 0.75)][frame]
+    for k, h in enumerate(rnd):
+        x = 7 + k * 3.2
+        top = 14 - 10 * h
+        sway = (1 if (k + frame) % 2 else -1)
+        c.poly([(x - 2, 14.5), (x + sway, top), (x + 2, 14.5)], "z")
+        c.poly([(x - 1.3, 14.5), (x + sway * 0.6, top + 2.5), (x + 1.3, 14.5)], "s")
+        c.poly([(x - 0.6, 14.5), (x + sway * 0.3, top + 5), (x + 0.6, 14.5)], "a")
+    for (x, y) in ((9, 2), (19, 1), (30, 3), (14, 0), (25, 1))[frame % 2::2]:
+        c.set(x + frame, y, "a")
+    for (x, y) in ((12, 3), (23, 2), (31, 1)):
+        c.set(x - frame, y, "I")
+    c.rect(4, 15, 35, 15, "s")                   # glowing rim
+    return c.outline()
+
+
+def dumpster_smoke(frame):
+    c = Pix()
+    dumpster_body(c, lid="open")
+    for k, (x, y) in enumerate(((12, 10), (20, 8), (28, 11), (16, 5), (25, 4))):
+        yy = y - frame * 2 - (k % 2)
+        if yy > 0:
+            c.ellipse(x + (frame % 2), yy, 1.8 + k * 0.2, 1.5, "I")
+    c.set(14, 13, "s")
+    c.set(26, 13, "z")
+    return c.outline()
+
+
+DIG_DY = {"dumpster": 0, "bin": -1}
+PEEK = {"dumpster": (1, (5, 34, 11, 14)), "bin": (-1, (12, 27, 9, 12))}   # face shift, gap x0, x1, y0, y1
+
+
+def container_dig(frame, rump, kind):
+    if kind == "can":
+        return can_dig(frame, rump)
+    c = Pix()
+    ox = (0, 1, 0, -1)[frame]
+    (dumpster_body if kind == "dumpster" else bin_body)(c, ox=ox, lid="open")
+    r = Pix()
+    rump(r, ox, frame)
+    r.shift(0, DIG_DY[kind])
+    c.p.update(r.p)
+    for name, x, y in DEBRIS[frame]:
+        draw_item(c, name, x, y)
+    return c.outline()
+
+
+def container_peek(eyes, face, kind):
+    if kind == "can":
+        return can_peek(eyes, face)
+    c = Pix()
+    (dumpster_body if kind == "dumpster" else bin_body)(c, lid="raised")
+    dy, (x0, x1, y0, y1) = PEEK[kind]
+    f = Pix()
+    face(f, eyes)
+    f.shift(0, dy)
+    for (x, y), col in f.p.items():
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            c.p[(x, y)] = col
+    return c.outline()
+
+
+def add_containers(f, rump, face):
+    """Dig / peek frames for the dumpster and the wheelie bin."""
+    for kind in ("dumpster", "bin"):
+        for i in range(4):
+            f[f"{kind}_dig_{i}"] = container_dig(i, rump, kind)
+        for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
+            f[f"{kind}_peek_{n}"] = container_peek(e, face, kind)
+
+
+CONTAINER_ANIMS = {}
+for _k in ("dumpster", "bin"):
+    CONTAINER_ANIMS[f"{_k}_dig"] = {"fps": 8, "frames": [f"{_k}_dig_{i}" for i in range(4)]}
+    CONTAINER_ANIMS[f"{_k}_peek"] = {"fps": 1.5, "frames": [f"{_k}_peek_0", f"{_k}_peek_1", f"{_k}_peek_0",
+                                                            f"{_k}_peek_2", f"{_k}_peek_0", f"{_k}_peek_blink"]}
+
+CONTAINERS = {
+    "can": {"name": "Classic can", "perch_row": 7},
+    "dumpster": {"name": "Dumpster", "perch_row": 11, "fire": True},
+    "bin": {"name": "Wheelie bin", "perch_row": 8},
+}
 
 
 # =========================================================================== raccoons
@@ -403,6 +567,7 @@ def raccoon_frames(B):
         f[f"can_dig_{i}"] = can_dig(i, rump)
     for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
         f[f"can_peek_{n}"] = can_peek(e, raccoon_face_in_dark)
+    add_containers(f, rump, raccoon_face_in_dark)
     return f
 
 
@@ -569,6 +734,7 @@ def possum_frames():
         f[f"can_dig_{i}"] = can_dig(i, possum_rump)
     for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
         f[f"can_peek_{n}"] = can_peek(e, possum_face_in_dark)
+    add_containers(f, possum_rump, possum_face_in_dark)
     return f
 
 
@@ -692,6 +858,7 @@ def rat_frames():
         f[f"can_dig_{i}"] = can_dig(i, rat_rump)
     for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
         f[f"can_peek_{n}"] = can_peek(e, rat_face_in_dark)
+    add_containers(f, rat_rump, rat_face_in_dark)
     return f
 
 
@@ -849,6 +1016,7 @@ def cat_frames():
         f[f"can_dig_{i}"] = can_dig(i, cat_rump)
     for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
         f[f"can_peek_{n}"] = can_peek(e, cat_face_in_dark)
+    add_containers(f, cat_rump, cat_face_in_dark)
     return f
 
 
@@ -1049,6 +1217,7 @@ CROW_ANIMS = {
     "sleep": {"fps": 0.8, "frames": ["sleep_0", "sleep_1"]},
 }
 
+RACCOON_ANIMS.update(CONTAINER_ANIMS)
 POSSUM_ANIMS = dict(RACCOON_ANIMS)
 POSSUM_ANIMS.update({
     "run": {"fps": 14, "frames": ["walk_0", "walk_1", "walk_2", "walk_3"]},
@@ -1210,6 +1379,44 @@ PESTS = {
 }
 
 
+FIRE_LINES = {
+    "jimothy": [
+        "Jimothy does not like fire.",
+        "FIRE!! *round panic*"
+    ],
+    "raccoon": [
+        "not the TRASH!!",
+        "my dinner!!"
+    ],
+    "possum": [
+        "*faints from a safe distance*",
+        "hsss!! FIRE!"
+    ],
+    "rat": [
+        "*SQUEAK* FIRE",
+        "abandon nest!!"
+    ],
+    "cat": [
+        "*HISS*",
+        "nine lives. not testing them."
+    ],
+    "crow": [
+        "CAW!! FIRE!",
+        "CAW CAW CAW"
+    ],
+    "magpie": [
+        "CHAK CHAK CHAK!",
+        "the shinies!!"
+    ],
+    "seagull": [
+        "MY CHIPS!!",
+        "SCREEEE"
+    ]
+}
+for _pid, _lines in FIRE_LINES.items():
+    PESTS[_pid]["lines"]["fire"] = _lines
+
+
 def save(folder, frames, meta):
     out = os.path.join(ROOT, folder)
     os.makedirs(os.path.join(out, "frames"), exist_ok=True)
@@ -1264,9 +1471,22 @@ def main():
         print("built:", {k: len(v) for k, v in built.items() if not only or k in only})
         return
     can = {"can_idle": can_idle(), "can_rattle_0": can_idle(1), "can_rattle_1": can_idle(-1)}
-    save("_trashcan", can, {"name": "Trash can", "perch_row": 7, "animations": {
-        "can_idle": {"fps": 1, "frames": ["can_idle"]},
-        "can_rattle": {"fps": 12, "frames": ["can_rattle_0", "can_idle", "can_rattle_1", "can_idle"]}}})
+    for kind in ("dumpster", "bin"):
+        can[f"{kind}_idle"] = container_idle(kind)
+        can[f"{kind}_rattle_0"] = container_idle(kind, 1)
+        can[f"{kind}_rattle_1"] = container_idle(kind, -1)
+    for i in range(4):
+        can[f"dumpster_fire_{i}"] = dumpster_fire(i)
+    for i in range(3):
+        can[f"dumpster_smoke_{i}"] = dumpster_smoke(i)
+    anims = {}
+    for kind in ("can", "dumpster", "bin"):
+        anims[f"{kind}_idle"] = {"fps": 1, "frames": [f"{kind}_idle"]}
+        anims[f"{kind}_rattle"] = {"fps": 12, "frames": [f"{kind}_rattle_0", f"{kind}_idle", f"{kind}_rattle_1",
+                                                         f"{kind}_idle"]}
+    anims["dumpster_fire"] = {"fps": 9, "frames": [f"dumpster_fire_{i}" for i in range(4)]}
+    anims["dumpster_smoke"] = {"fps": 3, "frames": [f"dumpster_smoke_{i}" for i in range(3)]}
+    save("_trashcan", can, {"name": "Trash can", "perch_row": 7, "containers": CONTAINERS, "animations": anims})
     icon(built["jimothy"]["idle_0"], os.path.join(ROOT, "_trashcan", "app.ico"))
     print("built:", {k: len(v) for k, v in built.items()})
 
