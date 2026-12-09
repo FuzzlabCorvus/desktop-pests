@@ -35,7 +35,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc8"
+VERSION = "1.0.0-rc9"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = ""                # your name / studio, shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -97,7 +97,7 @@ def settings_path():
 
 DEFAULTS = {
     "pests": ["jimothy"], "size": "medium", "show_can": True, "real_trash": False, "chatty": True,
-    "calm": False, "setup_done": False, "style": "pixel", "container": "can",
+    "calm": False, "setup_done": False, "style": "pixel", "container": "can", "ground": False,
     "can_x": None, "topmost": True, "hide_fullscreen": True,
     "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
     # productivity
@@ -406,9 +406,12 @@ if IS_WIN:
     _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                      ctypes.c_int, wintypes.UINT]
     _user32.IsWindow.argtypes = [wintypes.HWND]
+    _user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    _user32.GetWindowLongW.restype = ctypes.c_long
+    _user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
 SW_HIDE, SW_SHOWNA = 0, 8
 SWP_QUIET = 0x0001 | 0x0002 | 0x0010            # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
-HWND_TOPMOST = -1
+HWND_TOPMOST, HWND_BOTTOM = -1, 1
 
 
 def overlay_hwnd(win):
@@ -457,6 +460,17 @@ def overlay_hide(win):
             except OSError:
                 pass
     win.withdraw()
+
+
+def click_through(win):
+    """Let mouse clicks pass straight through an overlay (Windows), and never give it the focus."""
+    h = overlay_hwnd(win) if IS_WIN else None
+    if h:
+        try:
+            ex = _user32.GetWindowLongW(h, -20)                          # GWL_EXSTYLE
+            _user32.SetWindowLongW(h, -20, ex | 0x20 | 0x80000 | 0x08000000)  # TRANSPARENT | LAYERED | NOACTIVATE
+        except OSError:
+            pass
 
 
 def make_overlay(root, hidden=False):
@@ -779,6 +793,96 @@ class TrashCan:
 
 
 # ---------------------------------------------------------------- critters
+
+class Ground:
+    """Optional mossy strip (moss, grass, toadstools, glowing mushrooms) along the top edge of the taskbar on every
+    monitor the pests use. Click-through, and always kept beneath the pests so their feet stand in the grass."""
+
+    def __init__(self, app):
+        self.app = app
+        self.strips = []           # {"area", "win", "img", "shown"}
+        self.sig = None
+
+    def areas(self):
+        a = self.app
+        return list(a.monitors) if a.multi_monitor() else [a.primary]
+
+    def wanted(self):
+        a = self.app
+        return a.settings["ground"] and not a.snoozed() and not a.quitting
+
+    def sync(self):
+        """Build, rebuild or remove the strips to match the setting, monitors, size and art style."""
+        if not self.wanted():
+            self.clear()
+            return
+        sig = (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"])
+        if sig == self.sig:
+            return
+        self.clear()
+        self.sig = sig
+        sp = Sprites("_ground", self.app.scale, self.app.settings["style"])
+        tile = sp.get("moss", "r")
+        for area in self.areas():
+            w, h = int(area[2] - area[0]), sp.h
+            img = tk.PhotoImage(width=w, height=h)
+            img.tk.call(img, "copy", tile, "-to", 0, 0, w, h)          # tiles the 128-px design across
+            win = make_overlay(self.app.root)
+            tk.Label(win, image=img, bg=KEY, bd=0, padx=0, pady=0, highlightthickness=0).pack()
+            # bottom row sits on the taskbar's top edge, exactly like the pests' and the can's
+            win.geometry(f"{w}x{h}+{int(area[0])}+{int(area[3] - h + sp.scale)}")
+            win.update_idletasks()
+            click_through(win)
+            self.strips.append({"area": area, "win": win, "img": img, "shown": True})
+        self.restack()
+
+    def restack(self):
+        """Always-on-top: the strips go to the top band and the app re-lifts the pests over them.
+        Otherwise: the very bottom, so they sit on the desktop like part of the wallpaper."""
+        for st in self.strips:
+            win = st["win"]
+            try:
+                win.attributes("-topmost", PREFS["topmost"])
+            except tk.TclError:
+                pass
+            h = overlay_hwnd(win) if IS_WIN else None
+            if h:
+                try:
+                    _user32.SetWindowPos(h, HWND_TOPMOST if PREFS["topmost"] else HWND_BOTTOM, 0, 0, 0, 0, SWP_QUIET)
+                except OSError:
+                    pass
+                click_through(win)
+            elif not PREFS["topmost"]:
+                win.lower()
+        self.app.last_lift = 0.0            # pests and the can go back on top of the strip right away
+
+    def update(self):
+        """Duck out on a monitor showing a fullscreen app, like the pests do."""
+        for st in self.strips:
+            a = st["area"]
+            show = not self.app.covered((a[0] + a[2]) / 2, a[3] - 2)
+            if show != st["shown"]:
+                st["shown"] = show
+                if show:
+                    overlay_show(st["win"])
+                    self.restack()
+                else:
+                    overlay_hide(st["win"])
+
+    def lift(self):
+        for st in self.strips:
+            if st["shown"]:
+                st["win"].lift()
+
+    def clear(self):
+        for st in self.strips:
+            try:
+                st["win"].destroy()
+            except tk.TclError:
+                pass
+        self.strips = []
+        self.sig = None
+
 
 class Critter:
     def __init__(self, app, pid, sprites=None, temp=False):
@@ -2085,6 +2189,7 @@ class SettingsWindow:
         check(f, "calm", "Calm mode (pests move less, only talk when you poke them)")
         check(f, "chatty", "Speech bubbles")
         check(f, "real_trash", "Recycle Bin jokes (reads file names only)")
+        check(f, "ground", "Mossy taskbar (moss, grass and mushrooms along the taskbar)")
         self.v["style"] = tk.StringVar(value=s["style"])
         row = tk.Frame(f, bg=bg)
         row.pack(fill="x")
@@ -2418,6 +2523,7 @@ class App:
         self.reminders = Reminders(self)
         self.settings_win = SettingsWindow(self)
         self.trash = TrashIntel()
+        self.ground = Ground(self)
         self.can = TrashCan(self)
         self.can.place_default(self.settings.get("can_x"))
         self.available = available_pests()
@@ -2520,6 +2626,7 @@ class App:
             c.win.hide()
             c.bubble.hush()
         self.can.win.hide()
+        self.ground.clear()
 
     def unsnooze(self):
         self.snooze_until = 0.0
@@ -2694,8 +2801,10 @@ class App:
                     c.win.hide()
                     c.bubble.hush()
             self.can.update(dt)
+            self.ground.update()
             if PREFS["topmost"] and now - self.last_lift > 4:   # stay above other always-on-top windows
                 self.last_lift = now
+                self.ground.lift()                              # the moss first, so the pests stand in front
                 wins = [self.can.win] + [c.win for c in self.critters.values()]
                 for w in wins:
                     if w.visible:
@@ -2707,6 +2816,7 @@ class App:
                 wall = time.time()
                 self.pomo.tick(wall)
                 self.reminders.tick(wall)
+                self.ground.sync()                      # cheap unless monitors / size / style changed
             if now - self.mon_checked > 5:      # monitors plugged in / unplugged / taskbar moved
                 self.mon_checked = now
                 mons, prim = all_work_areas(self.root)
@@ -2729,6 +2839,7 @@ class App:
     def make_vars(self):
         v = self.vars
         v["can"] = tk.BooleanVar(value=self.settings["show_can"])
+        v["ground"] = tk.BooleanVar(value=self.settings["ground"])
         v["real"] = tk.BooleanVar(value=self.settings["real_trash"])
         v["chat"] = tk.BooleanVar(value=self.settings["chatty"])
         v["top"] = tk.BooleanVar(value=self.settings["topmost"])
@@ -2782,6 +2893,7 @@ class App:
         v["real"].set(s["real_trash"])
         v["chat"].set(s["chatty"])
         v["can"].set(s["show_can"])
+        v["ground"].set(s["ground"])
         v["monitors"].set(s["monitors"])
         if s["todo_enabled"]:
             left = sum(1 for i in self.todo.items if not i["done"])
@@ -2831,6 +2943,7 @@ class App:
                 m.add_command(label="Put out the fire", command=self.can.put_out)
             else:
                 m.add_command(label="Start a dumpster fire", command=self.can.start_fire)
+        m.add_checkbutton(label="Mossy taskbar", variable=v["ground"], command=self.toggle_ground)
         m.add_checkbutton(label="Let them rummage through my Recycle Bin (names only)", variable=v["real"],
                           command=self.toggle_real, state="normal" if IS_WIN else "disabled")
         m.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
@@ -2915,6 +3028,11 @@ class App:
         self.settings["pests"] = [p for p in self.available if p in staying]
         save_settings(self.settings)
 
+    def toggle_ground(self):
+        self.settings["ground"] = self.vars["ground"].get()
+        save_settings(self.settings)
+        self.ground.sync()
+
     def toggle_can(self):
         self.settings["show_can"] = self.vars["can"].get()
         if not self.settings["show_can"]:
@@ -2951,6 +3069,7 @@ class App:
                     w.lift()
             except tk.TclError:
                 pass
+        self.ground.restack()
         save_settings(self.settings)
 
     def toggle_fullscreen(self):
@@ -3023,6 +3142,7 @@ class App:
             self.root.destroy()
             return
         self.quitting = True
+        self.ground.clear()
         self.tray.remove()
         self.pomo.badge.show(False)
         self.disperse_murder()

@@ -848,7 +848,16 @@ def _dumpster(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, fire
     return prem
 
 
-def wheelie_bin(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, inside=None):
+BIN_SCALE = 2.0                # the wheelie bin is drawn twice as big, on an 80x64 frame
+
+
+def wheelie_bin(**kw):
+    """Painted wheelie bin, twice the size of the classic can (80x64 frame); see dumpster()."""
+    with pk.grid(40, 32, pk.BASE_S * BIN_SCALE):
+        return _wheelie_bin(**kw)
+
+
+def _wheelie_bin(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, inside=None):
     c = Canvas()
     o = shift
     if lid == "off":
@@ -976,10 +985,83 @@ def save_style(folder, frames, scales, meta, cshift=None):
     return masters
 
 
+GROUND_W = 128     # logical width of one ground tile (8 rows tall), same as the pixel-art tile
+
+
+def ground_strip():
+    """Mossy ground along the taskbar: three identical copies side by side, so the middle one tiles seamlessly.
+    Painted on the bottom of a 32-row grid (the ground line is at y=31, like every other frame)."""
+    rng = np.random.default_rng(31)
+    cushions = [(rng.uniform(0, GROUND_W), r) for r in rng.uniform(0.7, 1.7, 90)] + \
+               [(rng.uniform(0, GROUND_W), r) for r in rng.uniform(2.0, 3.0, 9)]
+    cushions.sort(key=lambda t: -t[1])                      # big cushions first, small ones in front
+    tints = rng.uniform(0.72, 1.12, len(cushions))
+    blades = [(rng.uniform(0, GROUND_W), rng.uniform(0.9, 3.4), rng.uniform(-0.7, 0.7)) for _ in range(230)]
+    shrooms = [(9.0, 2.3, 0.85), (33.0, 1.5, 0.6), (36.5, 2.4, 0.8), (80.0, 1.9, 0.75), (117.0, 1.4, 0.6)]
+    toads = [(14.5, 2.9, 1.5), (61.0, 3.6, 1.8), (99.0, 2.5, 1.3)]
+    pebbles = [(rng.uniform(0, GROUND_W), rng.uniform(0.4, 0.7)) for _ in range(7)]
+    flowers = [(rng.uniform(0, GROUND_W), rng.uniform(1.8, 3.0)) for _ in range(9)]
+    with pk.grid(GROUND_W * 3, 32, pk.BASE_S):
+        c = Canvas()
+        for k in range(3):
+            o = k * GROUND_W
+            band = mask_poly([(o - 0.5, 30.3), (o + GROUND_W + 0.5, 30.3), (o + GROUND_W + 0.5, 32.0),
+                              (o - 0.5, 32.0)], smooth=False)
+            c.paint(band, lit(band, MOSS * 0.62, 0.3 * pk.S, amb=0.5, diff=0.7))
+            for (x, r), t in zip(cushions, tints):
+                m = mask_ellipse(o + x, 31.0 - r * 0.45, r * 1.25, r * 0.85)
+                col = lit(m, MOSS * t, 0.45 * pk.S, amb=0.42, diff=0.85, rim=0.35, rim_col=MOSS_LIGHT)
+                c.paint(m, col * (1 + 0.28 * noise(pk.S * 0.12, 30))[..., None])
+            for px, r in pebbles:
+                pm = mask_ellipse(o + px, 30.7, r * 1.3, r * 0.8)
+                c.paint(pm, lit(pm, rgb("#8d8890"), 0.3 * pk.S, amb=0.45, diff=0.8, spec=0.3))
+            gm = lines_mask([((o + x, 30.8), (o + x + lean, 30.8 - h)) for x, h, lean in blades], 0.22)
+            c.paint(gm, lit(gm, rgb("#8cc055"), 0.15 * pk.S, amb=0.7, diff=0.6))
+            for x, h in flowers:
+                fl = mask_ellipse(o + x, 30.8 - h, 0.28, 0.24)
+                c.paint(fl, rgb("#f1d36a"))
+            for x, h, r in shrooms:
+                x += o
+                stem = mask_line([(x, 30.9), (x + 0.1, 30.9 - h)], 0.34, smooth=False)
+                c.paint(stem, lit(stem, rgb("#e8e2cc"), 0.12 * pk.S))
+                cap = mask_poly([(x - r, 30.9 - h + 0.15), (x, 30.9 - h - r * 0.85), (x + r, 30.9 - h + 0.15)])
+                c.glaze(blur(cap, pk.S * 0.7), RUNE, 0.45, mode="add")
+                c.paint(cap, lit(cap, rgb("#3fd8c0"), 0.25 * pk.S, amb=0.75, diff=0.5, spec=0.8, shine=8))
+            for x, h, r in toads:
+                x += o
+                stem = mask_line([(x, 31.0), (x + 0.1, 31.0 - h)], 0.5, smooth=False)
+                c.paint(stem, lit(stem, rgb("#efe6cf"), 0.15 * pk.S))
+                cap = mask_poly([(x - r, 31.0 - h + 0.3), (x - r * 0.6, 31.0 - h - r * 0.55), (x, 31.0 - h - r * 0.75),
+                                 (x + r * 0.6, 31.0 - h - r * 0.55), (x + r, 31.0 - h + 0.3)])
+                c.paint(cap, lit(cap, rgb("#c63a2e"), 0.3 * pk.S, amb=0.55, diff=0.7, spec=0.6, shine=10))
+                for dx, dy in ((-0.45, -0.2), (0.25, -0.45), (0.6, 0.05)):
+                    c.paint(mask_ellipse(x + dx * r, 31.0 - h + dy * r, 0.2, 0.15), rgb("#f6efe0"))
+        return c.finish(OUTLINE)
+
+
+def save_ground(scales):
+    """pets/_ground/styles/painted/: the middle tile of ground_strip() at each scale."""
+    prem = ground_strip()
+    out = os.path.join(ROOT, "_ground", "styles", "painted")
+    for sc in scales:
+        os.makedirs(os.path.join(out, "frames", str(sc)), exist_ok=True)
+        wide = pk.to_sprite(prem, sc, OUTLINE)
+        tile = wide.crop((GROUND_W * sc, 24 * sc, 2 * GROUND_W * sc, 32 * sc))
+        tile.save(os.path.join(out, "frames", str(sc), "moss_r.png"))
+        tile.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", str(sc), "moss_l.png"))
+    with open(os.path.join(out, "style.json"), "w", encoding="utf-8") as f:
+        json.dump({"name": "Painted", "smooth": True, "scales": scales}, f, indent=2)
+    print("  _ground: painted moss tile")
+
+
 def main():
     quick = "--quick" in sys.argv
     scales = [4] if quick else SCALES
     only = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if not only or "ground" in only:
+        save_ground(scales)
+        if only == ["ground"]:
+            return
     meta = {"name": "Painted", "smooth": True}
     cshift = container_shift()
     for kind in ("crow", "magpie", "seagull"):

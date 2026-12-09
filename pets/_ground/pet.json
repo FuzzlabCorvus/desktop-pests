@@ -1,0 +1,15 @@
+{
+  "name": "Mossy taskbar",
+  "frame_size": [
+    128,
+    8
+  ],
+  "animations": {
+    "idle": {
+      "fps": 1,
+      "frames": [
+        "moss"
+      ]
+    }
+  }
+}

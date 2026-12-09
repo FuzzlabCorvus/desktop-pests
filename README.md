@@ -80,6 +80,8 @@ fullscreen app waits until you're back.
   With it off, they find burritos and bottle caps instead.
 - **Trash container**: a *Classic can*, a *Dumpster* or a *Wheelie bin*. The dumpster has one extra option:
   **Start a dumpster fire**, which sends every critter on that screen fleeing to the far edge until it burns out.
+- **Mossy taskbar**: moss, grass, toadstools and glowing mushrooms along the top of the taskbar, for the pests to
+  stand in. Clicks go straight through it.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).

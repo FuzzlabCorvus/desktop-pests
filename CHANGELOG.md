@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-rc9
+
+- **Mossy taskbar** (right-click menu, or Settings > General): moss, grass, toadstools and glowing mushrooms along
+  the top edge of the taskbar on every monitor the pests use, in both art styles. Pests stand in it; clicks pass
+  straight through; it ducks out for fullscreen apps and snoozes with everyone else.
+- The Wheelie bin is now twice as big, in both art styles. Pests stay their normal size inside it.
+- Fixed: with *Always on top* off, speech bubbles (and pests coming back into view, and the timer badge) no longer
+  pop up above your other windows. Turning *Always on top* on or off now also covers Commit Murder crows.
+
 ## 1.0.0-rc8
 
 - The Dumpster is now 75% bigger, so it's properly dumpster-sized next to the pests (in both art styles). Pests stay

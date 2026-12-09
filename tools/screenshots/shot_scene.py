@@ -13,7 +13,7 @@ SCENES = {
     "fire": {"pests": ["jimothy", "raccoon", "possum", "rat", "cat"], "style": "painted", "container": "dumpster",
              "can_x": 1560},
     "murder": {"pests": ["crow", "magpie", "seagull", "cat", "jimothy"], "style": "painted", "container": "bin",
-               "can_x": 380},
+               "can_x": 340, "ground": True},
 }
 st = dict(SCENES[scene], setup_done=True, pomo_quiet=False, hydration_enabled=False, movement_enabled=False,
           todo_nag_minutes=0, pomodoro_enabled=(scene == "focus"))
@@ -53,6 +53,13 @@ def shoot():
     # 1) every sprite window's current image and position, back to front, exactly as the app shows it
     wins = [app.can.win] + [c.win for c in C.values()] + [c.win for c in app.flock]
     rows, saved = [], {}
+    for i, st in enumerate(app.ground.strips):          # the mossy strip, beneath everything else
+        path = os.path.join(out, f"{scene}_ground_{i}.png")
+        st["img"].write(path, format="png")
+        geo = st["win"].winfo_geometry()
+        size, x, y = geo.split("+")
+        rows.append([path, int(x), int(y)])
+        st["win"].withdraw()
     for sw in wins:
         if not sw.visible or sw.img is None or not sw.geo:
             continue

@@ -16,6 +16,7 @@ mirrored <name>_l.png. Critters stand with their feet on row 29.
 import json
 import math
 import os
+import random
 import sys
 from PIL import Image
 
@@ -296,21 +297,30 @@ def bin_body(c, ox=0, lid="closed"):
         c.rect(12 + ox, 10, 27 + ox, 10, "q")
 
 
-BIG = 1.75                     # the dumpster is drawn 75% bigger than the other containers
+BIG = 1.75                     # the dumpster is drawn 75% bigger than the classic can...
 BIG_W, BIG_H = 70, 56
+BIN_K = 2.0                    # ...and the wheelie bin twice as big
+BIN_W, BIN_H = 80, 64
+BIG_SIZES = {"dumpster": (BIG, BIG_W, BIG_H), "bin": (BIN_K, BIN_W, BIN_H)}
+# where a normal-size pest's 40x32 layer goes inside each big frame: (dx, dy) for digging and for peeking
+BIG_DIG = {"dumpster": (15, 10), "bin": (20, 12)}
+BIG_PEEK = {"dumpster": (15, 12), "bin": (20, 10)}
+# the opening a peeking face shows through, in 40x32 design coordinates: x0, x1 (exclusive), y0, y1 (exclusive)
+BIG_GAP = {"dumpster": (5, 35, 11, 15), "bin": (12, 28, 9, 13)}
 
 
 class Scaled:
-    """Draws a design made for the 40x32 grid 1.75x bigger into a 70x56 Pix, centred and on the same ground line."""
+    """Draws a design made for the 40x32 grid k times bigger into a bigger Pix, centred and on the same ground line."""
 
-    def __init__(self, pix):
+    def __init__(self, pix, k=BIG):
         self.pix = pix
+        self.k = k
 
     def X(self, x):
-        return 35 + (x - 20) * BIG
+        return self.pix.w / 2 + (x - 20) * self.k
 
     def Y(self, y):
-        return 55 + (y - 31) * BIG
+        return self.pix.h - 1 + (y - 31) * self.k
 
     def rect(self, x0, y0, x1, y1, c):
         self.pix.rect(round(self.X(x0)), round(self.Y(y0)), round(self.X(x1 + 1)) - 1, round(self.Y(y1 + 1)) - 1, c)
@@ -322,14 +332,18 @@ class Scaled:
         self.pix.poly([(self.X(x), self.Y(y)) for x, y in pts], c)
 
     def ellipse(self, cx, cy, rx, ry, color):
-        self.pix.ellipse(self.X(cx), self.Y(cy), rx * BIG, ry * BIG, color)
+        self.pix.ellipse(self.X(cx), self.Y(cy), rx * self.k, ry * self.k, color)
 
     def line(self, x0, y0, x1, y1, c, width=2):
-        self.pix.line(self.X(x0), self.Y(y0), self.X(x1), self.Y(y1), c, max(1, round(width * BIG)))
+        self.pix.line(self.X(x0), self.Y(y0), self.X(x1), self.Y(y1), c, max(1, round(width * self.k)))
 
 
-def big_pix():
-    return Pix(BIG_W, BIG_H)
+def big_pix(kind="dumpster"):
+    k, w, h = BIG_SIZES[kind]
+    return Pix(w, h)
+
+
+BODIES = {"dumpster": dumpster_body, "bin": bin_body}
 
 
 def paste(dst, src, dx, dy, clip=None):
@@ -341,12 +355,8 @@ def paste(dst, src, dx, dy, clip=None):
 
 
 def container_idle(kind, rattle=0):
-    if kind == "dumpster":
-        c = big_pix()
-        dumpster_body(Scaled(c), ox=rattle)
-        return c.outline()
-    c = Pix()
-    bin_body(c, ox=rattle)
+    c = big_pix(kind)
+    BODIES[kind](Scaled(c, BIG_SIZES[kind][0]), ox=rattle)
     return c.outline()
 
 
@@ -385,59 +395,38 @@ def dumpster_smoke(frame):
     return big.outline()
 
 
-DIG_DY = {"dumpster": 0, "bin": -1}
-PEEK = {"dumpster": (1, (5, 34, 11, 14)), "bin": (-1, (12, 27, 9, 12))}   # face shift, gap x0, x1, y0, y1
 
 
 def container_dig(frame, rump, kind):
     if kind == "can":
         return can_dig(frame, rump)
-    if kind == "dumpster":       # a normal-size critter in the big dumpster's opening
-        big = big_pix()
-        ox = (0, 1, 0, -1)[frame]
-        dumpster_body(Scaled(big), ox=ox, lid="open")
-        r = Pix()
-        rump(r, ox, frame)
-        paste(big, r, 15, 10)
-        d = Pix()
-        for name, x, y in DEBRIS[frame]:
-            draw_item(d, name, x, y)
-        paste(big, d, 15, 10)
-        return big.outline()
-    c = Pix()
+    # a normal-size critter in the big container's opening
+    big = big_pix(kind)
     ox = (0, 1, 0, -1)[frame]
-    (dumpster_body if kind == "dumpster" else bin_body)(c, ox=ox, lid="open")
+    BODIES[kind](Scaled(big, BIG_SIZES[kind][0]), ox=ox, lid="open")
+    dx, dy = BIG_DIG[kind]
     r = Pix()
     rump(r, ox, frame)
-    r.shift(0, DIG_DY[kind])
-    c.p.update(r.p)
+    paste(big, r, dx, dy)
+    d = Pix()
     for name, x, y in DEBRIS[frame]:
-        draw_item(c, name, x, y)
-    return c.outline()
+        draw_item(d, name, x, y)
+    paste(big, d, dx, dy)
+    return big.outline()
 
 
 def container_peek(eyes, face, kind):
     if kind == "can":
         return can_peek(eyes, face)
-    if kind == "dumpster":
-        big = big_pix()
-        sc = Scaled(big)
-        dumpster_body(sc, lid="raised")
-        f = Pix()
-        face(f, eyes)
-        clip = (round(sc.X(5)), round(sc.X(35)) - 1, round(sc.Y(11)), round(sc.Y(15)) - 1)
-        paste(big, f, 15, 12, clip)
-        return big.outline()
-    c = Pix()
-    (dumpster_body if kind == "dumpster" else bin_body)(c, lid="raised")
-    dy, (x0, x1, y0, y1) = PEEK[kind]
+    big = big_pix(kind)
+    sc = Scaled(big, BIG_SIZES[kind][0])
+    BODIES[kind](sc, lid="raised")
     f = Pix()
     face(f, eyes)
-    f.shift(0, dy)
-    for (x, y), col in f.p.items():
-        if x0 <= x <= x1 and y0 <= y <= y1:
-            c.p[(x, y)] = col
-    return c.outline()
+    x0, x1, y0, y1 = BIG_GAP[kind]
+    clip = (round(sc.X(x0)), round(sc.X(x1)) - 1, round(sc.Y(y0)), round(sc.Y(y1)) - 1)
+    paste(big, f, *BIG_PEEK[kind], clip)
+    return big.outline()
 
 
 def add_containers(f, rump, face):
@@ -458,7 +447,7 @@ for _k in ("dumpster", "bin"):
 CONTAINERS = {
     "can": {"name": "Classic can", "perch_row": 7},
     "dumpster": {"name": "Dumpster", "perch_row": 21, "fire": True, "frame_size": [BIG_W, BIG_H]},
-    "bin": {"name": "Wheelie bin", "perch_row": 8},
+    "bin": {"name": "Wheelie bin", "perch_row": 18, "frame_size": [BIN_W, BIN_H]},
 }
 
 
@@ -1489,6 +1478,74 @@ for _pid, _lines in FIRE_LINES.items():
     PESTS[_pid]["lines"]["fire"] = _lines
 
 
+# =========================================================================== mossy ground strip
+
+PAL.update({"0": (34, 58, 38), "1": (56, 94, 50), "2": (84, 128, 60), "3": (128, 172, 84), "4": (100, 152, 62),
+            "5": (196, 54, 46), "6": (244, 236, 218), "7": (63, 216, 192), "8": (170, 244, 232), "9": (118, 112, 118)})
+GROUND_W, GROUND_H = 128, 8      # one tile; tiled along the whole taskbar. Bottom row sits on the taskbar's top edge
+
+
+def ground_tile():
+    """Seamless moss, grass, toadstools, glowing mushrooms and pebbles. Drawn three times side by side and outlined,
+    then the middle copy is cut out, so the left and right edges join up without a seam."""
+    rng = random.Random(7)
+    base = [rng.choice((4, 5, 5, 5, 6)) for _ in range(GROUND_W)]
+    mounds = [(rng.uniform(0, GROUND_W), rng.uniform(2.5, 5.5), rng.uniform(1.4, 2.4)) for _ in range(11)]
+    blades = [(rng.randrange(GROUND_W), rng.randint(1, 4), rng.choice("4433"), rng.choice((0, 0, -1, 1)))
+              for _ in range(52)]
+    toads = [(14, 0), (61, 1), (99, 0)]
+    glows = [(33, 0), (37, 1), (80, 0), (118, 1)]
+    pebbles = [rng.randrange(GROUND_W) for _ in range(5)]
+    flowers = [rng.randrange(GROUND_W) for _ in range(6)]
+    wide = Pix(GROUND_W * 3, GROUND_H)
+    for k in range(3):
+        o = k * GROUND_W
+        for x, top in enumerate(base):
+            wide.rect(o + x, top, o + x, 7, "1")
+            wide.set(o + x, top, "2")
+            wide.set(o + x, 7, "0")
+        for cx, rx, ry in mounds:
+            wide.ellipse(o + cx, 5.6, rx, ry, "1")
+            wide.ellipse(o + cx - 0.4, 5.0, rx * 0.6, ry * 0.4, "2")
+            wide.set(int(o + cx - rx * 0.3), int(5.6 - ry + 0.6), "3")
+        for x in pebbles:
+            wide.rect(o + x, 6, o + x + 1, 6, "9")
+        for x, h, col, lean in blades:
+            for i in range(h):
+                wide.set(o + x + (lean if i == h - 1 else 0), 4 - i, col)
+        for x in flowers:
+            wide.set(o + x, 2, "Y")
+            wide.set(o + x, 3, "4")
+        for x, tall in toads:
+            wide.rect(o + x, 4 - tall, o + x, 5, "6")                    # stem
+            wide.rect(o + x - 2, 3 - tall, o + x + 2, 3 - tall, "5")     # cap
+            wide.rect(o + x - 1, 2 - tall, o + x + 1, 2 - tall, "5")
+            wide.set(o + x - 1, 3 - tall, "6")
+            wide.set(o + x + 1, 2 - tall, "6")
+        for x, tall in glows:
+            wide.rect(o + x, 5 - tall, o + x, 5, "6")
+            wide.rect(o + x - 1, 4 - tall, o + x + 1, 4 - tall, "7")
+            wide.set(o + x, 3 - tall, "8")
+    wide.outline()
+    tile = Pix(GROUND_W, GROUND_H)
+    for (x, y), col in wide.p.items():
+        if GROUND_W <= x < 2 * GROUND_W:
+            tile.p[(x - GROUND_W, y)] = col
+    return tile
+
+
+def save_ground():
+    out = os.path.join(ROOT, "_ground")
+    os.makedirs(os.path.join(out, "frames"), exist_ok=True)
+    img = ground_tile().image()
+    img.save(os.path.join(out, "frames", "moss_r.png"))
+    img.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", "moss_l.png"))
+    meta = {"name": "Mossy taskbar", "frame_size": [GROUND_W, GROUND_H],
+            "animations": {"idle": {"fps": 1, "frames": ["moss"]}}}
+    with open(os.path.join(out, "pet.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+
+
 def save(folder, frames, meta):
     out = os.path.join(ROOT, folder)
     os.makedirs(os.path.join(out, "frames"), exist_ok=True)
@@ -1539,6 +1596,8 @@ def main():
             continue
         save(pid, frames, PESTS[pid])
         contact_sheet(frames, os.path.join(ROOT, pid, "preview_sheet.png"))
+    if not only or "_ground" in only:
+        save_ground()
     if only and "_trashcan" not in only:
         print("built:", {k: len(v) for k, v in built.items() if not only or k in only})
         return
