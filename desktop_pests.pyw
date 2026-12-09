@@ -401,7 +401,65 @@ class Anim:
 
 # ---------------------------------------------------------------- windows
 
-def make_overlay(root):
+if IS_WIN:
+    _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, wintypes.UINT]
+    _user32.IsWindow.argtypes = [wintypes.HWND]
+SW_HIDE, SW_SHOWNA = 0, 8
+SWP_QUIET = 0x0001 | 0x0002 | 0x0010            # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+HWND_TOPMOST = -1
+
+
+def overlay_hwnd(win):
+    """The Win32 handle of an overlay's top-level (wrapper) window, or None."""
+    try:
+        h = int(win.wm_frame(), 16)
+        return h if h and h != win.winfo_id() and _user32.IsWindow(h) else None
+    except (tk.TclError, ValueError, OSError):
+        return None
+
+
+def overlay_show(win, beside=None):
+    """Show an overlay without stealing focus. With "Always on top" on it goes above everything; with it off it
+    is NOT raised over your other windows -- it reappears where it was in the stacking order, or (for a speech
+    bubble) right next to the pest it belongs to. Tk's deiconify/lift would raise it (and on Windows activate it)."""
+    if IS_WIN:
+        h = overlay_hwnd(win)
+        if h:
+            try:
+                if PREFS["topmost"]:
+                    _user32.SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_QUIET)
+                else:
+                    b = overlay_hwnd(beside) if beside is not None else None
+                    if b:
+                        _user32.SetWindowPos(h, b, 0, 0, 0, 0, SWP_QUIET)   # just under the pest's own window
+                _user32.ShowWindow(h, SW_SHOWNA)
+                return
+            except OSError:
+                pass
+    win.deiconify()
+    try:
+        win.attributes("-topmost", PREFS["topmost"])
+    except tk.TclError:
+        pass
+    if PREFS["topmost"]:
+        win.lift()
+
+
+def overlay_hide(win):
+    if IS_WIN:
+        h = overlay_hwnd(win)
+        if h:
+            try:
+                _user32.ShowWindow(h, SW_HIDE)
+                return
+            except OSError:
+                pass
+    win.withdraw()
+
+
+def make_overlay(root, hidden=False):
     win = tk.Toplevel(root)
     win.overrideredirect(True)
     win.configure(bg=KEY)
@@ -412,6 +470,16 @@ def make_overlay(root):
             win.attributes("-toolwindow", True)
     except tk.TclError:
         pass
+    if hidden:
+        if IS_WIN:
+            # Map it once, off screen, so it has a real window handle, then hide it ourselves: from here on it is
+            # shown and hidden with overlay_show / overlay_hide, never Tk's deiconify (which raises it).
+            win.geometry("1x1+-32000+-32000")
+            win.update_idletasks()
+            if overlay_hwnd(win):
+                overlay_hide(win)
+                return win
+        win.withdraw()
     return win
 
 
@@ -445,16 +513,12 @@ class SpriteWindow:
 
     def hide(self):
         if self.visible:
-            self.win.withdraw()
+            overlay_hide(self.win)
             self.visible = False
 
     def unhide(self):
         if not self.visible:
-            self.win.deiconify()
-            try:
-                self.win.attributes("-topmost", PREFS["topmost"])
-            except tk.TclError:
-                pass
+            overlay_show(self.win)
             self.visible = True
 
     def destroy(self):
@@ -464,11 +528,12 @@ class SpriteWindow:
 class Bubble:
     """Pixel-style speech bubble that floats above whoever is talking."""
 
-    def __init__(self, root):
-        self.win = make_overlay(root)
+    def __init__(self, root, owner=None):
+        self.win = make_overlay(root, hidden=True)
+        self.owner = owner              # the pest's SpriteWindow: with always-on-top off, the bubble sits beside it
         self.c = tk.Canvas(self.win, bg=KEY, bd=0, highlightthickness=0)
         self.c.pack()
-        self.win.withdraw()
+        self.shown = False
         self.until = 0.0
         self.size = (0, 0)
         self.font = ("Segoe UI", 10, "bold") if IS_WIN else ("TkDefaultFont", 10, "bold")
@@ -500,12 +565,9 @@ class Bubble:
         self.size = (w + 1, h + tail + 1)
         c.configure(width=self.size[0], height=self.size[1])
         self.until = time.monotonic() + seconds
-        self.win.deiconify()
-        try:
-            self.win.attributes("-topmost", PREFS["topmost"])
-        except tk.TclError:
-            pass
-        self.win.lift()
+        if not self.shown or PREFS["topmost"]:
+            overlay_show(self.win, beside=self.owner.win if self.owner else None)
+            self.shown = True
 
     def follow(self, cx, top, area):
         if not self.until:
@@ -520,7 +582,9 @@ class Bubble:
 
     def hush(self):
         self.until = 0.0
-        self.win.withdraw()
+        if self.shown:
+            overlay_hide(self.win)
+            self.shown = False
 
     def destroy(self):
         self.win.destroy()
@@ -736,7 +800,7 @@ class Critter:
         self.prey = None
         self.lines = m.get("lines", {})
         self.win = SpriteWindow(app.root, self.s.w, self.s.h)
-        self.bubble = Bubble(app.root)
+        self.bubble = Bubble(app.root, owner=self.win)
         self.anim = Anim(self.s)
         self.facing = random.choice("rl")
         self.area = app.spawn_area()
@@ -1660,10 +1724,9 @@ class Badge:
 
     def __init__(self, app):
         self.app = app
-        self.win = make_overlay(app.root)
+        self.win = make_overlay(app.root, hidden=True)
         self.c = tk.Canvas(self.win, bg=KEY, bd=0, highlightthickness=0)
         self.c.pack()
-        self.win.withdraw()
         self.visible = False
         self.last = None
         self.size = (10, 10)
@@ -1701,14 +1764,10 @@ class Badge:
 
     def show(self, on):
         if on and not self.visible:
-            self.win.deiconify()
-            try:
-                self.win.attributes("-topmost", PREFS["topmost"])
-            except tk.TclError:
-                pass
             self.place()
+            overlay_show(self.win)
         elif not on and self.visible:
-            self.win.withdraw()
+            overlay_hide(self.win)
         self.visible = on
 
     def on_press(self, e):
@@ -2884,7 +2943,7 @@ class App:
         on = self.vars["top"].get()
         self.settings["topmost"] = PREFS["topmost"] = on
         wins = [self.can.win.win, self.pomo.badge.win] + \
-            [w for c in self.critters.values() for w in (c.win.win, c.bubble.win)]
+            [w for c in list(self.critters.values()) + list(self.flock) for w in (c.win.win, c.bubble.win)]
         for w in wins:
             try:
                 w.attributes("-topmost", on)
