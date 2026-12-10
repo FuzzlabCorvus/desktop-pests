@@ -21,7 +21,7 @@ public partial class ShapeNode : Node2D
 /// drift across the screen, slanted by the real wind (or yours), with crown splashes and spray where it lands
 /// and drops running down the glass. Snow falls in four depths too, carried by gusts with a bit of inertia, big
 /// flakes tumbling, and piles up on the taskbar and window tops. Hail bounces. Leaves and petals blow past and
-/// settle on window ledges. Fog and clouds drift. Frost creeps in from the corners. Never any lightning.
+/// settle on window ledges. (Fog and clouds are switched off for now: CloudsAndFog.) Frost creeps in from the corners. Never any lightning.
 /// Calm mode halves everything. Only window positions are ever read, never their titles or contents.</summary>
 public sealed class SkyLayer
 {
@@ -125,6 +125,10 @@ public sealed class SkyLayer
         if (Near) return Settings.Bool("weather_near");
         return true;
     }
+
+    /// <summary>Clouds and fog are off for now (their look is being redone); the code stays for when they return.
+    /// Foggy and cloudy weather still change what the pests say and the music.</summary>
+    public const bool CloudsAndFog = false;
 
     public bool OnTop => Near || (Settings.Bool("topmost") && Settings.Bool("weather_front"));
     /// <summary>Draw into the pests' own overlay (behind the pests) instead of a window of its own.</summary>
@@ -254,8 +258,8 @@ public sealed class SkyLayer
             return st;
         }
         if (Settings.Bool("weather_frost") && (wx.Cold || wx.Kind == "snow" || wx.Temp <= 0)) AddFrost(st);
-        if (Settings.Bool("weather_clouds") && (wx.Kind is "cloudy" or "rain" or "storm" or "snow" || wx.Hail)) AddClouds(st, wx);
-        if (wx.Kind == "fog" || Settings.Bool("mix_fog")) AddFog(st, wx, wx.Kind == "fog" ? 1f : 0.55f);
+        if (CloudsAndFog && Settings.Bool("weather_clouds") && (wx.Kind is "cloudy" or "rain" or "storm" or "snow" || wx.Hail)) AddClouds(st, wx);
+        if (CloudsAndFog && (wx.Kind == "fog" || Settings.Bool("mix_fog"))) AddFog(st, wx, wx.Kind == "fog" ? 1f : 0.55f);
         if (wx.Wet) AddRain(st, wx);
         if (wx.Hail) AddHail(st, wx);
         if (wx.Kind == "snow") AddSnow(st, wx);

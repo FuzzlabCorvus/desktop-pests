@@ -674,10 +674,10 @@ public sealed class PestDen
         Kit.Text(sec, "Add these to whatever the weather is doing.", 8, muted: true);
         var grid = new GridContainer { Columns = 2 };
         sec.AddChild(grid);
-        foreach (var (key, text) in new[] { ("mix_fog", "Fog"), ("mix_wind", "Wind"), ("mix_leaves", "Blowing leaves"), ("mix_petals", "Blossom petals") })
+        foreach (var (key, text) in new[] { ("mix_fog", "Fog"), ("mix_wind", "Wind"), ("mix_leaves", "Blowing leaves"), ("mix_petals", "Blossom petals") }.Where(o => SkyLayer.CloudsAndFog || o.Item1 != "mix_fog"))
             Toggle(grid, key, text);
         sec = Section(right, "Effects");
-        Toggle(sec, "weather_clouds", "Clouds", "A few, along the top of the screen.");
+        if (SkyLayer.CloudsAndFog) Toggle(sec, "weather_clouds", "Clouds", "A few, along the top of the screen.");
         Toggle(sec, "weather_splashes", "Splashes and spray", "Where rain and hail land.");
         Toggle(sec, "weather_glass", "Drops running down the screen");
         Toggle(sec, "weather_pile", "Snow piles up on the taskbar");
@@ -688,7 +688,7 @@ public sealed class PestDen
         Toggle(sec, "weather_near", "Near-camera particles", "A few big drops, flakes or leaves drift past in front of your windows, never over a maximised or full-screen app.");
         sec = Section(right, "Performance");
         Toggle(sec, "weather_battery", "Lighter on battery or Energy Saver");
-        Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain, snow, fog and clouds pass behind them.");
+        Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
         var embed = Kit.Text(sec, "", 8, muted: true, wrap: 360);
         refreshers.Add(() =>
         {
@@ -902,7 +902,7 @@ public sealed class PestDen
         if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
         sec = Section(left, "Where they live");
         Segmented(sec, null, new[] { ("behind", "Behind my windows"), ("front", "In front of everything") }, Settings.Bool("topmost") ? "front" : "behind", v => Set("topmost", v == "front"));
-        Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain, snow, fog and clouds pass behind them.");
+        Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
         Toggle(sec, "ground", "Mossy taskbar");
         Segmented(sec, $"Monitors ({app.Monitors.Count} found)", new[] { ("primary", "Main monitor"), ("all", "All monitors") }, Settings.Str("monitors"), v => Set("monitors", v));
         sec = Section(right, "Pomodoro timer");
