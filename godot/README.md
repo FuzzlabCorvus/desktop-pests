@@ -86,4 +86,8 @@ and the D3D12 renderer. **Godot build** exports `DesktopPests.exe` and uploads a
   air sound, temperature and humidity go in as its room inputs, typing drives the energy. A Music tab in the Den
   (style, parts, tempo, space, following, sound effects). Sound effects for the pests, bubbles and reminders. The
   build puts `amelia.dll` next to the exe; without it the Ambient Machine engine plays.
+- [x] **6c. Weather sounds, touch:** rain and wind sounds that follow the weather on screen. Touch screens: an invisible
+  layer shaped to the pests over each overlay takes taps, press-and-hold (the menu) and drags (`src/Gfx/TouchCatcher.cs`,
+  checked with injected Windows touch input by `tools/probe_touch.py`). Each part of the frame runs on its own, so
+  one failing part can't stop the music or the settings.
 - [ ] **7. Ship:** Cyberpunk art (being redesigned), MSIX package for the Microsoft Store.
