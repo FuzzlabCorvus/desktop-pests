@@ -134,5 +134,7 @@ for name, (x, y, colour) in spots.items():
     tests[name]["visible"] = share(x, y, colour)
 info["tests"] = tests
 info["progman_children_after"] = [c["cls"] for c in children(progman)]
-info["grid"] = img.crop((0, 0, 900, 400)).resize((180, 80)).tobytes().hex()
-print(json.dumps(info))
+grid = img.crop((0, 0, 900, 400)).resize((180, 80)).tobytes().hex()
+print("PROBE " + json.dumps(info), flush=True)
+for i in range(0, len(grid), 20000):
+    print(f"GRID{i // 20000:02d} " + grid[i:i + 20000], flush=True)
