@@ -57,26 +57,28 @@ for w, (x, y) in ((red, (0, 0)), (red2, (320, 40))):
         pestkit.overlay_show(w)
         pestkit.stack_on_desktop([w])
 info["icon_zone"] = pestkit.desktop_icon_zone()
-# variants on the classic host: not layered, layered with alpha, layered with colour key (what the app uses)
+# the app's embedding, followed by three different ways of positioning the window afterwards
 variants = {}
 if host:
-    for i, (name, lwa) in enumerate((("plain", 0), ("alpha", 2), ("key", 1), ("key_alpha", 3))):
-        w = square(root, "#2040ff", 480 + 150 * (i % 2), 40 + 150 * (i // 2))
-        root.update()
-        h = pestkit.overlay_hwnd(w)
-        style = u.GetWindowLongW(h, -16) & 0xFFFFFFFF
-        u.SetWindowLongW(h, -16, ctypes.c_long((style & ~0x80000000) | 0x40000000).value)
-        ex = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
-        ex = (ex | 0x00080000) if lwa else (ex & ~0x00080000)
-        u.SetWindowLongW(h, -20, ctypes.c_long(ex).value)
-        u.SetParent(h, host)
-        if lwa:
-            u.SetLayeredWindowAttributes(h, 0x00FF00FF, 255, lwa)
+    for i, name in enumerate(("tk_geometry", "setwindowpos_show", "show_redraw", "tk_then_show")):
         x, y = 480 + 150 * (i % 2), 40 + 150 * (i // 2)
-        u.SetWindowPos(h, 0, x, y, 140, 140, 0x0010 | 0x0040 | 0x0020)
-        u.RedrawWindow(h, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)
+        w = square(root, "#2040ff", x, y)
+        root.update()
+        pestkit.embed_behind_icons(w)
+        h = pestkit.overlay_hwnd(w)
+        ox, oy = pestkit.embed_offset(w)
+        if name in ("tk_geometry", "tk_then_show"):
+            w.geometry(f"140x140+{x - ox}+{y - oy}")
+            root.update()
+        if name == "setwindowpos_show":
+            u.SetWindowPos(h, 0, x - ox, y - oy, 140, 140, 0x0010 | 0x0040)
+        if name in ("show_redraw", "tk_then_show"):
+            u.ShowWindow(h, 8)                                   # SW_SHOWNA
+            u.RedrawWindow(h, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)
+        r = wintypes.RECT()
+        u.GetWindowRect(h, ctypes.byref(r))
         variants[name] = (x, y, w)
-
+        info["rect_" + name] = [r.left, r.top, r.right, r.bottom, bool(u.IsWindowVisible(h))]
 for _ in range(25):
     root.update()
     time.sleep(0.1)
