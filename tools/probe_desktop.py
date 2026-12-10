@@ -46,6 +46,7 @@ root.withdraw()
 info = {"windows": sys.getwindowsversion().build}
 host, below = pestkit.wallpaper_layer()
 info["host"] = cls(host) if host else None
+first_host = host
 red = square(root, "#ff2020", 0, 0)               # over the icons
 red2 = square(root, "#ff2020", 320, 40)           # over bare wallpaper
 root.update()
@@ -57,6 +58,11 @@ for w, (x, y) in ((red, (0, 0)), (red2, (320, 40))):
         pestkit.overlay_show(w)
         pestkit.stack_on_desktop([w])
 info["icon_zone"] = pestkit.desktop_icon_zone()
+time.sleep(1.0)
+later_host, _ = pestkit.wallpaper_layer()
+info["host_changed"] = bool(first_host and later_host and first_host != later_host)
+info["first_host_visible"] = bool(first_host and u.IsWindowVisible(first_host))
+info["first_host_alive"] = bool(first_host and u.IsWindow(first_host))
 # the app's embedding, followed by three different ways of positioning the window afterwards
 variants = {}
 if host:
