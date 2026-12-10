@@ -843,32 +843,37 @@ public sealed class App
     /// <summary>Everyone heads off screen, then the app closes. Quitting a second time closes immediately.</summary>
     public void Quit()
     {
-        var inv = Inventory();
-        foreach (var sn in Snacks.ToList())        // anything still lying around goes back in the stash
+        Guard("quit: snacks", () =>
         {
-            if (sn.Bites == 0) inv[sn.Item] = InvCount(sn.Item) + 1;
-            sn.Remove();
-        }
+            var inv = Inventory();
+            foreach (var sn in Snacks.ToList())        // anything still lying around goes back in the stash
+            {
+                if (sn.Bites == 0) inv[sn.Item] = InvCount(sn.Item) + 1;
+                sn.Remove();
+            }
+        });
         Settings.Set("needs_saved_at", Clock.Wall);
         Settings.Save();
         var tree = Root.GetTree();
         if (Quitting || Snoozed()) { Shutdown(); return; }
         Quitting = true;
-        Sky.Clear();
-        Tray.Remove();
-        Pomo.Badge.Show(false);
-        Music.Stop();
-        DisperseMurder();
+        After(6, Shutdown);            // first, so nothing below can leave the app half-quit
+        Guard("quit: weather", Sky.Clear);
+        Guard("quit: tray", Tray.Remove);
+        Guard("quit: badge", () => Pomo.Badge.Show(false));
+        Guard("quit: music", Music.Stop);
+        Guard("quit: sounds", Sfx.Stop);
+        Guard("quit: crows", () => DisperseMurder());
         var leaving = Critters.Values.Where(c => !(c.Hidden && c.State == "offscreen") && c.ShySince == null).ToList();
         int left = leaving.Count;
         foreach (var c in leaving)
-        {
-            c.Departing = null;
-            c.Depart(() => { if (--left <= 0) After(0.3, Shutdown); }, fast: true);
-            c.Say(c.Line("bye", "bye!"), 2.5, force: true);
-        }
+            Guard("quit: " + c.Id, () =>
+            {
+                c.Departing = null;
+                c.Depart(() => { if (--left <= 0) After(0.3, Shutdown); }, fast: true);
+                c.Say(c.Line("bye", "bye!"), 2.5, force: true);
+            });
         if (leaving.Count == 0) After(0.2, Shutdown);
-        After(6, Shutdown);            // in case anyone dawdles
     }
 
     bool shut;
@@ -876,8 +881,8 @@ public sealed class App
     {
         if (shut) return;
         shut = true;
-        Tray.Remove();
-        Settings.Save();
+        Guard("shutdown: tray", Tray.Remove);
+        Guard("shutdown: settings", Settings.Save);
         Root.GetTree().Quit();
     }
 

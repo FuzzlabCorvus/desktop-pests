@@ -152,6 +152,18 @@ AMELIA_API void amelia_state(int *key, int *mode, int *style, int *palette, floa
   }
 }
 
+// desk shaping: synth 1 drone, 2 pad, 3 arp, 4 bells, 6 bass; what 0..10 = attack, decay, sustain, release,
+// cutoff, resonance, filter envelope amount, filter attack, decay, sustain, release (multipliers; sustains -1..1)
+AMELIA_API void amelia_shape(int synth, int what, float v) { Sound::shape(synth, what, v); }
+
+// what a palette sets ("name value;name value;..."), for mixing one palette's sounds with another's style
+AMELIA_API int amelia_palette_settings(int i, char *buf, int len) {
+  const char *s = Conductor::paletteSettings(i);
+  if (!buf || len <= 0) return 0;
+  strncpy(buf, s ? s : "", len - 1); buf[len - 1] = 0;
+  return (int)strlen(buf);
+}
+
 AMELIA_API int amelia_palette_count() { return Conductor::paletteCount(); }
 AMELIA_API int amelia_palette_name(int i, char *buf, int len) {
   const char *n = Conductor::paletteName(i);

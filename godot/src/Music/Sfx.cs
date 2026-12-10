@@ -29,6 +29,12 @@ public sealed class Sfx
 
     public Sfx(App app) { this.app = app; }
 
+    public void Stop()
+    {
+        playing.Clear();
+        player?.Stop();
+    }
+
     static bool On(string group) => Settings.Bool("sfx") && Settings.Bool("sfx_" + group);
 
     /// <summary>Play a sound coming from screen x (null: the middle).</summary>

@@ -15,6 +15,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 extern "C" {
 #include "amy.h"
 }
@@ -77,12 +78,101 @@ static bool audioEchoWanted() { return ECHO_MAX_MS > 0 && Params::ilive(P_ECHO_T
 static int   sPadVoices = PAD_VOICES;
 
 // ---------------------------------------------------------------- message helpers
+// ---------------------------------------------------------------- desk shaping (Desktop Pests)
+// Per-part adjustments on top of each sound's own design, applied to every patch message as it goes to AMY:
+// amp envelope (A): attack, decay, release times multiplied, sustain moved toward full (+) or toward none (-);
+// filter: cutoff and resonance multiplied, envelope amount (eg0/eg1 coefficients of F) multiplied, filter
+// envelope (B) like the amp one. Indexed by AMY synth number (1 drone, 2 pad, 3 arp, 4 bells, 6 bass).
+enum { SH_ATK, SH_DEC, SH_SUS, SH_REL, SH_CUT, SH_RES, SH_ENV, SH_FATK, SH_FDEC, SH_FSUS, SH_FREL, SH_COUNT };
+static float sShape[8][SH_COUNT];
+static inline float shq(float v) { return fabsf(v) < 1e-4f ? 0.0f : v; }   // AMY reads no exponents
+static bool sShapeInit = false;
+static bool sShaped[8];
+
+static void shapeInit() {
+  for (int i = 0; i < 8; i++) { for (int k = 0; k < SH_COUNT; k++) sShape[i][k] = (k == SH_SUS || k == SH_FSUS) ? 0.0f : 1.0f; sShaped[i] = false; }
+  sShapeInit = true;
+}
+
+// times x mul (ms, whole numbers, at least 1), the held level moved by sus
+static void shapeEnv(char *out, size_t cap, const char *payload, size_t n, float atk, float dec, float sus, float rel) {
+  char tmp[160]; if (n >= sizeof(tmp)) n = sizeof(tmp) - 1;
+  memcpy(tmp, payload, n); tmp[n] = 0;
+  const char *f[24]; int nf = 0;
+  for (char *c = tmp, *start = tmp; ; c++) {
+    if (*c == ',' || *c == 0) { bool end = *c == 0; *c = 0; if (nf < 24) f[nf++] = start; start = c + 1; if (end) break; }
+  }
+  int pairs = nf / 2;
+  size_t o = 0; out[0] = 0;
+  for (int i = 0; i < nf; i++) {
+    char num[24];
+    if (!*f[i]) num[0] = 0;
+    else if (i / 2 < pairs && (i & 1) == 0) {                     // a time
+      int pi = i / 2; float m = pi == 0 ? atk : pi == pairs - 1 ? rel : dec;
+      int t = (int)(atof(f[i]) * m + 0.5f); if (t < 1) t = 1;
+      snprintf(num, sizeof(num), "%d", t);
+    } else if (i / 2 < pairs && pairs >= 3 && i / 2 == pairs - 2) { // the held (sustain) level
+      float l = (float)atof(f[i]);
+      l = sus >= 0 ? l + sus * (1.0f - l) : l * (1.0f + sus);
+      snprintf(num, sizeof(num), "%.3g", shq(l));
+    } else snprintf(num, sizeof(num), "%s", f[i]);
+    o += snprintf(out + o, o < cap ? cap - o : 0, "%s%s", i ? "," : "", num);
+  }
+}
+
+static void shapeMsg(char *buf, size_t cap) {
+  if (buf[0] != 'i') return;
+  int syn = atoi(buf + 1);
+  if (syn < 1 || syn > 7 || !sShaped[syn]) return;
+  const float *S = sShape[syn];
+  char out[260]; size_t o = 0;
+  const char *p = buf;
+  while (*p && o < sizeof(out) - 1) {
+    const char *code = p;
+    size_t cl = 1;
+    if (*p == 'G' && p[1] >= 'A' && p[1] <= 'Z') cl = 2;          // GC GF GD GH: distortion settings
+    const char *pl = p + cl, *e = pl;
+    while (*e && !((*e >= 'A' && *e <= 'Z') || (*e >= 'a' && *e <= 'z'))) e++;
+    size_t n = (size_t)(e - pl);
+    char seg[200];
+    if (cl == 1 && (*code == 'A' || *code == 'B')) {
+      bool amp = *code == 'A';
+      shapeEnv(seg, sizeof(seg), pl, n, S[amp ? SH_ATK : SH_FATK], S[amp ? SH_DEC : SH_FDEC], S[amp ? SH_SUS : SH_FSUS], S[amp ? SH_REL : SH_FREL]);
+      o += snprintf(out + o, sizeof(out) - o, "%c%s", *code, seg);
+    } else if (cl == 1 && *code == 'F') {                            // cutoff coefficients: const, note, vel, eg0, eg1, mod0
+      char tmp[160]; size_t m = n < sizeof(tmp) - 1 ? n : sizeof(tmp) - 1; memcpy(tmp, pl, m); tmp[m] = 0;
+      o += snprintf(out + o, sizeof(out) - o, "F");
+      int idx = 0; char *start = tmp;
+      for (char *c = tmp; ; c++) {
+        if (*c == ',' || *c == 0) {
+          bool end = *c == 0; *c = 0;
+          if (*start && (idx == 0 || idx == 3 || idx == 4)) {
+            float v = (float)atof(start) * (idx == 0 ? S[SH_CUT] : S[SH_ENV]);
+            if (idx == 0) { if (v < 20) v = 20; if (v > 18000) v = 18000; }
+            o += snprintf(out + o, sizeof(out) - o, "%s%.5g", idx ? "," : "", shq(v));
+          } else o += snprintf(out + o, sizeof(out) - o, "%s%s", idx ? "," : "", start);
+          idx++; start = c + 1;
+          if (end) break;
+        }
+      }
+    } else if (cl == 1 && *code == 'R' && n > 0) {
+      float r = (float)atof(pl) * S[SH_RES]; if (r < 0.5f) r = 0.5f; if (r > 16) r = 16;
+      o += snprintf(out + o, sizeof(out) - o, "R%.3g", r);
+    } else {
+      o += snprintf(out + o, sizeof(out) - o, "%.*s", (int)(cl + n), code);
+    }
+    p = e;
+  }
+  if (o < sizeof(out)) { strncpy(buf, out, cap - 1); buf[cap - 1] = 0; }
+}
+
 static void am(const char *fmt, ...) {
-  char buf[220];
+  char buf[260];
   va_list ap;
   va_start(ap, fmt);
   vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
+  if (sShapeInit) shapeMsg(buf, sizeof(buf));
   amy_add_message(buf);
   sMsgs++;
   if (sTrace) plat_logf("amy %s", buf);
@@ -772,6 +862,24 @@ void tick(uint32_t now) {
     if (sHeld[PART_DRONE]) droneMembers();
     if (sHeld[PART_AIR]) airRate();
   }
+}
+
+// desk shaping: set one adjustment for one part (synth 1 drone, 2 pad, 3 arp, 4 bells, 6 bass) and re-send its patch
+void shape(int synth, int what, float v) {
+  if (!sShapeInit) shapeInit();
+  if (synth < 1 || synth > 7 || what < 0 || what >= SH_COUNT) return;
+  sShape[synth][what] = v;
+  bool any = false;
+  for (int k = 0; k < SH_COUNT; k++) if (fabsf(sShape[synth][k] - ((k == SH_SUS || k == SH_FSUS) ? 0.0f : 1.0f)) > 1e-4f) any = true;
+  sShaped[synth] = true;                                  // shape this resend (back to as designed, too) ...
+  switch (synth) {
+    case 1: droneConfigure(); break;
+    case 2: padConfigure(); break;
+    case 3: arpConfigure(); break;
+    case 4: bellConfigure(); break;
+    case 6: bassConfigure(); break;
+  }
+  sShaped[synth] = any;                                   // ... then only while something is changed
 }
 
 }  // namespace Sound
