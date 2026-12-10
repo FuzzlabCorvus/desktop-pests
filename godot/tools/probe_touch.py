@@ -107,32 +107,35 @@ trial("touch_drag_up_2", lambda x, y: touch_drag(x, y, x + 150, y - 200))
 info["touch_drag_up_2"]["held"] = dict(held); print("held", held, flush=True)
 trial("mouse_click_after", lambda x, y: click(x, y))
 trial("mouse_drag_after", lambda x, y: drag(x, y, x, y - 250))
-# the mixer beside the can: master buttons along the top, then a voice's level fader and tone knob
+# the mixer beside the can: mute, the vibe between < and > (the name opens a menu), the volume, a new piece
 def mixer_geom(d):
-    x, y, w, h = d; u = h / 96; pad = 5 * u; btn = (w - 2 * pad) / 4; col = (w - 2 * pad) / 3
-    return {"btn": lambda i: (x + pad + btn * (i + 0.5), y + pad + 10 * u),
-            "fader_top": (x + pad + col * 0.5, y + 54 * u), "knob": (x + pad + col * 2.5, y + 65 * u)}
+    x, y, w, h = d; u = h / 48; pad = 4 * u; y1 = y + pad + 11 * u; y2 = y + h - pad - 8 * u
+    tx0 = x + pad + 2 * u; tx1 = x + w - pad - 22 * u - 4 * u
+    return {"mute": (x + pad + 11 * u, y1), "next": (x + w - pad - 7 * u, y1), "name": (x + w / 2, y1),
+            "volume90": (tx0 + (tx1 - tx0) * 0.9, y2), "new": (x + w - pad - 11 * u, y2)}
 
-def saved_voice():
-    try: return (json.load(open(os.path.join(appdata, "DesktopPests", "settings.json"))).get("music_voice") or {}).get("pad") or {}
-    except Exception as e: return {"error": str(e)}
+def saved(key):
+    try: return json.load(open(os.path.join(appdata, "DesktopPests", "settings.json"))).get(key)
+    except Exception as e: return "error " + str(e)
 
 def dock_trial(name, where, fn):
     away()
     s = status(st); d = s.get("dock")
     if not d:
         info[name] = {"dock": None}; print(name, "no dock", flush=True); return
-    g = mixer_geom(d); x, y = g["btn"](where) if isinstance(where, int) else g[where]
+    x, y = mixer_geom(d)[where]
     m0 = s.get("music") or {}
     fn(x, y); time.sleep(1.5)
-    m1 = status(st).get("music") or {}
-    info[name] = {"at": [round(x), round(y)], "muted": [m0.get("muted"), m1.get("muted")], "style": [m0.get("style"), m1.get("style")], "pad": saved_voice()}
+    s1 = status(st); m1 = s1.get("music") or {}
+    info[name] = {"at": [round(x), round(y)], "muted": [m0.get("muted"), m1.get("muted")], "style": [m0.get("style"), m1.get("style")],
+                  "volume": saved("music_volume"), "menu": s1.get("menu")}
     print(name, json.dumps(info[name]), flush=True)
+    if s1.get("menu"): key(0x1B); time.sleep(0.6)
 
-dock_trial("mixer_click_mute", 0, lambda x, y: click(x, y))
-dock_trial("mixer_tap_next_style", 2, lambda x, y: tap(x, y))
-dock_trial("mixer_touch_fader_top", "fader_top", lambda x, y: tap(x, y))
-dock_trial("mixer_drag_knob_up", "knob", lambda x, y: drag(x, y, x, y - 45))
+dock_trial("mixer_click_mute", "mute", lambda x, y: click(x, y))
+dock_trial("mixer_tap_next", "next", lambda x, y: tap(x, y))
+dock_trial("mixer_touch_volume_90", "volume90", lambda x, y: tap(x, y))
+dock_trial("mixer_click_name_menu", "name", lambda x, y: click(x, y))
 shot("touch-end", ImageGrab.grab().convert("RGB"))
 # the touch layer must leave everything else clickable: a tap and a click on the probe's own window
 x, y, w, h = TW

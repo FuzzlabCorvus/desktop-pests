@@ -730,72 +730,169 @@ public sealed class PestDen
     void MusicToggle(Control parent, string key, string text, string sub = null) =>
         Kit.Toggle(parent, text, Settings.Bool(key), on => MusicSet(key, on), sub, 300);
 
+    // ---------------------------------------------------------------- Music
+    // Now playing along the top (what's on, the transport, volume, the style), then four short pages instead of
+    // one long one: Sound (parts, feel, harmony), Changes (transitions, shuffle, rules), Voices (composition, each
+    // voice, presets) and Effects (sound effects).
+    public static string musicPage = "sound";
+    VBoxContainer musicBody;
+
     Control PageMusic()
     {
-        var T = Look.T;
         var sc = Scroll(out var inner);
-        TwoCols(inner, out var left, out var right);
-        var sec = Section(left, "Music");
-        MusicToggle(sec, "music", "Play ambient music", "AMELIA's generative music: a drone, pad chords, an arpeggio, bells and soft air, with bass and drums in the beat styles. It never repeats.");
-        var now = Kit.Text(sec, "", 10, true, color: T.Accent);
-        refreshers.Add(() => now.Text = app.Music.NowPlaying());
-        Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => MusicSet("music_volume", Math.Round(v, 2)), v => $"{v * 100:0}%");
-        Kit.Text(sec, "Style", 9, muted: true);
-        styleBox = new VBoxContainer();
-        sec.AddChild(styleBox);
-        RebuildStyle();
-        Kit.Text(sec, "AMELIA's own palettes: five ambient ones and six beat styles (Groove, Adventure, Industrial, Epic, Glitch Hop, Lo-Fi), then your presets.", 8, muted: true, wrap: 340);
-        var row = Kit.Row(sec, 6);
-        Kit.Pill(row, "New piece", () => { app.Music.NewPiece(); Refresh(true); }, "primary", small: true);
-        Kit.Pill(row, "Ring a bell", app.Music.Pet, "ghost", small: true);
-        MusicToggle(sec, "music_widget", "Music controls on the trash can", "Mute, the previous or next style, and a new piece, right beside the can. Right-click them for this tab.");
+        NowPlayingCard(inner);
+        Segmented(inner, null, new[] { ("sound", "Sound"), ("changes", "Changes"), ("voices", "Voices"), ("effects", "Sound effects") }, musicPage,
+            v => { musicPage = v; BuildMusicPage(); });
+        musicBody = new VBoxContainer();
+        musicBody.AddThemeConstantOverride("separation", Kit.Px(10));
+        inner.AddChild(musicBody);
+        BuildMusicPage();
+        var credit = Kit.Card(inner, 12);
+        var engine = Kit.Text(credit, "", 8, muted: true, wrap: 700);
+        refreshers.Add(() => engine.Text = AmeliaLib.Available
+            ? "Music by AMELIA's engine: the AmbientAMY firmware 0.7.9 (amelia.fuzzlab.net) on the AMY synthesizer by shorepine, both MIT licensed. It's made live on your PC, not recorded songs."
+            : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
+        return sc;
+    }
 
-        sec = Section(left, "Parts");
+    /// <summary>What's playing, the transport, the volume and the style, always in view.</summary>
+    void NowPlayingCard(VBoxContainer inner)
+    {
+        var T = Look.T;
+        var card = Kit.Card(inner, 14);
+        var top = Kit.Row(card, 12);
+        var titles = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        titles.AddThemeConstantOverride("separation", 0);
+        top.AddChild(titles);
+        var title = Kit.Text(titles, "", 15, true);
+        var sub = Kit.Text(titles, "", 9, muted: true);
+        refreshers.Add(() =>
+        {
+            title.Text = app.Music.Playing ? (app.Music.Muted ? "Muted · " : "") + app.Music.ShortName() : "Music is off";
+            sub.Text = app.Music.Playing ? app.Music.Details() : "AMELIA's generative music: it never repeats.";
+        });
+        Kit.Toggle(top, "Music", Settings.Bool("music"), on => { Set("music", on); }, null, 120);
+
+        var tr = Kit.Row(card, 6);
+        Kit.Pill(tr, "‹", () => { app.Music.StepStyle(-1); RebuildStyle(); }, "soft", small: true);
+        Kit.Pill(tr, "›", () => { app.Music.StepStyle(+1); RebuildStyle(); }, "soft", small: true);
+        Kit.Pill(tr, "New piece", () => app.Music.NewPiece(), "primary", small: true);
+        Button mute = null;
+        mute = Kit.Pill(tr, app.Music.Muted ? "Unmute" : "Mute", () => { app.Music.SetMuted(!app.Music.Muted); mute.Text = app.Music.Muted ? "Unmute" : "Mute"; }, "ghost", small: true);
+        Kit.Pill(tr, "Ring a bell", app.Music.Pet, "ghost", small: true);
+        Kit.Slider(card, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => MusicSet("music_volume", Math.Round(v, 2)), v => $"{v * 100:0}%");
+
+        var sr = Kit.Row(card, 12);
+        var col = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        sr.AddChild(col);
+        Kit.Text(col, "Style", 9, muted: true);
+        styleBox = new VBoxContainer();
+        col.AddChild(styleBox);
+        RebuildStyle();
+        Kit.Toggle(sr, "Follow the weather", app.Music.FollowsWeather, on => { app.Music.SetFollowWeather(on); RebuildStyle(); noteSaveAt = Clock.Now + 1; },
+            "The sky picks the palette; warmth and damp shape the sound.", 260);
+    }
+
+    void BuildMusicPage()
+    {
+        if (musicBody == null || !GodotObject.IsInstanceValid(musicBody)) return;
+        foreach (var c in musicBody.GetChildren()) c.QueueFree();
+        rulesBox = null; voiceBox = null; presetRow = null;
+        switch (musicPage)
+        {
+            case "changes": ChangesPage(musicBody); break;
+            case "voices": VoicesPage(musicBody); break;
+            case "effects": EffectsPage(musicBody); break;
+            default: SoundPage(musicBody); break;
+        }
+    }
+
+    static string Around(double v, string less, string more, double eps = 0.03) =>
+        Math.Abs(v) < eps ? "as designed" : v < 0 ? $"{less} {Math.Abs(v) * 100:0}%" : $"{more} {v * 100:0}%";
+
+    void SoundPage(VBoxContainer body)
+    {
+        TwoCols(body, out var left, out var right);
+        var sec = Section(left, "Parts");
         MusicToggle(sec, "music_texture", "Texture", "The drone, the pad chords and the air.");
         MusicToggle(sec, "music_melody", "Melody", "The arpeggio and the bells.");
         MusicToggle(sec, "music_rhythm", "Rhythm", "Bass and drums, in the beat styles.");
 
-        sec = Section(left, "Changing vibes");
-        Kit.Text(sec, "Change the vibe by itself", 9, muted: true);
+        sec = Section(left, "Feel");
+        Kit.Slider(sec, "Tempo", 0.5, 1.5, 0.05, Settings.Num("music_tempo", 1), v => MusicSet("music_tempo", Math.Round(v, 2)), v => Math.Abs(v - 1) < 0.01 ? "as designed" : $"{v * 100:0}%");
+        Kit.Slider(sec, "Space", 0, 1, 0.05, Settings.Num("music_space", 0.5), v => MusicSet("music_space", Math.Round(v, 2)),
+            v => v < 0.05 ? "dry" : v > 0.95 ? "a wash" : Math.Abs(v - 0.5) < 0.03 ? "as designed" : $"{v * 100:0}%");
+        Kit.Slider(sec, "Brightness", -1, 1, 0.05, Settings.Num("music_bright", 0), v => MusicSet("music_bright", Math.Round(v, 2)), v => Around(v, "darker", "brighter"));
+        Kit.Slider(sec, "Bass", -1, 1, 0.05, Settings.Num("music_bass", 0), v => MusicSet("music_bass", Math.Round(v, 2)), v => Around(v, "less", "more"));
+        Kit.Slider(sec, "Notes", 0.25, 2, 0.05, Settings.Num("music_notes", 1), v => MusicSet("music_notes", Math.Round(v, 2)),
+            v => Math.Abs(v - 1) < 0.03 ? "as designed" : v < 1 ? $"sparser ({v * 100:0}%)" : $"busier ({v * 100:0}%)");
+        Kit.Text(sec, "Notes: how often the arpeggio and the bells play.", 8, muted: true, wrap: 340);
+
+        sec = Section(right, "Harmony");
+        var keys = new List<(string, string)> { ("auto", "Any key (autoplay moves it)") };
+        for (int i = 0; i < 12; i++) keys.Add((i.ToString(), AmeliaLib.Keys[i]));
+        Kit.Text(sec, "Key", 9, muted: true);
+        Kit.Choice(sec, keys, Settings.Str("music_key", "auto"), v => MusicSet("music_key", v));
+        var modes = new List<(string, string)> { ("auto", "Any scale (autoplay moves it)"), ("0", "Phrygian (darkest)"), ("1", "Aeolian (minor)"), ("2", "Dorian"),
+            ("3", "Mixolydian"), ("4", "Ionian (major)"), ("5", "Lydian (brightest)") };
+        Kit.Text(sec, "Scale", 9, muted: true);
+        Kit.Choice(sec, modes, Settings.Str("music_mode", "auto"), v => MusicSet("music_mode", v));
+        Kit.Text(sec, "Chord changes", 9, muted: true);
+        Kit.Choice(sec, new List<(string, string)> { ("", "As the palette has them"), ("128", "Slow"), ("64", "Unhurried"), ("32", "Lively"), ("16", "Quick") },
+            Settings.S["music_chords"] is JsonValue cv && cv.TryGetValue(out double cd) ? ((int)cd).ToString() : "",
+            v => { if (v == "") Settings.Remove("music_chords"); else Settings.Set("music_chords", int.Parse(v)); MusicApplyLater(); });
+        Kit.Text(sec, "Swing (the beat styles)", 9, muted: true);
+        Kit.Choice(sec, new List<(string, string)> { ("", "As the palette has it"), ("0", "Straight"), ("0.1", "A little"), ("0.2", "Swung"), ("0.33", "Shuffle") },
+            Settings.S["music_swing"] is JsonValue sv && sv.TryGetValue(out double sd) ? F2(sd) : "",
+            v => { if (v == "") Settings.Remove("music_swing"); else Settings.Set("music_swing", double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); MusicApplyLater(); });
+        MusicToggle(sec, "music_autoplay", "Let it change by itself", "Every minute or two: a new chord colour, a part resting, a sound swapped (and the key, unless you chose one).");
+        MusicToggle(sec, "music_typing", "Busier while you type", "The beat styles pick up while you work and settle down when you stop.");
+
+        sec = Section(right, "Listening");
+        Kit.Text(sec, "Sleep timer", 9, muted: true);
+        int left0 = app.Music.SleepMinutesLeft;
+        Kit.Choice(sec, Music.SleepChoices, "0", v => app.Music.SetSleep(int.Parse(v)));
+        Kit.Text(sec, "Fades out and stops the music. Just for now; it isn't saved.", 8, muted: true, wrap: 340);
+        MusicToggle(sec, "music_widget", "Music controls by the trash can", "A small mixer: mute, volume and the vibe, without opening the Den. Right-click it for this tab.");
+    }
+
+    static string F2(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    void MusicApplyLater() { app.Music.Apply(); noteSaveAt = Clock.Now + 1; }
+
+    void ChangesPage(VBoxContainer body)
+    {
+        TwoCols(body, out var left, out var right);
+        var sec = Section(left, "Changing palettes");
+        Kit.Choice(sec, Music.Transitions.ToList(), Settings.Str("music_transition", "crossfade"), v => { Settings.Set("music_transition", v); noteSaveAt = Clock.Now + 1; });
+        Kit.Text(sec, "How one palette (or piece) turns into the next: a crossfade, a tape stop, a filter sweep that closes the old one and opens the new, or a fade out and in.", 8, muted: true, wrap: 340);
+        sec = Section(left, "Change the vibe by itself");
         var sr = Kit.Row(sec, 6);
         Kit.Choice(sr, Music.ShuffleEvery, Settings.Str("music_shuffle", "off"), v => { Settings.Set("music_shuffle", v); noteSaveAt = Clock.Now + 1; });
         Kit.Choice(sr, Music.ShufflePools, Settings.Str("music_shuffle_pool", "all"), v => { Settings.Set("music_shuffle_pool", v); noteSaveAt = Clock.Now + 1; });
-        Kit.Text(sec, "A new palette or preset every so often, with the same smooth change. Not while Follow the weather is on.", 8, muted: true, wrap: 340);
-        Kit.Text(sec, "Vibes for times and tasks", 10, true);
+        Kit.Text(sec, "A new palette or preset every so often. Not while Follow the weather is on.", 8, muted: true, wrap: 340);
+        sec = Section(right, "Vibes for times and tasks");
         Kit.Text(sec, "The first rule that matches wins, over the weather and the shuffle. Picking a vibe yourself takes over until that rule is over.", 8, muted: true, wrap: 340);
         rulesBox = new VBoxContainer();
         rulesBox.AddThemeConstantOverride("separation", Kit.Px(8));
         sec.AddChild(rulesBox);
         BuildRules();
+    }
 
-        sec = Section(right, "Feel");
-        Kit.Slider(sec, "Tempo", 0.5, 1.5, 0.05, Settings.Num("music_tempo", 1), v => MusicSet("music_tempo", Math.Round(v, 2)), v => $"{v * 100:0}%");
-        Kit.Slider(sec, "Space", 0, 1, 0.05, Settings.Num("music_space", 0.5), v => MusicSet("music_space", Math.Round(v, 2)),
-            v => v < 0.05 ? "dry" : v > 0.95 ? "a wash" : Math.Abs(v - 0.5) < 0.03 ? "as designed" : $"{v * 100:0}%");
-        Kit.Toggle(sec, "Follow the weather", app.Music.FollowsWeather, on => { app.Music.SetFollowWeather(on); RebuildStyle(); noteSaveAt = Clock.Now + 1; },
-            "The sky picks the palette (rain, snow, fog, heat, night), warmer weather is brighter and a little quicker, damp weather brings more reverb and rain or wind in the air, and a change in the weather rings the bells. Picking a style yourself turns this off.", 300);
-        MusicToggle(sec, "music_typing", "Busier while you type", "The beat styles pick up while you work and settle down when you stop.");
-        MusicToggle(sec, "music_autoplay", "Let it change by itself", "Every minute or two: a new chord colour, a key change, a part resting.");
-
-        sec = Section(right, "Sound effects");
+    void EffectsPage(VBoxContainer body)
+    {
+        TwoCols(body, out var left, out var right);
+        var sec = Section(left, "Sound effects");
         MusicToggle(sec, "sfx", "Play sound effects");
         Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("sfx_volume", 0.5), v => { Settings.Set("sfx_volume", Math.Round(v, 2)); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
         MusicToggle(sec, "sfx_pests", "Pests", "Petting, picking up and landing, the trash can, crunching snacks, crows.");
         MusicToggle(sec, "sfx_bubbles", "Speech bubbles", "A soft pop when a pest starts to talk.");
         MusicToggle(sec, "sfx_alerts", "Reminders and rewards", "A chime for reminders, a blip when you earn a snack.");
-        MusicToggle(sec, "sfx_weather", "Rain and wind", "Plays with the weather on screen: heavier rain is louder, and the wind swells with the gusts.");
-        Kit.Slider(sec, "Rain and wind volume", 0, 1, 0.05, Settings.Num("sfx_weather_volume", 0.5), v => { Settings.Set("sfx_weather_volume", Math.Round(v, 2)); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
         var tr = Kit.Row(sec, 6);
         Kit.Pill(tr, "Try one", () => app.Sfx.Play(Rng.Pick(new[] { "pet", "squeak", "rattle", "chime", "caw", "crunch" })), "ghost", small: true);
         Kit.Text(sec, "Notes are in the music's key while it plays.", 8, muted: true);
-
-        var credit = Kit.Card(right, 14);
-        var engine = Kit.Text(credit, "", 8, muted: true, wrap: 340);
-        refreshers.Add(() => engine.Text = AmeliaLib.Available
-            ? "Music by AMELIA's engine: the AmbientAMY firmware 0.7.9 (amelia.fuzzlab.net) on the AMY synthesizer by shorepine. Both MIT licensed."
-            : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
-        Advanced(inner);
-        return sc;
+        sec = Section(right, "Weather sounds");
+        MusicToggle(sec, "sfx_weather", "Rain and wind", "Plays with the weather on screen: heavier rain is louder, and the wind swells with the gusts.");
+        Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("sfx_weather_volume", 0.5), v => { Settings.Set("sfx_weather_volume", Math.Round(v, 2)); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
     }
 
     VBoxContainer styleBox, rulesBox;
@@ -877,40 +974,28 @@ public sealed class PestDen
     public static bool advOpen;
     static string advVoice = "pad";
 
-    void Advanced(VBoxContainer inner)
+    void VoicesPage(VBoxContainer body)
     {
-        var card = Kit.Card(inner, 14);
-        var head = Kit.Row(card, 10);
-        Kit.Text(head, "Advanced", 12, true);
-        var gapH = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        head.AddChild(gapH);
-        var body = new VBoxContainer { Visible = advOpen };
-        body.AddThemeConstantOverride("separation", Kit.Px(8));
-        Button toggle = null;
-        toggle = Kit.Pill(head, advOpen ? "Hide" : "Show", () => { advOpen = !advOpen; body.Visible = advOpen; toggle.Text = advOpen ? "Hide" : "Show"; }, "ghost", small: true);
-        card.AddChild(body);
         if (!AmeliaLib.Available) { Kit.Text(body, "These need AMELIA's engine (amelia.dll next to the app).", 9, muted: true); return; }
-
-        TwoCols(body, out var l, out var r);
-        Segmented(l, "Changing palettes", Music.Transitions, Settings.Str("music_transition", "crossfade"), v => { Settings.Set("music_transition", v); noteSaveAt = Clock.Now + 1; });
-        Kit.Text(l, "How one palette (or piece) turns into the next: crossfade, a tape stop, a filter sweep that closes the old one and opens the new, or a fade out and in.", 8, muted: true, wrap: 340);
-        Kit.Text(r, "Composition", 9, muted: true);
+        var card = Kit.Card(body, 14);
+        TwoCols(card, out var l, out var r);
+        Kit.Text(l, "Composition", 9, muted: true);
         var comps = new List<(string, string)> { ("palette", "Same as the palette") };
         for (int i = 0; i < Music.Compositions.Length; i++) comps.Add((i.ToString(), Music.Compositions[i]));
-        Kit.Choice(r, comps, Settings.Str("music_compose", "palette"), v => MusicSet("music_compose", v));
+        Kit.Choice(l, comps, Settings.Str("music_compose", "palette"), v => MusicSet("music_compose", v));
         Kit.Text(r, "Like AMELIA's STYLE and PAL buttons: the Style above picks the sounds, this picks what they play. Groove on Glass, Lo-Fi on the Organ, Epic on Kalimba...", 8, muted: true, wrap: 340);
 
-        Segmented(body, "Voice", Music.Voices.Select(v => (v.id, v.name)).ToArray(), advVoice, v => { advVoice = v; BuildVoice(voiceBox); });
+        Segmented(card, "Voice", Music.Voices.Select(v => (v.id, v.name)).ToArray(), advVoice, v => { advVoice = v; BuildVoice(voiceBox); });
         voiceBox = new VBoxContainer();
         voiceBox.AddThemeConstantOverride("separation", Kit.Px(6));
-        body.AddChild(voiceBox);
+        card.AddChild(voiceBox);
         BuildVoice(voiceBox);
-        var resets = Kit.Row(body, 6);
+        var resets = Kit.Row(card, 6);
         Kit.Pill(resets, "Reset this voice", () => { app.Music.ResetVoices(advVoice); noteSaveAt = Clock.Now + 0.5; BuildVoice(voiceBox); }, "ghost", small: true);
         Kit.Pill(resets, "Reset all voices", () => { app.Music.ResetVoices(); noteSaveAt = Clock.Now + 0.5; BuildVoice(voiceBox); }, "ghost", small: true);
 
         // presets: remember what you've set up
-        var pc = Kit.Card(body, 10, Look.T.Soft);
+        var pc = Kit.Card(body, 12);
         Kit.Text(pc, "Your presets", 10, true);
         Kit.Text(pc, "Keeps the palette (or Follow the weather), the composition, every voice's level, sound and shaping, the tempo and the space. Presets join the Style menu and the mixer by the can.", 8, muted: true, wrap: 700);
         presetRow = Kit.Row(pc, 8);

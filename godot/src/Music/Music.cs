@@ -29,7 +29,7 @@ public sealed class Music
     double nextRoom, nextState, weatherSettled, shapeFlushAt;
     float energy = 0.5f;
     string lastKey;
-    bool muted;
+    bool muted, sleeping;
     float gain = 1;                   // for muting from the can: a short fade, the music keeps going underneath
     (int key, int mode, int style, int palette, float bpm, string name) state;
     public string EngineName => player == null ? "off" : amelia ? "AMELIA" : "Ambient Machine";
@@ -79,17 +79,9 @@ public sealed class Music
         var p = ps[i].p;
         if (appliedPreset != style)
         {
-            if (appliedPreset == null)                          // keep what you had, for when the preset is done
-                presetBackup = new JsonObject
-                {
-                    ["compose"] = Settings.Str("music_compose", "palette"), ["voice"] = Settings.Obj("music_voice").DeepClone(),
-                    ["tempo"] = Settings.Num("music_tempo", 1), ["space"] = Settings.Num("music_space", 0.5),
-                };
+            if (appliedPreset == null) presetBackup = Snapshot();   // keep what you had, for when the preset is done
             appliedPreset = style;
-            Settings.Set("music_compose", p["compose"]?.GetValue<string>() ?? "palette");
-            Settings.SetNode("music_voice", p["voice"] is JsonObject v ? (JsonObject)v.DeepClone() : new JsonObject());
-            if (p["tempo"] is JsonValue t && t.TryGetValue(out double td)) Settings.Set("music_tempo", td);
-            if (p["space"] is JsonValue sp && sp.TryGetValue(out double sd)) Settings.Set("music_space", sd);
+            Restore(PresetSettings(p));
             shapeFlushAt = 0;
         }
         return p["style"]?.GetValue<string>() ?? "weather";
@@ -98,6 +90,39 @@ public sealed class Music
     string appliedPreset;
     JsonObject presetBackup;
 
+    /// <summary>What a preset keeps (besides the palette): the setting names, as saved.</summary>
+    static readonly string[] PresetKeys = { "music_compose", "music_voice", "music_tempo", "music_space", "music_bright", "music_bass",
+        "music_notes", "music_key", "music_mode", "music_swing", "music_chords" };
+
+    static JsonObject Snapshot()
+    {
+        var o = new JsonObject();
+        foreach (var k in PresetKeys) if (Settings.S[k] is { } n) o[k] = n.DeepClone();
+        return o;
+    }
+
+    /// <summary>Puts a snapshot back: what it has is set, what it lacks goes back to the default.</summary>
+    static void Restore(JsonObject o)
+    {
+        foreach (var k in PresetKeys)
+        {
+            if (o[k] is { } n) Settings.SetNode(k, n.DeepClone());
+            else Settings.Remove(k);
+        }
+    }
+
+    /// <summary>Old presets (before the snapshot format) used short names.</summary>
+    static JsonObject PresetSettings(JsonObject p)
+    {
+        if (p["settings"] is JsonObject s) return s;
+        var o = new JsonObject();
+        if (p["compose"] is { } c) o["music_compose"] = c.DeepClone();
+        if (p["voice"] is { } v) o["music_voice"] = v.DeepClone();
+        if (p["tempo"] is { } t) o["music_tempo"] = t.DeepClone();
+        if (p["space"] is { } sp) o["music_space"] = sp.DeepClone();
+        return o;
+    }
+
     /// <summary>Out of a preset (to a palette, the weather's choice, a rule's or the shuffle's): what you had before comes back.</summary>
     void LeavePreset()
     {
@@ -105,10 +130,7 @@ public sealed class Music
         appliedPreset = null;
         if (presetBackup is not { } b) return;
         presetBackup = null;
-        Settings.Set("music_compose", b["compose"]?.GetValue<string>() ?? "palette");
-        Settings.SetNode("music_voice", b["voice"] is JsonObject v ? (JsonObject)v.DeepClone() : new JsonObject());
-        Settings.Set("music_tempo", b["tempo"]?.GetValue<double>() ?? 1);
-        Settings.Set("music_space", b["space"]?.GetValue<double>() ?? 0.5);
+        Restore(b);
         shapeFlushAt = 0;
     }
 
@@ -238,12 +260,7 @@ public sealed class Music
         string baseStyle = BaseStyle();
         if (!(Settings.S["music_presets"] is JsonArray a)) { a = new JsonArray(); Settings.SetNode("music_presets", a); }
         name = string.IsNullOrWhiteSpace(name) ? $"My preset {a.Count + 1}" : name.Trim();
-        a.Add(new JsonObject
-        {
-            ["name"] = name, ["style"] = baseStyle, ["compose"] = Settings.Str("music_compose", "palette"),
-            ["voice"] = Settings.Obj("music_voice").DeepClone(),
-            ["tempo"] = Settings.Num("music_tempo", 1), ["space"] = Settings.Num("music_space", 0.5),
-        });
+        a.Add(new JsonObject { ["name"] = name, ["style"] = baseStyle, ["settings"] = Snapshot() });
         string id = "u:" + (a.Count - 1);
         Settings.Set("music_style", id);
         appliedPreset = id;                                     // it's what's playing already: nothing to put back
@@ -317,6 +334,14 @@ public sealed class Music
 
     static float Volume() => Mathf.LinearToDb(Mathf.Pow(Math.Max(0.001f, Settings.F("music_volume", 0.5f)), 1.5f));
 
+    // ---------------------------------------------------------------- sleep timer
+    double sleepAt;
+    public static readonly (string id, string label)[] SleepChoices = { ("0", "Off"), ("15", "15 minutes"), ("30", "30 minutes"), ("60", "1 hour"), ("90", "1½ hours"), ("120", "2 hours") };
+
+    /// <summary>Stop the music after this many minutes (0: no timer). Not saved: it's for this sitting.</summary>
+    public void SetSleep(int minutes) { sleepAt = minutes > 0 ? Clock.Now + minutes * 60 : 0; Main.Event("music sleep timer " + minutes); }
+    public int SleepMinutesLeft => sleepAt > 0 ? (int)Math.Ceiling((sleepAt - Clock.Now) / 60) : 0;
+
     public void SetMuted(bool on)
     {
         Settings.Set("music_muted", on);
@@ -359,7 +384,7 @@ public sealed class Music
     {
         player?.Stop();
         player?.QueueFree();
-        player = null; pb = null; classic = null; tail = null;
+        player = null; pb = null; classic = null; tail = null; sleeping = false; sleepAt = 0;
         if (amelia) { AmeliaLib.amelia_stop(); amelia = false; }
     }
 
@@ -447,6 +472,21 @@ public sealed class Music
         Exec($"route 4 in2 rev.lvl {F(Math.Min(1, 0.25 * k))} {F(Math.Min(1, 0.9 * k))}");
         Exec($"set echo.lvl {F(Math.Min(1, 0.45 * k))}");
         Exec($"set chorus.lvl {F(Math.Min(1, 0.35 * k))}");
+        // the Sound page's extras: brightness and bass (EQ), how many notes, swing, how often chords change, key and scale
+        double bright = Math.Clamp(Settings.Num("music_bright", 0), -1, 1), bass = Math.Clamp(Settings.Num("music_bass", 0), -1, 1);
+        Exec($"set eq.hi {F(8 * bright)}");
+        Exec($"set eq.mid {F(2 * bright)}");
+        Exec($"set eq.lo {F(Math.Min(6, 8 * bass))}");
+        double notes = Math.Clamp(Settings.Num("music_notes", 1), 0.25, 2);
+        Exec($"route 3 driftB arp.dens {F(Math.Min(1, 0.35 * notes))} {F(Math.Min(1, 0.9 * notes))}");
+        Exec($"route 5 in3 bell.dens {F(Math.Min(0.3, 0.015 * notes))} {F(Math.Min(0.3, 0.16 * notes))}");
+        if (Settings.S["music_swing"] is JsonValue sw && sw.TryGetValue(out double swing)) Exec($"set beat.swing {F(Math.Clamp(swing, 0, 0.5))}");
+        if (Settings.S["music_chords"] is JsonValue cl && cl.TryGetValue(out double chordLen)) Exec($"set chord.len {(int)Math.Clamp(chordLen, 16, 256)}");
+        string key = Settings.Str("music_key", "auto"), mode = Settings.Str("music_mode", "auto");
+        if (key != "auto") Exec($"set key {key}");
+        if (mode != "auto") Exec($"set mode {mode}");
+        Exec($"set auto.keys {(key == "auto" && mode == "auto" ? 1 : 0)}");      // a key you chose stays put
+
         // the beat styles get busier while you work (instead of drifting by themselves)
         if (Settings.Bool("music_typing")) Exec("route 8 in4 energy 0.2 0.9");
         else Exec("route 8 driftB energy 0.25 0.85");
@@ -776,6 +816,17 @@ public sealed class Music
         return $"{pal}  ·  {AmeliaLib.Keys[Math.Clamp(s.key, 0, 11)]} {AmeliaLib.ModeNames[Math.Clamp(s.mode, 0, 5)]}  ·  {s.bpm:0} BPM";
     }
 
+    /// <summary>Key, scale and tempo (and the sleep timer), for under the name.</summary>
+    public string Details()
+    {
+        if (player == null) return "";
+        string d = amelia ? $"{AmeliaLib.Keys[Math.Clamp(state.key, 0, 11)]} {AmeliaLib.ModeNames[Math.Clamp(state.mode, 0, 5)]}  ·  {state.bpm:0} BPM"
+                          : classic.Describe();
+        if (Reason.Length > 0) d += $"  ·  {Reason}";
+        if (SleepMinutesLeft > 0) d += $"  ·  stops in {SleepMinutesLeft} min";
+        return d;
+    }
+
     /// <summary>A short name for what's playing (the can's music controls).</summary>
     public string ShortName()
     {
@@ -814,6 +865,11 @@ public sealed class Music
         }
         else classic.Muted = app.Snoozed();
         Drift(now);
+        if (sleepAt > 0 && now >= sleepAt)                      // the sleep timer: fade out, then off
+        {
+            if (gain <= 0.001f) { sleepAt = 0; Settings.Set("music", false); Settings.Save(); app.SettingsChanged(); Main.Event("music slept"); }
+            else if (!sleeping) { sleeping = true; }
+        }
         int n = pb.GetFramesAvailable();
         if (n > 0)
         {
@@ -823,7 +879,8 @@ public sealed class Music
             {
                 MixTransition(buf, got);
                 bool call = app.Stream?.CallQuietSound ?? false;
-                float target = Muted ? 0 : call ? 0 : 1, step = 1f / ((call ? 1.5f : 0.25f) * Rate);     // a call: a slower fade
+                bool slow = call || sleeping;
+                float target = Muted || call || sleeping ? 0 : 1, step = 1f / ((sleeping ? 8f : slow ? 1.5f : 0.25f) * Rate);   // a call, the sleep timer: slower fades
                 float pk = 0;
                 for (int i = 0; i < got; i++)
                 {
@@ -858,7 +915,9 @@ public sealed class Music
     public object Status() => player == null ? null : new Dictionary<string, object>
     {
         ["playing"] = player.Playing, ["engine"] = EngineName, ["piece"] = NowPlaying(), ["style"] = appliedStyle,
-        ["compose"] = appliedCompose, ["muted"] = Muted, ["reason"] = Reason, ["transition"] = tail != null ? transKind : null,
+        ["compose"] = appliedCompose, ["muted"] = Muted, ["reason"] = Reason, ["sleep_left"] = SleepMinutesLeft,
+        ["eq"] = new[] { AmeliaLib.Available && amelia ? AmeliaLib.amelia_param("eq.lo") : 0, AmeliaLib.Available && amelia ? AmeliaLib.amelia_param("eq.hi") : 0 },
+        ["key"] = state.key, ["mode"] = state.mode, ["transition"] = tail != null ? transKind : null,
         ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
     };
 }

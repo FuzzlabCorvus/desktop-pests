@@ -3,23 +3,19 @@ using Godot;
 
 namespace DesktopPests;
 
-/// <summary>A little DJ mixer standing beside the trash can, about its size. Along the top, the master controls:
-/// mute, the previous and next style, a new piece. Below them a voice selector (pad, arpeggio, bells, drone, bass,
-/// air, drums) and that voice's level fader and tone knob (its filter), with a level meter between them. Drag the
-/// fader or the knob (double-click to put it back as designed); a label above shows what changed. Shown while the
-/// music is on, or while the pointer is near the can; right-click opens the Den's Music tab.</summary>
+/// <summary>A small mixer standing beside the trash can, about half its height. Top row: mute, and the vibe that's
+/// playing between ‹ and › (click the name for a menu of every palette and preset, Follow the weather and a new
+/// piece). Bottom row: the master volume (drag; double-click for 50 %) with the music's level moving inside its
+/// track, and a new piece. A label pops up above for a moment when something changes. Shown while the music is on,
+/// or while the pointer is near the can; right-click opens the Den's Music tab.</summary>
 public sealed class MusicDock : Thing
 {
     readonly App app;
     readonly MixerNode n;
-    string press;                                  // what the press started on
-    float dragY, dragFrom;
-    double labelUntil, nearUntil;
+    string press;
+    double labelUntil, nearUntil, meterAt;
     string label = "";
     float meter;
-    double meterAt;
-
-    static readonly string[] Short = { "PAD", "ARP", "BELLS", "DRONE", "BASS", "AIR", "DRUMS" };
 
     public MusicDock(App app) : base(0, 0)
     {
@@ -31,30 +27,18 @@ public sealed class MusicDock : Thing
         Node.Visible = false;
         Visible = false;
         OnPress = Press;
-        OnMotion = Drag;
+        OnMotion = p => { if (press == "volume") SetVolume(n.VolumeAt(Local(p).X)); };
         OnRelease = Release;
         OnDouble = p =>
         {
-            string r = n.RegionAt(Local(p));
-            if (r == "fader") { app.Music.SetVoice(Voice.id, "lvl", null); Say($"{Voice.name}: level as designed"); Settings.Save(); }
-            else if (r == "knob" && Voice.synth > 0) { app.Music.SetVoice(Voice.id, "cut", null); Say($"{Voice.name}: tone as designed"); Settings.Save(); }
+            if (n.RegionAt(Local(p)) == "volume") { SetVolume(0.5); Settings.Save(); }
             else Press(p);
         };
         OnRight = p => app.Den.Open("music");
     }
 
-    int VoiceIndex
-    {
-        get => Math.Clamp(Settings.Int("music_dock_voice"), 0, Music.Voices.Length - 1);
-        set { Settings.Set("music_dock_voice", (value + Music.Voices.Length) % Music.Voices.Length); Settings.Save(); }
-    }
-
-    (string id, string name, int synth, string lvl, string snd) Voice => Music.Voices[VoiceIndex];
-
     Vector2 Local(Vector2 screen) => new(screen.X - X, screen.Y - Y);
-
     public override bool Hit(Vector2 s) => Visible && s.X >= X && s.Y >= Y && s.X < X + W && s.Y < Y + H;
-
     void Say(string text, double secs = 2.5) { label = text; labelUntil = Clock.Now + secs; }
 
     void EnsureOn()
@@ -65,49 +49,25 @@ public sealed class MusicDock : Thing
         app.SettingsChanged();
     }
 
-    static double Level(string voice) => Music.VoiceValue(voice, "lvl") ?? 1;
-    static double ToneU(string voice) => Math.Log(Math.Max(1e-3, Music.VoiceValue(voice, "cut") ?? 1)) / Math.Log(4);   // -1..1: x0.25..x4
+    void SetVolume(double v)
+    {
+        v = Math.Round(Math.Clamp(v, 0, 1), 2);
+        Settings.Set("music_volume", v);
+        app.Music.Apply();
+        Say($"Volume {v * 100:0}%", 1.5);
+    }
 
     void Press(Vector2 p)
     {
         press = n.RegionAt(Local(p));
-        dragY = p.Y;
-        if (press == "fader")
-        {
-            var v = Voice;
-            SetLevel(v.id, n.FaderValue(Local(p).Y));               // a press on the track jumps there
-            dragFrom = (float)Level(v.id);
-        }
-        else if (press == "knob") dragFrom = (float)ToneU(Voice.id);
-    }
-
-    void SetLevel(string voice, double x)
-    {
-        x = Math.Clamp(x, 0, 1.5);
-        if (Math.Abs(x - 1) < 0.04) x = 1;                          // a detent at "as designed"
-        app.Music.SetVoice(voice, "lvl", x == 1 ? null : x);
-        Say($"{Voice.name} level {(x == 1 ? "as designed" : $"{x * 100:0}%")}", 1.5);
-    }
-
-    void Drag(Vector2 p)
-    {
-        var v = Voice;
-        if (press == "fader") SetLevel(v.id, dragFrom + (dragY - p.Y) / Math.Max(1, n.FaderLen) * 1.5);
-        else if (press == "knob" && v.synth > 0)
-        {
-            double u = Math.Clamp(dragFrom + (dragY - p.Y) / (n.H * 0.8), -1, 1);
-            if (Math.Abs(u) < 0.06) u = 0;
-            double m = Math.Pow(4, u);
-            app.Music.SetVoice(v.id, "cut", u == 0 ? null : m);
-            Say($"{v.name} tone {(u == 0 ? "as designed" : u < 0 ? $"darker (x{m:0.##})" : $"brighter (x{m:0.##})")}", 1.5);
-        }
+        if (press == "volume") SetVolume(n.VolumeAt(Local(p).X));
     }
 
     void Release(Vector2 p)
     {
         string was = press;
         press = null;
-        if (was is "fader" or "knob") { Settings.Save(); return; }
+        if (was == "volume") { Settings.Save(); app.Den.Refresh(); return; }
         if (was == null || n.RegionAt(Local(p)) != was) return;
         Main.Event("music dock " + was);
         switch (was)
@@ -119,10 +79,39 @@ public sealed class MusicDock : Thing
             case "prev": EnsureOn(); app.Music.SetMuted(false); app.Music.StepStyle(-1); Say(app.Music.ShortName()); break;
             case "next": EnsureOn(); app.Music.SetMuted(false); app.Music.StepStyle(+1); Say(app.Music.ShortName()); break;
             case "new": EnsureOn(); app.Music.NewPiece(); Say("A new piece"); break;
-            case "vprev": VoiceIndex--; Say(Voice.name, 1.5); break;
-            case "vnext": case "vname": VoiceIndex++; Say(Voice.name, 1.5); break;
+            case "name": VibeMenu(); break;
         }
         app.Den.Refresh();
+    }
+
+    /// <summary>Every palette and preset, Follow the weather, a new piece, the Music tab.</summary>
+    void VibeMenu()
+    {
+        var m = new MenuBuilder();
+        m.Check("Follow the weather", app.Music.FollowsWeather, on => { EnsureOn(); app.Music.SetFollowWeather(on); Say(app.Music.ShortName()); app.Den.Refresh(); });
+        string shown = app.Music.StyleShown();
+        var choices = app.Music.StyleChoices();
+        m.Label("Palettes");
+        foreach (var (id, lab) in choices)
+        {
+            if (id.StartsWith("u:")) continue;
+            string i2 = id;
+            m.Radio(lab, id == shown && !app.Music.FollowsWeather, () => { EnsureOn(); app.Music.SetMuted(false); app.Music.SetStyle(i2); Say(app.Music.ShortName()); app.Den.Refresh(); });
+        }
+        if (choices.Exists(c => c.id.StartsWith("u:")))
+        {
+            m.Label("Your presets");
+            foreach (var (id, lab) in choices)
+            {
+                if (!id.StartsWith("u:")) continue;
+                string i2 = id;
+                m.Radio(lab, id == shown, () => { EnsureOn(); app.Music.SetMuted(false); app.Music.SetStyle(i2); Say(app.Music.ShortName()); app.Den.Refresh(); });
+            }
+        }
+        m.Sep();
+        m.Cmd("New piece", () => { EnsureOn(); app.Music.NewPiece(); Say("A new piece"); });
+        m.Cmd("Music settings...", () => app.Den.Open("music"));
+        app.Menu.Show(m, new Vector2(X, Y));
     }
 
     public void Update()
@@ -142,73 +131,63 @@ public sealed class MusicDock : Thing
         if (!show) { if (Visible) Hide(); return; }
         if (!Visible) Unhide();
 
-        // about the size of the can, standing on the same ground beside it
-        float h = Math.Max(84, can.Win.H), w = Math.Max(110, can.Win.W * 1.15f);
+        // about half the can's height, standing on the same ground beside it
+        float h = Math.Max(46, can.Win.H * 0.5f), w = Math.Max(124, can.Win.W * 1.05f);
         n.Layout(w, h);
         W = (int)w; H = (int)h;
         float x = can.X - W - Kit.Px(8);
         if (x < can.Area.L + 4) x = can.X + can.Win.W + Kit.Px(8);
-        float y = can.Y + can.Win.H - H;
-        Move(MathF.Round(x), MathF.Round(y));
+        Move(MathF.Round(x), MathF.Round(can.Y + can.Win.H - H));
 
-        var v = Voice;
         n.Off = !app.Music.Playing;
         n.MutedNow = app.Music.Muted;
         n.Hover = press ?? n.RegionAt(Local(cur));
         n.Label = now < labelUntil ? label : null;
-        n.VoiceName = Short[VoiceIndex];
-        n.LevelValue = (float)Level(v.id);
-        n.ToneU = (float)ToneU(v.id);
-        n.HasTone = v.synth > 0;
+        n.Name = app.Music.Playing ? app.Music.ShortName() : "Music off";
+        n.Volume = (float)Settings.Num("music_volume", 0.5);
         float pk = app.Music.Playing && !app.Music.Muted ? app.Music.Peak : 0;
         float db = pk > 1e-4f ? 20 * MathF.Log10(pk) : -60;
-        float target = Math.Clamp((db + 24) / 24, 0, 1);                // -24 dB .. full scale
-        meter = target > meter ? target : meter - (float)(1.2 * Math.Max(0.001, now - meterAt));   // fast up, slow down
+        float target = Math.Clamp((db + 24) / 24, 0, 1);                 // -24 dB .. full scale
+        meter = target > meter ? target : meter - (float)(1.2 * Math.Max(0.001, now - meterAt));
         meterAt = now;
-        n.Meter = Math.Max(0, meter);
-        n.QueueRedraw();                                            // the meter moves with the music
+        n.Meter = Math.Max(0, meter) * n.Volume;                         // after the volume, as you hear it
+        n.QueueRedraw();
     }
 }
 
-/// <summary>Draws the mixer, and knows where its parts are.</summary>
+/// <summary>Draws the mixer and knows where its parts are.</summary>
 public partial class MixerNode : Node2D
 {
     public float W, H;
-    public bool Off, MutedNow, HasTone;
-    public string Hover, Label, VoiceName = "PAD";
-    public float LevelValue = 1, ToneU, Meter;
-    Rect2 row1, row2, faderTrack, knobBox, meterBox;
-    float btn;
-    public float FaderLen => faderTrack.Size.Y;
+    public bool Off, MutedNow;
+    public string Hover, Label, Name = "";
+    public float Volume = 0.5f, Meter;
+    Rect2 mute, prev, name, next, track, newp;
 
     public void Layout(float w, float h)
     {
         W = w; H = h;
-        float u = h / 96f, pad = 5 * u;
-        row1 = new Rect2(pad, pad, w - 2 * pad, 20 * u);
-        btn = row1.Size.X / 4;
-        row2 = new Rect2(pad, row1.End.Y + 4 * u, w - 2 * pad, 15 * u);
-        float top3 = row2.End.Y + 5 * u, bot3 = h - pad - 9 * u;        // room for the small labels underneath
-        float colW = (w - 2 * pad) / 3;
-        faderTrack = new Rect2(pad + colW * 0.5f - 2 * u, top3 + 4 * u, 4 * u, bot3 - top3 - 8 * u);
-        meterBox = new Rect2(pad + colW * 1.5f - 5 * u, top3 + 2 * u, 10 * u, bot3 - top3 - 4 * u);
-        float kr = Math.Min(colW * 0.42f, (bot3 - top3) * 0.45f);
-        knobBox = new Rect2(pad + colW * 2.5f - kr, (top3 + bot3) / 2 - kr, kr * 2, kr * 2);
+        float u = h / 48f, pad = 4 * u, r1 = 22 * u, r2 = 16 * u;
+        float y1 = pad, y2 = h - pad - r2;
+        mute = new Rect2(pad, y1, r1, r1);
+        prev = new Rect2(mute.End.X + 2 * u, y1, 14 * u, r1);
+        next = new Rect2(w - pad - 14 * u, y1, 14 * u, r1);
+        name = new Rect2(prev.End.X, y1, next.Position.X - prev.End.X, r1);
+        newp = new Rect2(w - pad - r1, y2, r1, r2);
+        track = new Rect2(pad + 2 * u, y2, newp.Position.X - pad - 6 * u, r2);
     }
 
-    public double FaderValue(float y) => (faderTrack.End.Y - y) / Math.Max(1, faderTrack.Size.Y) * 1.5;
+    public double VolumeAt(float x) => (x - track.Position.X) / Math.Max(1, track.Size.X);
 
     public string RegionAt(Vector2 p)
     {
         if (p.X < 0 || p.Y < 0 || p.X >= W || p.Y >= H) return null;
-        if (row1.HasPoint(p)) return Math.Clamp((int)((p.X - row1.Position.X) / btn), 0, 3) switch { 0 => "mute", 1 => "prev", 2 => "next", _ => "new" };
-        if (row2.HasPoint(p))
-        {
-            float aw = row2.Size.Y * 1.1f;
-            return p.X < row2.Position.X + aw ? "vprev" : p.X > row2.End.X - aw ? "vnext" : "vname";
-        }
-        if (faderTrack.Grow(W * 0.12f).HasPoint(p)) return "fader";
-        if (knobBox.Grow(W * 0.06f).HasPoint(p)) return "knob";
+        if (mute.HasPoint(p)) return "mute";
+        if (prev.HasPoint(p)) return "prev";
+        if (next.HasPoint(p)) return "next";
+        if (name.HasPoint(p)) return "name";
+        if (newp.HasPoint(p)) return "new";
+        if (track.Grow(H * 0.08f).HasPoint(p)) return "volume";
         return null;
     }
 
@@ -217,88 +196,43 @@ public partial class MixerNode : Node2D
         if (W <= 0) return;
         var (fill, edge, ink) = Look.Bubble;
         var accent = Look.T.Accent;
-        float u = H / 96f;
+        float u = H / 48f;
         var dim = new Color(ink, Off ? 0.45f : 1f);
-        // the case
         DrawRect(new Rect2(0, 0, W, H), edge);
         DrawRect(new Rect2(2, 2, W - 4, H - 4), fill);
-        DrawLine(new Vector2(4, row1.End.Y + 2 * u), new Vector2(W - 4, row1.End.Y + 2 * u), new Color(edge, 0.3f), 1);
-        DrawLine(new Vector2(4, row2.End.Y + 2.5f * u), new Vector2(W - 4, row2.End.Y + 2.5f * u), new Color(edge, 0.3f), 1);
+        void Hi(string id, Rect2 r) { if (Hover == id) DrawRect(r, new Color(ink, 0.12f)); }
 
-        // master row
-        for (int i = 0; i < 4; i++)
-        {
-            string id = i switch { 0 => "mute", 1 => "prev", 2 => "next", _ => "new" };
-            var r = new Rect2(row1.Position.X + i * btn, row1.Position.Y, btn, row1.Size.Y);
-            if (Hover == id) DrawRect(r.Grow(-1), new Color(ink, 0.12f));
-            if (i > 0) DrawLine(new Vector2(r.Position.X, r.Position.Y + 3), new Vector2(r.Position.X, r.End.Y - 3), new Color(edge, 0.3f), 1);
-            Icon(i, r.GetCenter(), Math.Min(btn, row1.Size.Y) * 0.22f, dim);
-        }
-
-        // voice selector
-        float aw = row2.Size.Y * 1.1f;
-        var lr = new Rect2(row2.Position, new Vector2(aw, row2.Size.Y));
-        var rr = new Rect2(row2.End.X - aw, row2.Position.Y, aw, row2.Size.Y);
-        if (Hover == "vprev") DrawRect(lr, new Color(ink, 0.12f));
-        if (Hover == "vnext") DrawRect(rr, new Color(ink, 0.12f));
-        if (Hover == "vname") DrawRect(new Rect2(lr.End.X, row2.Position.Y, rr.Position.X - lr.End.X, row2.Size.Y), new Color(ink, 0.08f));
-        float t = row2.Size.Y * 0.22f;
-        var c = lr.GetCenter(); DrawColoredPolygon(new[] { c + new Vector2(t, -t * 1.2f), c + new Vector2(t, t * 1.2f), c + new Vector2(-t, 0) }, ink);
-        c = rr.GetCenter(); DrawColoredPolygon(new[] { c + new Vector2(-t, -t * 1.2f), c + new Vector2(-t, t * 1.2f), c + new Vector2(t, 0) }, ink);
+        // mute
+        Hi("mute", mute);
+        Speaker(mute.GetCenter(), mute.Size.Y * 0.2f, dim);
+        // ‹ name ›
+        Hi("prev", prev); Hi("next", next); Hi("name", name);
+        float t = prev.Size.Y * 0.16f;
+        var c = prev.GetCenter(); DrawColoredPolygon(new[] { c + new Vector2(t, -t * 1.3f), c + new Vector2(t, t * 1.3f), c + new Vector2(-t, 0) }, dim);
+        c = next.GetCenter(); DrawColoredPolygon(new[] { c + new Vector2(-t, -t * 1.3f), c + new Vector2(-t, t * 1.3f), c + new Vector2(t, 0) }, dim);
         var f = Look.Bold;
-        int fs = Math.Max(8, (int)(row2.Size.Y * 0.62f));
-        var ts = f.GetStringSize(VoiceName, HorizontalAlignment.Left, -1, fs);
-        DrawString(f, new Vector2(row2.GetCenter().X - ts.X / 2, row2.Position.Y + (row2.Size.Y - ts.Y) / 2 + f.GetAscent(fs)), VoiceName, HorizontalAlignment.Left, -1, fs, ink);
+        int fs = Math.Max(8, (int)(10 * u));
+        string nm = Fit(f, Name, fs, name.Size.X - 6 * u);
+        var ts = f.GetStringSize(nm, HorizontalAlignment.Left, -1, fs);
+        DrawString(f, new Vector2(name.GetCenter().X - ts.X / 2, name.Position.Y + (name.Size.Y - ts.Y) / 2 + f.GetAscent(fs) - 1.5f * u), nm, HorizontalAlignment.Left, -1, fs, dim);
+        // a small caret under the name: it opens a menu
+        var cc = new Vector2(name.GetCenter().X, name.End.Y - 2.5f * u);
+        DrawColoredPolygon(new[] { cc + new Vector2(-2.5f * u, -1.5f * u), cc + new Vector2(2.5f * u, -1.5f * u), cc + new Vector2(0, 1f * u) }, new Color(ink, 0.45f));
 
-        // level fader: a track with marks, the "as designed" mark stronger, and the cap
-        var tr = faderTrack;
-        DrawRect(tr, new Color(edge, 0.55f));
-        for (int i = 0; i <= 6; i++)
-        {
-            float y = tr.End.Y - tr.Size.Y * i / 6f;
-            float len = i == 4 ? 7 * u : 4 * u;                         // 4/6 of 1.5 = 100 %
-            DrawLine(new Vector2(tr.End.X + 2 * u, y), new Vector2(tr.End.X + 2 * u + len, y), new Color(ink, i == 4 ? 0.7f : 0.3f), 1);
-        }
-        float cy = tr.End.Y - tr.Size.Y * Math.Clamp(LevelValue / 1.5f, 0, 1);
-        var cap = new Rect2(tr.GetCenter().X - 8 * u, cy - 4 * u, 16 * u, 8 * u);
+        // the volume: a track, the level moving inside it, the cap at the volume
+        var tr = new Rect2(track.Position.X, track.GetCenter().Y - 3 * u, track.Size.X, 6 * u);
+        DrawRect(tr, new Color(edge, 0.45f));
+        DrawRect(new Rect2(tr.Position, new Vector2(tr.Size.X * Math.Clamp(Meter, 0, 1), tr.Size.Y)), new Color(accent, 0.45f));
+        float cx = tr.Position.X + tr.Size.X * Math.Clamp(Volume, 0, 1);
+        var cap = new Rect2(cx - 3.5f * u, track.Position.Y, 7 * u, track.Size.Y);
         DrawRect(cap, edge);
-        DrawRect(cap.Grow(-1.5f), Hover == "fader" ? accent.Lightened(0.15f) : accent);
-        DrawLine(new Vector2(cap.Position.X + 2, cy), new Vector2(cap.End.X - 2, cy), new Color(Look.T.AccentInk, 0.8f), 1);
-
-        // meter: segments lit by the music's level
-        int segs = 8;
-        float sh = meterBox.Size.Y / segs;
-        float lit = Math.Clamp(Meter, 0, 1) * segs;
-        for (int i = 0; i < segs; i++)
-        {
-            var sr = new Rect2(meterBox.Position.X, meterBox.End.Y - (i + 1) * sh + 1, meterBox.Size.X, sh - 2);
-            bool on = i < lit;
-            var col = i >= segs - 2 ? accent : ink;
-            DrawRect(sr, new Color(col, on ? (i >= segs - 2 ? 1f : 0.75f) : 0.12f));
-        }
-
-        // tone knob: a dial from -135 to +135 degrees, a dot at "as designed"
-        var kc = knobBox.GetCenter();
-        float kr = knobBox.Size.X / 2;
-        var kcol = HasTone ? ink : new Color(ink, 0.3f);
-        DrawCircle(kc, kr, edge);
-        DrawCircle(kc, kr - 1.5f, Hover == "knob" && HasTone ? fill.Darkened(0.06f) : fill);
-        DrawArc(kc, kr + 3 * u, Mathf.DegToRad(135), Mathf.DegToRad(405), 24, new Color(ink, 0.25f), 1);
-        var top = kc + new Vector2(0, -(kr + 3 * u));
-        DrawCircle(top, 1.5f * u, new Color(ink, 0.6f));
-        float ang = Mathf.DegToRad(-90 + 135 * Math.Clamp(ToneU, -1, 1));
-        var tip = kc + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * (kr - 3 * u);
-        DrawLine(kc, tip, HasTone ? accent : kcol, 2.5f * u);
-
-        // labels under the controls
-        int ls = Math.Max(7, (int)(8 * u));
-        void Under(string s, float cx2, Color col)
-        {
-            var sz = f.GetStringSize(s, HorizontalAlignment.Left, -1, ls);
-            DrawString(f, new Vector2(cx2 - sz.X / 2, H - 4 * u - sz.Y + f.GetAscent(ls)), s, HorizontalAlignment.Left, -1, ls, col);
-        }
-        Under("LEVEL", tr.GetCenter().X + 2 * u, new Color(ink, 0.7f));
-        Under("TONE", kc.X, new Color(ink, HasTone ? 0.7f : 0.3f));
+        DrawRect(cap.Grow(-1.5f), Hover == "volume" ? accent.Lightened(0.15f) : accent);
+        // a new piece
+        Hi("new", newp);
+        var nc = newp.GetCenter(); float s = newp.Size.Y * 0.26f;
+        DrawArc(nc, s, 0.6f, 5.6f, 16, dim, 1.6f);
+        var tip = nc + new Vector2(MathF.Cos(0.6f), MathF.Sin(0.6f)) * s;
+        DrawColoredPolygon(new[] { tip + new Vector2(-s * 0.6f, -s * 0.1f), tip + new Vector2(s * 0.45f, -s * 0.45f), tip + new Vector2(s * 0.15f, s * 0.7f) }, dim);
 
         // what changed, for a moment, above
         if (!string.IsNullOrEmpty(Label))
@@ -313,33 +247,28 @@ public partial class MixerNode : Node2D
         }
     }
 
-    void Icon(int i, Vector2 c0, float s, Color col)
+    static string Fit(Font f, string s, int size, float width)
     {
-        switch (i)
+        if (f.GetStringSize(s, HorizontalAlignment.Left, -1, size).X <= width) return s;
+        while (s.Length > 1 && f.GetStringSize(s + "…", HorizontalAlignment.Left, -1, size).X > width) s = s[..^1];
+        return s.TrimEnd() + "…";
+    }
+
+    void Speaker(Vector2 c0, float s, Color col)
+    {
+        c0 -= new Vector2(s * 0.5f, 0);
+        DrawColoredPolygon(new[] { c0 + new Vector2(-s * 1.3f, -s * 0.5f), c0 + new Vector2(-s * 0.5f, -s * 0.5f), c0 + new Vector2(s * 0.4f, -s * 1.3f),
+                                   c0 + new Vector2(s * 0.4f, s * 1.3f), c0 + new Vector2(-s * 0.5f, s * 0.5f), c0 + new Vector2(-s * 1.3f, s * 0.5f) }, col);
+        if (Off || MutedNow)
         {
-            case 0:                                                     // speaker; crossed out when muted or off
-                c0 -= new Vector2(s * 0.5f, 0);
-                DrawColoredPolygon(new[] { c0 + new Vector2(-s * 1.3f, -s * 0.5f), c0 + new Vector2(-s * 0.5f, -s * 0.5f), c0 + new Vector2(s * 0.4f, -s * 1.3f),
-                                           c0 + new Vector2(s * 0.4f, s * 1.3f), c0 + new Vector2(-s * 0.5f, s * 0.5f), c0 + new Vector2(-s * 1.3f, s * 0.5f) }, col);
-                if (Off || MutedNow)
-                {
-                    var x0 = c0 + new Vector2(s * 1.0f, -s * 0.7f);
-                    DrawLine(x0, x0 + new Vector2(s * 1.4f, s * 1.4f), col, 2);
-                    DrawLine(x0 + new Vector2(0, s * 1.4f), x0 + new Vector2(s * 1.4f, 0), col, 2);
-                }
-                else
-                {
-                    DrawArc(c0 + new Vector2(s * 0.3f, 0), s * 1.0f, -0.9f, 0.9f, 8, col, 1.6f);
-                    DrawArc(c0 + new Vector2(s * 0.3f, 0), s * 1.7f, -0.9f, 0.9f, 10, col, 1.6f);
-                }
-                break;
-            case 1: DrawColoredPolygon(new[] { c0 + new Vector2(s, -s * 1.1f), c0 + new Vector2(s, s * 1.1f), c0 + new Vector2(-s, 0) }, col); break;
-            case 2: DrawColoredPolygon(new[] { c0 + new Vector2(-s, -s * 1.1f), c0 + new Vector2(-s, s * 1.1f), c0 + new Vector2(s, 0) }, col); break;
-            default:                                                    // a new piece: a circular arrow
-                DrawArc(c0, s * 1.2f, 0.6f, 5.6f, 16, col, 1.8f);
-                var tip = c0 + new Vector2(MathF.Cos(0.6f), MathF.Sin(0.6f)) * s * 1.2f;
-                DrawColoredPolygon(new[] { tip + new Vector2(-s * 0.7f, -s * 0.1f), tip + new Vector2(s * 0.5f, -s * 0.5f), tip + new Vector2(s * 0.2f, s * 0.8f) }, col);
-                break;
+            var x0 = c0 + new Vector2(s * 1.0f, -s * 0.7f);
+            DrawLine(x0, x0 + new Vector2(s * 1.4f, s * 1.4f), col, 2);
+            DrawLine(x0 + new Vector2(0, s * 1.4f), x0 + new Vector2(s * 1.4f, 0), col, 2);
+        }
+        else
+        {
+            DrawArc(c0 + new Vector2(s * 0.3f, 0), s * 1.0f, -0.9f, 0.9f, 8, col, 1.6f);
+            DrawArc(c0 + new Vector2(s * 0.3f, 0), s * 1.7f, -0.9f, 0.9f, 10, col, 1.6f);
         }
     }
 }

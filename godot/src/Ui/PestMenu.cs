@@ -260,8 +260,9 @@ public sealed class PestMenu
         Show(m, at);
     }
 
-    void Show(MenuBuilder m, Vector2 at)
+    public void Show(MenuBuilder m, Vector2 at)
     {
+        if (cur != m) { Close(); cur = m; }                  // one menu at a time (the mixer's too)
         var ov = app.Ovs.At(at.X, at.Y) ?? app.Ovs.List.FirstOrDefault();
         Node parent = ov != null ? ov.Win : app.Root;
         parent.AddChild(m.P);

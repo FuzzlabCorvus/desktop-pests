@@ -104,6 +104,7 @@ public static class Settings
     public static bool IsNull(string k) => S[k] == null;
     public static void Set(string k, object v) { S[k] = v == null ? null : JsonValue.Create(v); }
     public static void SetNode(string k, JsonNode v) => S[k] = v;
+    public static void Remove(string k) => S.Remove(k);
 
     public static List<string> StrList(string k)
     {

@@ -54,6 +54,7 @@ public partial class Main : Node2D
         if (Args.TryGetValue("music", out var mu)) { Settings.Set("music", mu != "0"); app.Music.Apply(); }
         if (Args.TryGetValue("music-style", out var ms)) { Settings.Set("music_style", ms); app.Music.Apply(); }
         if (Args.ContainsKey("music-advanced")) PestDen.advOpen = true;
+        if (Args.TryGetValue("music-page", out var mp)) PestDen.musicPage = mp;
         if (Args.TryGetValue("pests", out var ps))
         {
             foreach (var id in app.Critters.Keys.ToList()) app.RemoveCritter(id);
