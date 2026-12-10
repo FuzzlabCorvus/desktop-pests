@@ -886,7 +886,8 @@ class App:
         self.last_layer = now
         if now - getattr(self, "icon_zone_at", -99) > 15:      # where the desktop icons are (for the weather)
             self.icon_zone_at = now
-            self.icon_rects = desktop_icon_rects() if self.settings["clear_of_icons"] and self.sky.strips else None
+            want = self.settings["clear_of_icons"] and self.settings["weather"] != "off" and self.settings["weather_sky"]
+            self.icon_rects = desktop_icon_rects() if want else None
         if PREFS["topmost"]:
             return
         wins = []
