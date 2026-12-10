@@ -8,6 +8,10 @@
   the bottom-right of the main screen; a left-click on the tray icon wakes them; the notification you get when you
   snooze says how (and clicking it wakes them too); the right-click and tray menus put *Wake the pests up* first;
   and the Pest Den shows a banner with a *Wake them up* button.
+- **Fixed: clicking the tray icon could crash Desktop Pests.** The icon's click handler talked to the window toolkit
+  from inside Windows' own message callback, which isn't allowed and took the whole app down -- so the tray menu
+  (the main way back from a snooze, or when every pest is home) didn't work. Clicks are now handled by the app's
+  normal loop. Checked on real Windows 11 24H2 and Server 2022 desktops.
 - **Only one copy runs.** Starting Desktop Pests while it's already running (say, to get the pests back) no longer
   launches a second set: the running copy ends any snooze, brings everyone back if they'd all gone home, and opens
   the Pest Den.
