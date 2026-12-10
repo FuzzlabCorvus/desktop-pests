@@ -1,0 +1,44 @@
+name: Antivirus check
+# Builds the app two ways (PyInstaller's stock launcher, and one compiled from source here) and scans both with an
+# up-to-date Microsoft Defender, to see which one antivirus software objects to.
+on:
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Defender status and signatures
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion | Format-List
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate | Select-Object -Last 3
+          Get-MpComputerStatus | Select-Object AntivirusSignatureVersion,AntivirusSignatureLastUpdated | Format-List
+      - name: Build with the stock launcher
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          python tools/package.py version-file
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name DesktopPests --distpath C:\avscan\stock --workpath C:\avbuild\stock --icon pets/_trashcan/app.ico --version-file build/version_info.txt --add-data "pets;pets" --paths . --collect-submodules pestkit desktop_pests.pyw
+      - name: Build with a launcher compiled from source
+        shell: pwsh
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          python -m pip uninstall -y pyinstaller
+          python -m pip install --no-binary pyinstaller --no-cache-dir pyinstaller
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name DesktopPests --distpath C:\avscan\custom --workpath C:\avbuild\custom --icon pets/_trashcan/app.ico --version-file build/version_info.txt --add-data "pets;pets" --paths . --collect-submodules pestkit desktop_pests.pyw
+      - name: Scan both
+        shell: pwsh
+        run: |
+          foreach ($v in "stock", "custom") {
+            $exe = "C:\avscan\$v\DesktopPests\DesktopPests.exe"
+            "SCAN $v sha256=$((Get-FileHash $exe).Hash)"
+            & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "C:\avscan\$v" -DisableRemediation | ForEach-Object { "SCAN $v | $_" }
+            "SCAN $v exit=$LASTEXITCODE"
+          }
+          Get-MpThreatDetection | Format-List | Out-String | ForEach-Object { "THREATS $_" }
