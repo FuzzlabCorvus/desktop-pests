@@ -301,8 +301,15 @@ def foreground_covers(area):
     if not IS_WIN:
         return False
     try:
-        fr = window_frame(_user32.GetForegroundWindow())
-    except OSError:
+        hw = _user32.GetForegroundWindow()
+        if not hw:
+            return False
+        cls = ctypes.create_unicode_buffer(64)              # the window's type, never its title or contents
+        _user32.GetClassNameW(hw, cls, 64)
+        if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False                                    # that's the desktop or taskbar, not an app
+        fr = window_frame(hw)
+    except (OSError, AttributeError):
         return False
     if not fr:
         return False
