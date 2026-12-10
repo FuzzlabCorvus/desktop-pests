@@ -148,6 +148,8 @@ fullscreen app waits until you're back.
   fireflies), and near-camera particles -- a few big drops, flakes or leaves drifting past *in front of* your
   windows, which hide whenever the window you're using is maximised or full-screen.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
+- **Light or dark**: follows Windows' own light/dark setting, or pick one (Pest Den > Settings > Look).
+- **Splash screen**: the logo with *Release the Pests* and *Cancel* at startup; turn it off on the splash itself.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0-rc22
+
+- **A splash screen at startup** with the Desktop Pests logo (a little scene in your art style) and two buttons:
+  *Release the Pests* or *Cancel*. Nothing else appears until you choose. Enter and Esc work too, and a switch on
+  the splash (or Settings > Startup) turns it off.
+- **A proper entrance.** The pests no longer flash up in the top-left corner and then jump to the taskbar: the trash
+  can rattles and the ground pests hop out of it one by one, and birds fly in from the sky.
+- **Dark mode.** Pest Den > Settings > Look > Appearance: *Match Windows* (the default; it follows Windows' own
+  light/dark setting, live), *Light* or *Dark*. The Den, dialogs, menus and speech bubbles all switch. The Cyberpunk
+  style is always dark.
+- **A new right-click menu.** The old grey Windows menu with 25 items is now a themed menu, short and grouped: what
+  you can ask of this pest at the top (with its name and mood), then Pests, Weather, Trash & taskbar, Look & feel,
+  Where they live and Helpers as submenus. It works with the keyboard (arrows, Enter, Esc) and closes when you click
+  anywhere else. Checked on real Windows 11 and Server 2022 desktops.
+- Slim, themed scrollbars in the Pest Den instead of the grey Windows ones.
+- Settings has a new *Look* section: appearance, art style and size together.
+
 ## 1.0.0-rc21
 
 - **Softer rain.** Rain now falls as long, thin, faint streaks by default, closer to a real downpour seen through

@@ -27,6 +27,12 @@
 - [ ] Fullscreen YouTube, a fullscreen game, and a PowerPoint slideshow: pests duck out and come back.
 - [ ] Sleep and wake the PC. Unplug and replug a monitor.
 - [ ] Start with Windows: on, reboot, off.
+- [ ] Splash: shows on start with focus (Enter releases, Esc cancels and nothing else ever appears); the switch on
+      it turns it off for next time; nothing flashes in the top-left corner; pests hop out of the can one by one.
+- [ ] Dark mode: Windows Settings > Colours > Dark: the Den, menus and bubbles follow within ~5 seconds; Light and
+      Dark in Settings > Look pin it.
+- [ ] Right-click menu: opens by a pest, keyboard works, submenus open on hover, a click elsewhere closes it, and
+      it never goes off the edge of a monitor. Same from the tray icon.
 - [ ] Recycle Bin jokes: turn them on with a few deleted files and check the names come through.
 - [ ] Weather > Set my location: search a town, pick it, and check *Now: ...* appears in the Weather menu within
       a few seconds. Unplug the network: the menu says it couldn't reach the service and the pests carry on.

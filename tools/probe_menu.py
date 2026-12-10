@@ -116,7 +116,11 @@ app = subprocess.Popen([sys.executable, os.path.join(root, "desktop_pests.pyw")]
                        stdout=open(os.path.join(home, "out.log"), "w"), stderr=subprocess.STDOUT)
 time.sleep(7)
 pid = app.pid
-sp = [w for w in titled(pid, "Desktop Pests")]
+def splashes():         # the splash card: titled like the app and about 560 px wide (a hidden helper shares the title)
+    return [w for w in titled(pid, "Desktop Pests") if 400 < w[2][2] - w[2][0] < 800]
+
+
+sp = splashes()
 info["splash_shown"] = bool(sp)
 info["windows_during_splash"] = len(windows(pid))
 if sp:
@@ -129,7 +133,7 @@ if sp:
         time.sleep(0.5)
     key(0x0D)                                       # Enter = Release the Pests
 time.sleep(5)
-info["splash_gone"] = not titled(pid, "Desktop Pests")
+info["splash_gone"] = not splashes()
 sh = u.GetSystemMetrics(1)
 small = [w for w in windows(pid) if 30 < w[2][2] - w[2][0] < 400 and 30 < w[2][3] - w[2][1] < 300
          and w[2][1] > sh // 2]
