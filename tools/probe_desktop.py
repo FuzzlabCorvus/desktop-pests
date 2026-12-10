@@ -64,5 +64,16 @@ def check():
     app.root.destroy()
 
 
+def push_cloud():
+    """Put a cloud right over the icons, to prove it gets hidden there."""
+    for st in app.sky.strips:
+        for p in st["parts"]:
+            if p["t"] == "drift" and app.icon_zone:
+                p["x"] = app.icon_zone[0] - p["pw"] * 0.3
+                p["vx"] = 0.0
+                return
+
+
+app.root.after(6000, push_cloud)
 app.root.after(9000, check)
 app.root.mainloop()
