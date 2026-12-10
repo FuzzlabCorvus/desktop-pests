@@ -17,7 +17,8 @@ with open(os.path.join(cfg, "settings.json"), "w") as f:
 env = dict(os.environ, APPDATA=home)
 cmd = [sys.executable, os.path.join(root, "desktop_pests.pyw")]
 u = ctypes.windll.user32
-first = subprocess.Popen(cmd, env=env)
+log = open(os.path.join(home, "first.log"), "w")
+first = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
 time.sleep(8)
 info = {"first_running": first.poll() is None, "den_before": bool(u.FindWindowW(None, "Pest Den"))}
 t0 = time.time()
@@ -31,5 +32,10 @@ except subprocess.TimeoutExpired:
 time.sleep(2)
 info["den_after"] = bool(u.FindWindowW(None, "Pest Den"))
 info["first_still_running"] = first.poll() is None
+info["first_exit_code"] = first.poll()
 first.kill()
+log.close()
+info["first_output"] = open(os.path.join(home, "first.log")).read()[-1500:]
+errs = [os.path.join(dp, f) for dp, _, fs in os.walk(home) for f in fs if f.endswith(".log") and f != "first.log"]
+info["error_logs"] = {os.path.basename(e): open(e, errors="replace").read()[-1500:] for e in errs}
 print("INSTANCE " + json.dumps(info), flush=True)
