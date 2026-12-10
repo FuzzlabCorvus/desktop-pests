@@ -182,6 +182,9 @@ public partial class Main : Node2D
                 menu.SetItemText(0, $"Pet {pest.DisplayName}");
                 var at = (Vector2I)(cur + (Vector2)GetWindow().Position);
                 menu.Popup(new Rect2I(at, Vector2I.Zero));
+                if (Win32.IsWindows)     // the overlay never takes focus; the menu must, so Esc and clicks elsewhere close it
+                    Win32.SetForegroundWindow(new IntPtr(DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, menu.GetWindowId())));
+                menu.GrabFocus();
                 Log("menu opened");
             }
         }

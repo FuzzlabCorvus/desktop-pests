@@ -134,6 +134,9 @@ for name, extra in SETUPS:
     info.update({k: s.get(k) for k in ("fps", "renderer", "method", "window", "exstyle", "drops", "landed", "roofs")})
     img = ImageGrab.grab().convert("RGB")
     shot(name, img)
+    if name in ("compat-default", "forward-d3d12"):                  # full-size crops: the rain's real look
+        shot(name + "-rain", img.crop((0, 40, 300, 340)))
+        shot(name + "-roof", img.crop((TW[0] - 20, TW[1] - 60, TW[0] + 280, TW[1] + 40)))
     wx, wy = (s.get("window") or [0, 0])[:2]
     # see-through: the desktop to the left of the test window should look almost unchanged (faint rain only)
     info["diff_desktop"] = mean_diff(base, img, (20, 60, 260, 400))
@@ -157,6 +160,12 @@ for name, extra in SETUPS:
         u.keybd_event(0x1B, 0, 0, 0)
         u.keybd_event(0x1B, 0, 2, 0)
         time.sleep(0.6)
+        closed = lambda: any("menu closed" in e for e in status(st).get("events", []))
+        info["menu_closed_by_esc"] = closed()
+        if not info["menu_closed_by_esc"]:
+            click(TW[0] + 40, TW[1] + 120)                      # a click in another window should close it too
+            time.sleep(0.6)
+            info["menu_closed_by_click_elsewhere"] = closed()
         s = status(st)
         p = s.get("pest") or p
         px, py = wx + p["x"] + p["w"] / 2, wy + p["y"] + p["h"] * 0.6
