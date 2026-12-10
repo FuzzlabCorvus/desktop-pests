@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 from .core import (HWND_BOTTOM, HWND_TOPMOST, IS_WIN, KEY, PREFS, SWP_QUIET, TICK_MS, VERSION,
-    app_window_rects, click_through, embed_behind_icons, embed_offset, is_embedded, log_error, make_overlay,
+    app_window_rects, click_through, log_error, make_overlay,
     on_battery, overlay_hide, overlay_hwnd, overlay_show, pets_dir, save_settings)
 from .theme import (Pill, center, dialog, entry, font, label)
 from .sprites import (Sprites)
@@ -357,7 +357,7 @@ class Band:
         return not self.app.snoozed() and not self.app.quitting
 
     def signature(self):
-        return (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"], self.embed_wanted())
+        return (tuple(map(tuple, self.areas())), self.app.scale, self.app.settings["style"])
 
     def sync(self):
         """Build, rebuild or remove the windows to match the settings, monitors, size and art style."""
@@ -373,17 +373,9 @@ class Band:
             st = self.build(area)
             st["win"].update_idletasks()
             click_through(st["win"])
-            if self.embed_wanted() and embed_behind_icons(st["win"]):
-                ox, oy = embed_offset(st["win"])
-                g = st["win"].winfo_geometry()            # "WxH+X+Y" as built, in screen coordinates
-                size, x, y = g.split("+")[0], st["gx"], st["gy"]
-                st["win"].geometry(f"{size}+{int(x - ox)}+{int(y - oy)}")
             st.update(area=area, shown=True)
             self.strips.append(st)
         self.restack()
-
-    def embed_wanted(self):
-        return IS_WIN and not PREFS["topmost"] and self.app.settings["decor_behind_icons"]
 
     def build(self, area):
         raise NotImplementedError
@@ -394,8 +386,6 @@ class Band:
         top = self.on_top()
         for st in self.strips:
             win = st["win"]
-            if is_embedded(win):
-                continue
             try:
                 win.attributes("-topmost", top)
             except tk.TclError:
@@ -597,10 +587,6 @@ class Sky(Band):
 
     def on_top(self):
         return PREFS["topmost"] and self.app.settings["weather_front"]
-
-    def embed_wanted(self):
-        # behind-windows mode, or "weather over my windows" switched off: the weather goes behind the icons too
-        return IS_WIN and self.app.settings["decor_behind_icons"] and not self.on_top()
 
     def signature(self):
         wx = self.app.weather.now()
@@ -820,7 +806,8 @@ class Sky(Band):
                 return
             pw, ph = im.width(), im.height()
             y = h * (0.12 + 0.88 * R.random() ** 0.6) - ph * 0.5          # thicker towards the bottom
-            p = {"t": "drift", "x": R.uniform(-pw, w), "y": y, "pw": pw, "vx": R.uniform(8, 26) * R.choice((-1, 1))}
+            p = {"t": "drift", "x": R.uniform(-pw, w), "y": y, "pw": pw, "ph": ph,
+                 "vx": R.uniform(8, 26) * R.choice((-1, 1))}
             p["id"] = c.create_image(p["x"], p["y"], image=im, anchor="nw")
             st["parts"].append(p)
 
@@ -833,7 +820,7 @@ class Sky(Band):
             if im is None:
                 return
             pw, ph = im.width(), im.height()
-            p = {"t": "drift", "x": R.uniform(-pw, w), "y": -ph * R.uniform(0.35, 0.65), "pw": pw,
+            p = {"t": "drift", "x": R.uniform(-pw, w), "y": -ph * R.uniform(0.35, 0.65), "pw": pw, "ph": ph,
                  "vx": R.uniform(5, 14) * (2.5 if wx.windy else 1.0) * (1 if st["wind"] >= 0 else -1)}
             p["id"] = c.create_image(p["x"], p["y"], image=im, anchor="nw")
             st["parts"].append(p)
@@ -1102,6 +1089,16 @@ class Sky(Band):
                     self.draw_windows(st)
                 self.drips(st, dt, bool(wx and wx.wet()))
 
+    def icon_zone(self, st):
+        """The desktop icons' area in this strip's coordinates, if clouds and fog should keep off it."""
+        z = self.app.icon_zone if self.app.settings["clear_of_icons"] and not self.on_top() else None
+        if not z:
+            return None
+        l, t, r, b = z[0] - st["gx"], z[1] - st["gy"], z[2] - st["gx"], z[3] - st["gy"]
+        if r <= 0 or b <= 0 or l >= st["w"] or t >= st["h"]:
+            return None
+        return (l, t, r, b)
+
     def free(self, st, name):
         for it in st["pools"].get(name, []):
             if not it["until"]:
@@ -1133,6 +1130,7 @@ class Sky(Band):
                 ptr = None
         swirl = 70 * sc / 3
         swirl2 = swirl * swirl
+        zone = self.icon_zone(st)
         for p in st["parts"]:
             kind = p["t"]
             if kind == "rain":
@@ -1241,6 +1239,12 @@ class Sky(Band):
                     p["x"] = -p["pw"] - 20
                 elif p["x"] < -p["pw"] - 40:
                     p["x"] = w + 10
+                if zone is not None:                       # keep clouds and fog off the desktop icons
+                    over = (p["x"] < zone[2] and p["x"] + p["pw"] > zone[0] and
+                            p["y"] < zone[3] and p["y"] + p.get("ph", p["pw"]) > zone[1])
+                    if over != p.get("hid", False):
+                        p["hid"] = over
+                        c.itemconfigure(p["id"], state="hidden" if over else "normal")
                 c.coords(p["id"], p["x"], p["y"])
             elif kind == "ray":
                 a = p["a"] + math.sin(t * 0.15 + p["ph"]) * math.radians(1.5)

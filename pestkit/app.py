@@ -8,10 +8,9 @@ import sys
 import time
 import tkinter as tk
 
-from .core import (APP_NAME, IS_WIN, PREFS, SIZES, TICK_MS, TrashIntel, _EMBED, all_work_areas,
-    available_pests, available_styles, embed_behind_icons, embed_offset, fullscreen_monitor, is_embedded,
-    keep_behind_icons, load_settings, log_error, make_overlay, overlay_hwnd, pest_dir, pets_dir,
-    resource_dir, save_settings, stack_on_desktop, unembed)
+from .core import (all_work_areas, APP_NAME, available_pests, available_styles, desktop_icon_zone,
+    fullscreen_monitor, IS_WIN, load_settings, log_error, make_overlay, overlay_hwnd, pest_dir, pets_dir,
+    PREFS, resource_dir, save_settings, SIZES, stack_on_desktop, TICK_MS, TrashIntel)
 from .sprites import (Bubble, Sprites)
 from .can import (TrashCan)
 from .weather import (Ground, Sky, WEATHER_MODES, Weather, WeatherPlaceWindow)
@@ -65,6 +64,7 @@ class App:
                     self.names[pid] = json.load(f).get("name", pid.title())
             except Exception:
                 self.names[pid] = pid.title()
+        self.icon_zone = None
         self.watcher = InputWatcher()
         self.stats = ActivityStats(self)
         self.seen_clicks = 0
@@ -416,7 +416,8 @@ class App:
         if PREFS["topmost"] != bool(self.settings["topmost"]):
             self.vars["top"].set(bool(self.settings["topmost"]))
             self.toggle_topmost()
-        self.vars["behind_icons"].set(bool(self.settings["decor_behind_icons"]))
+        self.vars["behind_icons"].set(bool(self.settings["clear_of_icons"]))
+        self.icon_zone_at = -99
         self.apply_layer()
         if self.settings["real_trash"]:
             self.trash.refresh(force=True)
@@ -615,7 +616,7 @@ class App:
         v["real"] = tk.BooleanVar(value=self.settings["real_trash"])
         v["chat"] = tk.BooleanVar(value=self.settings["chatty"])
         v["top"] = tk.BooleanVar(value=self.settings["topmost"])
-        v["behind_icons"] = tk.BooleanVar(value=self.settings["decor_behind_icons"])
+        v["behind_icons"] = tk.BooleanVar(value=self.settings["clear_of_icons"])
         v["fs"] = tk.BooleanVar(value=self.settings["hide_fullscreen"])
         v["size"] = tk.StringVar(value=self.settings["size"])
         v["start"] = tk.BooleanVar(value=self.startup_enabled())
@@ -654,7 +655,7 @@ class App:
             hide_fn = critter.play_dead if critter.spook_style == "play_dead" else critter.hide
             m.add_command(label=hide_label, command=lambda: self.order(critter, hide_fn))
             m.add_command(label="Nap time", command=lambda: self.order(critter, critter.nap))
-            m.add_command(label=f"Open the Pest Den...", command=self.den.open)
+            m.add_command(label="Open the Pest Den...", command=self.den.open)
             if critter.s.meta.get("murder"):
                 if self.flock:
                     m.add_command(label="Disperse the murder", command=self.disperse_murder)
@@ -753,7 +754,7 @@ class App:
         lm.add_radiobutton(label="In front of everything (always on top)", value=True, variable=v["top"],
                            command=self.toggle_topmost)
         lm.add_separator()
-        lm.add_checkbutton(label="Trash can, moss and weather behind the desktop icons", variable=v["behind_icons"],
+        lm.add_checkbutton(label="Keep clouds and fog off my desktop icons", variable=v["behind_icons"],
                            command=self.toggle_behind_icons)
         m.add_cascade(label="Where pests live", menu=lm)
         m.add_checkbutton(label="Hide during fullscreen apps", variable=v["fs"], command=self.toggle_fullscreen,
@@ -869,29 +870,11 @@ class App:
 
     def can_run_empty(self):
         """With no pests out, the tray icon (or the trash can's right-click menu) is the way back."""
-        return self.tray.ok or (self.settings["show_can"] and not is_embedded(self.can.win.win))
+        return self.tray.ok or self.settings["show_can"]
 
     # ---- layering
     def apply_layer(self):
-        """Put the trash can behind or in front of the desktop icons to match the settings; the moss and the
-        weather follow on their own (their signature includes it)."""
-        want = IS_WIN and not PREFS["topmost"] and self.settings["decor_behind_icons"]
-        w = self.can.win
-        try:
-            if want and not is_embedded(w.win):
-                w.win.update_idletasks()
-                if embed_behind_icons(w.win):
-                    w.offset = embed_offset(w.win)
-                    w.geo = None
-            elif not want and is_embedded(w.win):
-                unembed(w.win)
-                w.offset = (0, 0)
-                w.geo = None
-                w.win.attributes("-topmost", PREFS["topmost"])
-                if PREFS["topmost"]:
-                    w.win.lift()
-        except tk.TclError:
-            pass
+        """Re-stack everything soon (after a layering setting changed)."""
         self.last_layer = 0.0
 
     def layer_upkeep(self, now):
@@ -900,23 +883,9 @@ class App:
         if now - self.last_layer < 1.5:
             return
         self.last_layer = now
-        if _EMBED:
-            dead = [h for h in _EMBED if not _user32.IsWindow(h)]
-            if dead:
-                for h in dead:
-                    _EMBED.pop(h, None)
-                log_error("behind-icons windows were lost (Explorer restarted?); rebuilding them")
-                try:
-                    alive = bool(self.can.win.win.winfo_exists())
-                except tk.TclError:
-                    alive = False
-                if not alive or overlay_hwnd(self.can.win.win) is None:
-                    self.can.rebuild_window()
-                self.can.win.offset = (0, 0)
-                self.ground.clear()
-                self.sky.clear()
-                self.root.after(500, self.apply_layer)
-            keep_behind_icons()
+        if now - getattr(self, "icon_zone_at", -99) > 20:      # where the desktop icons are (for the weather)
+            self.icon_zone_at = now
+            self.icon_zone = desktop_icon_zone() if self.settings["clear_of_icons"] else None
         if PREFS["topmost"]:
             return
         wins = []
@@ -1025,7 +994,8 @@ class App:
         save_settings(self.settings)
 
     def toggle_behind_icons(self):
-        self.settings["decor_behind_icons"] = self.vars["behind_icons"].get()
+        self.settings["clear_of_icons"] = self.vars["behind_icons"].get()
+        self.icon_zone_at = -99
         save_settings(self.settings)
         self.apply_layer()
 

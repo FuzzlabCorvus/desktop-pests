@@ -117,7 +117,7 @@ DEFAULTS = {
     "needs": True, "pest_state": {}, "inventory": None, "needs_saved_at": 0.0, "snack_trickle_at": 0.0,    # rain lands on windows, snow settles on them, leaves gather on their ledges
     "weather_battery": True,    # lighter weather on battery / Energy Saver      # weather effects over other windows (with Always on top), or only on the desktop
     "can_x": None, "topmost": False, "hide_fullscreen": True,
-    "decor_behind_icons": True,   # behind-windows mode: the can, moss and weather go behind the desktop icons
+    "clear_of_icons": True,       # clouds and fog keep out of the area the desktop icons fill
     "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
     # productivity
     "todo_enabled": True, "todo_nag_minutes": 45,
@@ -490,7 +490,6 @@ if IS_WIN:
     _user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
     _user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
 
-_EMBED = {}          # our hwnd -> (host hwnd, x offset, y offset): windows tucked behind the desktop icons
 
 
 def _signed(v):
@@ -528,73 +527,6 @@ def desktop_icons_window():
         return found[0] if found else progman or None
     except OSError:
         return None
-
-
-def wallpaper_layer():
-    """Where to put things that should sit behind the desktop icons (above the wallpaper):
-    -> (host window, icons window to stay below or None), or (None, None).
-
-    Classic Windows 10/11: asking Progman for message 0x052C splits the desktop into a WorkerW holding the icons
-    and another WorkerW behind it; we become children of that one.
-    Windows 11 24H2 and later: not possible for windows like ours (checked on a real 24H2 desktop: anything
-    parented into Progman is never drawn), so this returns (None, None) there."""
-    if not IS_WIN:
-        return None, None
-    try:
-        progman = _user32.FindWindowW("Progman", None)
-        if not progman:
-            return None, None
-        res = ctypes.c_size_t()
-        _user32.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0x0002, 1000, ctypes.byref(res))  # SMTO_ABORTIFHUNG
-        found = []
-
-        def cb(hwnd, lp):
-            if _user32.FindWindowExW(hwnd, None, "SHELLDLL_DefView", None):
-                found.append(hwnd)
-                return False
-            return True
-        _user32.EnumWindows(WNDENUMPROC(cb), 0)
-        icons_parent = found[0] if found else progman
-        if icons_parent != progman:                                   # the classic split
-            w = _user32.FindWindowExW(None, icons_parent, "WorkerW", None)
-            if w and _user32.IsWindowVisible(w):
-                return w, None
-        # Windows 11 24H2 and later keep the icons inside Progman, which only shows child windows that draw with
-        # DirectComposition. Ours draw with GDI, so they'd simply vanish there: don't embed (the weather keeps its
-        # clouds and fog away from the icons instead -- see desktop_icon_zone()).
-        return None, None
-    except OSError as e:
-        log_error(f"wallpaper layer: {e}")
-        return None, None
-
-
-def embed_behind_icons(win):
-    """Move an overlay behind the desktop icons (above the wallpaper). It can't be clicked there.
-    Returns True if it worked; otherwise the window is left as it was."""
-    h = overlay_hwnd(win) if IS_WIN else None
-    if not h:
-        return False
-    if h in _EMBED:
-        return True
-    host, below = wallpaper_layer()
-    if not host:
-        return False
-    try:
-        style = _user32.GetWindowLongW(h, -16) & 0xFFFFFFFF
-        _user32.SetWindowLongW(h, -16, _signed((style & ~0x80000000) | 0x40000000))      # WS_POPUP -> WS_CHILD
-        if not _user32.SetParent(h, host):
-            _user32.SetWindowLongW(h, -16, _signed(style))
-            return False
-        _user32.SetLayeredWindowAttributes(h, 0x00FF00FF, 0, 1)        # magenta stays see-through (LWA_COLORKEY)
-        if below:
-            _user32.SetWindowPos(h, below, 0, 0, 0, 0, SWP_QUIET)       # just under the icons
-        pt = wintypes.POINT(0, 0)
-        _user32.ClientToScreen(host, ctypes.byref(pt))
-        _EMBED[h] = (host, pt.x, pt.y, below)
-        return True
-    except OSError as e:
-        log_error(f"behind icons: {e}")
-        return False
 
 
 def desktop_icon_zone():
@@ -649,49 +581,6 @@ def desktop_icon_zone():
         return None
 
 
-def keep_behind_icons():
-    """Windows 11 24H2+: Explorer can reshuffle Progman's children; put our embedded windows back under the
-    icons. Cheap, called every second or two."""
-    if not IS_WIN or not _EMBED:
-        return
-    for h, (host, ox, oy, below) in list(_EMBED.items()):
-        try:
-            if not _user32.IsWindow(h):
-                _EMBED.pop(h, None)
-                continue
-            if below and _user32.IsWindow(below) and _user32.GetWindow(below, 2) != h:   # GW_HWNDNEXT
-                _user32.SetWindowPos(h, below, 0, 0, 0, 0, SWP_QUIET)
-        except OSError:
-            pass
-
-
-def unembed(win):
-    h = overlay_hwnd(win) if IS_WIN else None
-    if not h or h not in _EMBED:
-        return
-    try:
-        _user32.SetParent(h, None)
-        style = _user32.GetWindowLongW(h, -16) & 0xFFFFFFFF
-        _user32.SetWindowLongW(h, -16, _signed((style & ~0x40000000) | 0x80000000))
-    except OSError:
-        pass
-    _EMBED.pop(h, None)
-
-
-def embed_offset(win):
-    """Where the embedded window's parent starts on screen (child windows are positioned relative to it)."""
-    if not _EMBED:
-        return 0, 0
-    h = overlay_hwnd(win)
-    e = _EMBED.get(h) if h else None
-    return (e[1], e[2]) if e else (0, 0)
-
-
-def is_embedded(win):
-    h = overlay_hwnd(win) if IS_WIN and _EMBED else None
-    return bool(h and h in _EMBED)
-
-
 def stack_on_desktop(wins):
     """Behind-windows mode: put these overlays just above the desktop (icons), below every app window, in this
     order from top to bottom. Uses 'insert just above X' moves so nothing is ever activated or raised."""
@@ -703,7 +592,7 @@ def stack_on_desktop(wins):
                 pass
         return
     anchor = desktop_icons_window()
-    hs = [h for h in (overlay_hwnd(w) for w in wins) if h and h not in _EMBED]
+    hs = [h for h in (overlay_hwnd(w) for w in wins) if h]
     try:
         if not anchor:
             for h in hs:

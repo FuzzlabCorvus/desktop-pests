@@ -5,7 +5,7 @@ import os
 import time
 import tkinter as tk
 
-from .core import DEFAULTS, IS_WIN, KEY, PREFS, is_embedded, make_overlay, pest_dir, save_settings, user_pets_dir
+from .core import DEFAULTS, KEY, PREFS, make_overlay, pest_dir, save_settings, user_pets_dir
 from .theme import (Pill, ScrollArea, Segmented, Slider, Tabs, Toggle, bar, card, font, label, round_rect,
                     style_window, theme_for, title_font)
 from .weather import WEATHER_MODES
@@ -687,8 +687,7 @@ class SettingsPage:
         self.v["topmost"] = tk.StringVar(value="front" if s["topmost"] else "behind")
         Segmented(sec, T, [("behind", "Behind my windows"), ("front", "In front of everything")], self.v["topmost"],
                   lambda v: self.set("topmost", v == "front")).pack(anchor="w", pady=(0, 6))
-        self.toggle(sec, "decor_behind_icons", "Trash can, moss and weather go behind the desktop icons",
-                    "When they live behind your windows.")
+        self.toggle(sec, "clear_of_icons", "Keep clouds and fog off my desktop icons")
         self.toggle(sec, "ground", "Mossy taskbar")
         self.v["monitors"] = tk.StringVar(value=s["monitors"])
         n = len(self.app.monitors)
@@ -790,18 +789,6 @@ class SettingsPage:
         self.app.settings_changed()
 
 
-def embed_status(app):
-    """Is the weather really behind the desktop icons? "on", "off", "front", "failed" or "" (nothing showing)."""
-    if PREFS["topmost"]:
-        return "front"
-    if not app.settings["decor_behind_icons"]:
-        return "off"
-    strips = getattr(app.sky, "strips", [])
-    if not strips or not IS_WIN:
-        return ""
-    return "on" if all(is_embedded(st["win"]) for st in strips) else "failed"
-
-
 WEATHER_LOOK_DEFAULTS = {k: DEFAULTS[k] for k in (
     "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth", "weather_clouds",
     "weather_splashes", "weather_glass", "weather_pile", "weather_rays", "weather_rainbow", "weather_night",
@@ -898,6 +885,7 @@ class WeatherPage:
 
         sec = self.section(right, "Performance")
         self.toggle(sec, "weather_battery", "Lighter on battery or Energy Saver")
+        self.toggle(sec, "clear_of_icons", "Keep clouds and fog off my desktop icons")
         self.embed = label(sec, T, "", 8, muted=True, wraplength=360, justify="left")
         self.embed.pack(anchor="w", pady=(4, 0))
         foot = tk.Frame(right, bg=T["bg"])
@@ -968,10 +956,14 @@ class WeatherPage:
                 arrow = "\u2192" if wx.wind_x > 0 else "\u2190"
                 text += f"  \u00b7  wind {arrow}"
         self.now.configure(text=text or "")
-        self.embed.configure(text={
-            "on": "Weather and the trash can sit behind your desktop icons.",
-            "off": "Behind-the-icons is switched off (Settings > Where they live).",
-            "front": "Pests live in front of everything, so the weather may cover your icons.",
-            "failed": "Windows wouldn't let the weather go behind your desktop icons, so clouds stay along the "
-                      "very top of the screen.",
-        }.get(embed_status(self.app), ""))
+        z = app.icon_zone
+        if not s["clear_of_icons"]:
+            text = ""
+        elif PREFS["topmost"] and s["weather_front"]:
+            text = "While the weather is over your windows, it can cover icons too."
+        elif z:
+            text = f"Your icons take up about {z[2] - z[0]} \u00d7 {z[3] - z[1]} px at the top left; clouds and fog " \
+                   "slip out of sight there."
+        else:
+            text = ""
+        self.embed.configure(text=text)
