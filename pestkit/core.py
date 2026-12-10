@@ -536,8 +536,8 @@ def wallpaper_layer():
 
     Classic Windows 10/11: asking Progman for message 0x052C splits the desktop into a WorkerW holding the icons
     and another WorkerW behind it; we become children of that one.
-    Windows 11 24H2 and later: the icons (SHELLDLL_DefView) stay inside Progman. We become children of Progman
-    itself, placed directly below the icons view, so the wallpaper is behind us and the icons in front."""
+    Windows 11 24H2 and later: not possible for windows like ours (checked on a real 24H2 desktop: anything
+    parented into Progman is never drawn), so this returns (None, None) there."""
     if not IS_WIN:
         return None, None
     try:
@@ -559,9 +559,9 @@ def wallpaper_layer():
             w = _user32.FindWindowExW(None, icons_parent, "WorkerW", None)
             if w and _user32.IsWindowVisible(w):
                 return w, None
-        defview = _user32.FindWindowExW(progman, None, "SHELLDLL_DefView", None)
-        if defview:                                                   # 24H2+: icons live inside Progman
-            return progman, defview
+        # Windows 11 24H2 and later keep the icons inside Progman, which only shows child windows that draw with
+        # DirectComposition. Ours draw with GDI, so they'd simply vanish there: don't embed (the weather keeps its
+        # clouds and fog away from the icons instead -- see desktop_icon_zone()).
         return None, None
     except OSError as e:
         log_error(f"wallpaper layer: {e}")
@@ -595,6 +595,58 @@ def embed_behind_icons(win):
     except OSError as e:
         log_error(f"behind icons: {e}")
         return False
+
+
+def desktop_icon_zone():
+    """Roughly where the desktop icons are, as a screen rectangle (l, t, r, b), or None.
+
+    Asks the icon view only for its number of icons, the icon grid spacing and its style -- plain window messages
+    that need no access to Explorer's memory -- and works out how many columns (or rows) the icons fill from the
+    top-left corner, which is where Windows arranges them unless you've dragged them about."""
+    if not IS_WIN:
+        return None
+    try:
+        progman = _user32.FindWindowW("Progman", None)
+        found = []
+
+        def cb(hwnd, lp):
+            dv = _user32.FindWindowExW(hwnd, None, "SHELLDLL_DefView", None)
+            if dv:
+                found.append(dv)
+                return False
+            return True
+        _user32.EnumWindows(WNDENUMPROC(cb), 0)
+        defview = found[0] if found else (_user32.FindWindowExW(progman, None, "SHELLDLL_DefView", None)
+                                          if progman else None)
+        lv = _user32.FindWindowExW(defview, None, "SysListView32", None) if defview else None
+        if not lv or not _user32.IsWindowVisible(lv):
+            return None                                      # icons hidden (View > Show desktop icons off)
+        res = ctypes.c_size_t()
+        _user32.SendMessageTimeoutW(lv, 0x1004, 0, 0, 0x0002, 500, ctypes.byref(res))       # LVM_GETITEMCOUNT
+        count = int(res.value)
+        if count <= 0:
+            return None
+        _user32.SendMessageTimeoutW(lv, 0x1033, 0, 0, 0x0002, 500, ctypes.byref(res))       # LVM_GETITEMSPACING
+        sx, sy = res.value & 0xFFFF, (res.value >> 16) & 0xFFFF
+        if not (16 <= sx <= 400 and 16 <= sy <= 400):
+            return None
+        r = wintypes.RECT()
+        _user32.GetWindowRect(lv, ctypes.byref(r))
+        wa = wintypes.RECT()                                 # the primary monitor's work area (icons live there)
+        _user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(wa), 0)       # SPI_GETWORKAREA
+        area = (wa.left, wa.top, wa.right, wa.bottom)
+        top, left = max(r.top, area[1]), max(r.left, area[0])
+        style = _user32.GetWindowLongW(lv, -16) & 0xFFFFFFFF
+        if style & 0x0800:                                   # LVS_ALIGNLEFT: columns down the left side
+            per = max(1, int((area[3] - top) // sy))
+            cols = -(-count // per)
+            return (left, top, left + cols * sx + 8, top + min(count, per) * sy)
+        per = max(1, int((area[2] - left) // sx))                # rows along the top
+        rows = -(-count // per)
+        return (left, top, left + min(count, per) * sx, top + rows * sy + 8)
+    except (OSError, ValueError) as e:
+        log_error(f"icon zone: {e}")
+        return None
 
 
 def keep_behind_icons():
