@@ -41,9 +41,9 @@ def selftest(out):
         os.path.exists(os.path.join(pestkit.pets_dir(), "_items", "pet.json"))
     report = {"ok": ok, "version": pestkit.VERSION, "modules": mods, "pests": pests, "styles": styles}
     try:
-        report["icon_zone"] = pestkit.desktop_icon_zone()       # informational only
+        report["icons"] = len(pestkit.desktop_icon_rects() or [])       # informational only
     except Exception as e:
-        report["icon_zone"] = repr(e)
+        report["icons"] = repr(e)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(report, f)
 

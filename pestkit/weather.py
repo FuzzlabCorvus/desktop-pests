@@ -1087,17 +1087,26 @@ class Sky(Band):
                 self.step_strip(st, dt)
                 if redraw:
                     self.draw_windows(st)
+                    self.icon_holes(st)
                 self.drips(st, dt, bool(wx and wx.wet()))
 
-    def icon_zone(self, st):
-        """The desktop icons' area in this strip's coordinates, if clouds and fog should keep off it."""
-        z = self.app.icon_zone if self.app.settings["clear_of_icons"] and not self.on_top() else None
-        if not z:
-            return None
-        l, t, r, b = z[0] - st["gx"], z[1] - st["gy"], z[2] - st["gx"], z[3] - st["gy"]
-        if r <= 0 or b <= 0 or l >= st["w"] or t >= st["h"]:
-            return None
-        return (l, t, r, b)
+    def icon_holes(self, st):
+        """Keep the weather off the desktop icons: see-through rectangles (the magenta key colour) over each icon,
+        always on top of everything else in this window, so rain, snow, fog and clouds pass *behind* the icons."""
+        c = st["canvas"]
+        rects = self.app.icon_rects if self.app.settings["clear_of_icons"] and not self.on_top() else None
+        local = []
+        for l, t, r, b in rects or ():
+            l, t, r, b = l - st["gx"], t - st["gy"], r - st["gx"], b - st["gy"]
+            if r > 0 and b > 0 and l < st["w"] and t < st["h"]:
+                local.append((l, t, r, b))
+        if local != st.get("holes"):
+            st["holes"] = local
+            c.delete("iconhole")
+            for l, t, r, b in local:
+                c.create_rectangle(l, t, r, b, fill=KEY, outline=KEY, tags="iconhole")
+        if local:
+            c.tag_raise("iconhole")
 
     def free(self, st, name):
         for it in st["pools"].get(name, []):
@@ -1130,7 +1139,6 @@ class Sky(Band):
                 ptr = None
         swirl = 70 * sc / 3
         swirl2 = swirl * swirl
-        zone = self.icon_zone(st)
         for p in st["parts"]:
             kind = p["t"]
             if kind == "rain":
@@ -1239,12 +1247,6 @@ class Sky(Band):
                     p["x"] = -p["pw"] - 20
                 elif p["x"] < -p["pw"] - 40:
                     p["x"] = w + 10
-                if zone is not None:                       # keep clouds and fog off the desktop icons
-                    over = (p["x"] < zone[2] and p["x"] + p["pw"] > zone[0] and
-                            p["y"] < zone[3] and p["y"] + p.get("ph", p["pw"]) > zone[1])
-                    if over != p.get("hid", False):
-                        p["hid"] = over
-                        c.itemconfigure(p["id"], state="hidden" if over else "normal")
                 c.coords(p["id"], p["x"], p["y"])
             elif kind == "ray":
                 a = p["a"] + math.sin(t * 0.15 + p["ph"]) * math.radians(1.5)

@@ -687,7 +687,8 @@ class SettingsPage:
         self.v["topmost"] = tk.StringVar(value="front" if s["topmost"] else "behind")
         Segmented(sec, T, [("behind", "Behind my windows"), ("front", "In front of everything")], self.v["topmost"],
                   lambda v: self.set("topmost", v == "front")).pack(anchor="w", pady=(0, 6))
-        self.toggle(sec, "clear_of_icons", "Keep clouds and fog off my desktop icons")
+        self.toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons",
+                    "Rain, snow, fog and clouds pass behind them.")
         self.toggle(sec, "ground", "Mossy taskbar")
         self.v["monitors"] = tk.StringVar(value=s["monitors"])
         n = len(self.app.monitors)
@@ -885,7 +886,8 @@ class WeatherPage:
 
         sec = self.section(right, "Performance")
         self.toggle(sec, "weather_battery", "Lighter on battery or Energy Saver")
-        self.toggle(sec, "clear_of_icons", "Keep clouds and fog off my desktop icons")
+        self.toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons",
+                    "Rain, snow, fog and clouds pass behind them.")
         self.embed = label(sec, T, "", 8, muted=True, wraplength=360, justify="left")
         self.embed.pack(anchor="w", pady=(4, 0))
         foot = tk.Frame(right, bg=T["bg"])
@@ -956,14 +958,15 @@ class WeatherPage:
                 arrow = "\u2192" if wx.wind_x > 0 else "\u2190"
                 text += f"  \u00b7  wind {arrow}"
         self.now.configure(text=text or "")
-        z = app.icon_zone
-        if not s["clear_of_icons"]:
+        rects = app.icon_rects
+        if not s["clear_of_icons"] or not app.sky.strips:
             text = ""
         elif PREFS["topmost"] and s["weather_front"]:
             text = "While the weather is over your windows, it can cover icons too."
-        elif z:
-            text = f"Your icons take up about {z[2] - z[0]} \u00d7 {z[3] - z[1]} px at the top left; clouds and fog " \
-                   "slip out of sight there."
+        elif rects:
+            text = f"Keeping clear of {len(rects)} desktop icon{'s' if len(rects) != 1 else ''}."
+        elif rects == []:
+            text = "No desktop icons showing."
         else:
             text = ""
         self.embed.configure(text=text)

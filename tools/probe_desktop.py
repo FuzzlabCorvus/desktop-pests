@@ -1,6 +1,7 @@
-"""Windows end-to-end check, run by the desktop-probe workflow: start the app with "Always cloudy" and check that
-clouds never cover the desktop icons (while still showing elsewhere along the top of the screen).
+"""Windows end-to-end check, run by the desktop-probe workflow (on GitHub's machines, never yours).
 
+Moves one desktop icon into the middle of the screen (like icons you've arranged yourself), starts the app with
+heavy fog, and checks that the weather never draws over any icon while still showing elsewhere.
 Prints one line: PROBE {...}. Needs Pillow (for the screenshots only)."""
 import ctypes
 import json
@@ -14,6 +15,7 @@ home = tempfile.mkdtemp()
 os.environ["APPDATA"] = home                       # a fresh settings folder
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import pestkit  # noqa: E402
+from pestkit import icons  # noqa: E402
 from PIL import ImageChops, ImageGrab  # noqa: E402
 
 u = ctypes.windll.user32
@@ -32,48 +34,64 @@ def minimise_others():
     u.EnumWindows(PROC(cb), 0)
 
 
+def move_first_icon(x, y):
+    """Test only: drag the first desktop icon to (x, y), via IFolderView::SelectAndPositionItems."""
+    fv, _ = icons._folder_view()
+    enum = ctypes.c_void_p()
+    icons._call(fv, 8, [ctypes.c_uint, ctypes.POINTER(icons.GUID), ctypes.POINTER(ctypes.c_void_p)],
+                2, ctypes.byref(icons._guid(icons.IID_IEnumIDList)), ctypes.byref(enum))
+    pidl, got = ctypes.c_void_p(), ctypes.c_ulong()
+    icons._call(enum, 3, [ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_ulong)],
+                1, ctypes.byref(pidl), ctypes.byref(got))
+    arr = (ctypes.c_void_p * 1)(pidl)
+    pt = (wintypes.POINT * 1)(wintypes.POINT(x, y))
+    icons._call(fv, 16, [ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint],
+                1, arr, pt, 0x80)                               # SVSI_POSITIONITEM
+    icons._release(enum)
+    icons._release(fv)
+
+
 minimise_others()
-time.sleep(1.0)
+info = {"windows": sys.getwindowsversion().build}
+W, H = ImageGrab.grab().size
+try:
+    move_first_icon(W // 2 - 40, H // 2 - 60)
+    info["moved_icon"] = True
+except OSError as e:
+    info["moved_icon"] = repr(e)
+time.sleep(1.5)
+info["icons_found"] = icons.desktop_icon_rects()
 before = ImageGrab.grab().convert("RGB")
 cfg = os.path.join(home, "DesktopPests")
 os.makedirs(cfg, exist_ok=True)
 with open(os.path.join(cfg, "settings.json"), "w") as f:
-    json.dump({"setup_done": True, "pests": ["crow"], "weather": "cloudy", "weather_amount": 2.0,
+    json.dump({"setup_done": True, "pests": ["crow"], "weather": "fog", "weather_amount": 2.0,
                "hydration_enabled": False, "movement_enabled": False, "pomodoro_enabled": False,
                "show_can": False, "ground": False}, f)
 app = pestkit.App()
-info = {"windows": sys.getwindowsversion().build}
+
+
+def changed(diff, box):
+    l, t, r, b = [int(v) for v in box]
+    l, t, r, b = max(0, l + 6), max(0, t + 6), min(W, r - 6), min(H - 60, b - 6)
+    if r <= l or b <= t:
+        return None
+    crop = diff.crop((l, t, r, b))
+    return round(sum(crop.getdata()) / 255 / (crop.size[0] * crop.size[1]), 3)
 
 
 def check():
-    zone = app.icon_zone
-    info["icon_zone"] = zone
+    rects = app.icon_rects or []
+    info["app_icons"] = len(rects)
     after = ImageGrab.grab().convert("RGB")
     diff = ImageChops.difference(before, after).convert("L").point(lambda v: 255 if v > 24 else 0)
-    W, H = after.size
-    if zone:
-        l, t, r, b = zone
-        inside = diff.crop((l, t, r, min(b, H // 2)))
-        outside = diff.crop((r + 40, 0, W, H // 4))
-        info["changed_over_icons"] = round(sum(inside.getdata()) / 255 / max(1, inside.size[0] * inside.size[1]), 3)
-        info["changed_top_elsewhere"] = round(sum(outside.getdata()) / 255 / max(1, outside.size[0] * outside.size[1]), 3)
-    info["clouds"] = sum(1 for st in app.sky.strips for p in st["parts"] if p["t"] == "drift")
-    info["hidden_clouds"] = sum(1 for st in app.sky.strips for p in st["parts"] if p.get("hid"))
+    info["changed_over_each_icon"] = [changed(diff, r) for r in rects]
+    info["changed_overall"] = changed(diff, (0, 0, W, H))
+    info["holes"] = sum(len(st.get("holes", [])) for st in app.sky.strips)
     print("PROBE " + json.dumps(info), flush=True)
     app.quitting = True
     app.root.destroy()
 
 
-def push_cloud():
-    """Put a cloud right over the icons, to prove it gets hidden there."""
-    for st in app.sky.strips:
-        for p in st["parts"]:
-            if p["t"] == "drift" and app.icon_zone:
-                p["x"] = app.icon_zone[0] - p["pw"] * 0.3
-                p["vx"] = 0.0
-                return
-
-
-app.root.after(6000, push_cloud)
-app.root.after(9000, check)
+app.root.after(10000, check)
 app.root.mainloop()

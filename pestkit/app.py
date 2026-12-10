@@ -8,7 +8,7 @@ import sys
 import time
 import tkinter as tk
 
-from .core import (all_work_areas, APP_NAME, available_pests, available_styles, desktop_icon_zone,
+from .core import (all_work_areas, APP_NAME, available_pests, available_styles,
     fullscreen_monitor, IS_WIN, load_settings, log_error, make_overlay, overlay_hwnd, pest_dir, pets_dir,
     PREFS, resource_dir, save_settings, SIZES, stack_on_desktop, TICK_MS, TrashIntel)
 from .sprites import (Bubble, Sprites)
@@ -17,6 +17,7 @@ from .weather import (Ground, Sky, WEATHER_MODES, Weather, WeatherPlaceWindow)
 from .needs import (DEFAULT_PERSONALITY, HUNGER_RATE, PERSONALITIES, PERS_MULT, REST_RATE,
     SNACK_CAP, STARTER_SNACKS, Snack, THIRST_RATE, TIRE_RATE)
 from .activity import (ActivityStats, InputWatcher)
+from .icons import (desktop_icon_rects)
 from .critter import (CLICK_LINES, Critter, WELCOME_LINES)
 from .tools import (Pomodoro, Reminders, Todo)
 from .den import (PestDen)
@@ -64,7 +65,7 @@ class App:
                     self.names[pid] = json.load(f).get("name", pid.title())
             except Exception:
                 self.names[pid] = pid.title()
-        self.icon_zone = None
+        self.icon_rects = None
         self.watcher = InputWatcher()
         self.stats = ActivityStats(self)
         self.seen_clicks = 0
@@ -754,7 +755,7 @@ class App:
         lm.add_radiobutton(label="In front of everything (always on top)", value=True, variable=v["top"],
                            command=self.toggle_topmost)
         lm.add_separator()
-        lm.add_checkbutton(label="Keep clouds and fog off my desktop icons", variable=v["behind_icons"],
+        lm.add_checkbutton(label="Keep the weather off my desktop icons", variable=v["behind_icons"],
                            command=self.toggle_behind_icons)
         m.add_cascade(label="Where pests live", menu=lm)
         m.add_checkbutton(label="Hide during fullscreen apps", variable=v["fs"], command=self.toggle_fullscreen,
@@ -883,9 +884,9 @@ class App:
         if now - self.last_layer < 1.5:
             return
         self.last_layer = now
-        if now - getattr(self, "icon_zone_at", -99) > 20:      # where the desktop icons are (for the weather)
+        if now - getattr(self, "icon_zone_at", -99) > 15:      # where the desktop icons are (for the weather)
             self.icon_zone_at = now
-            self.icon_zone = desktop_icon_zone() if self.settings["clear_of_icons"] else None
+            self.icon_rects = desktop_icon_rects() if self.settings["clear_of_icons"] and self.sky.strips else None
         if PREFS["topmost"]:
             return
         wins = []
