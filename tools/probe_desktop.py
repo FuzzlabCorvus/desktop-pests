@@ -88,10 +88,27 @@ def check():
     info["changed_over_each_icon"] = [changed(diff, r) for r in rects]
     info["changed_overall"] = changed(diff, (0, 0, W, H))
     info["holes"] = sum(len(st.get("holes", [])) for st in app.sky.strips)
+    # now switch the setting off, as the toggle in the Pest Den does: the weather should cross the icons again
+    app.settings["clear_of_icons"] = False
+    app.settings_changed()
+    app.root.after(6000, check_off)
+
+
+def check_off():
+    rects = app.icon_rects_seen
+    after = ImageGrab.grab().convert("RGB")
+    diff = ImageChops.difference(before, after).convert("L").point(lambda v: 255 if v > 24 else 0)
+    info["toggle_off_holes"] = sum(len(st.get("holes", [])) for st in app.sky.strips)
+    info["toggle_off_changed_over_icons"] = [changed(diff, r) for r in rects]
     print("PROBE " + json.dumps(info), flush=True)
     app.quitting = True
     app.root.destroy()
 
 
+def remember():
+    app.icon_rects_seen = list(app.icon_rects or [])
+
+
+app.root.after(9500, remember)
 app.root.after(10000, check)
 app.root.mainloop()
