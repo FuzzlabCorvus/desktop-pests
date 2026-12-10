@@ -107,21 +107,32 @@ trial("touch_drag_up_2", lambda x, y: touch_drag(x, y, x + 150, y - 200))
 info["touch_drag_up_2"]["held"] = dict(held); print("held", held, flush=True)
 trial("mouse_click_after", lambda x, y: click(x, y))
 trial("mouse_drag_after", lambda x, y: drag(x, y, x, y - 250))
-# the music controls beside the can: a click mutes, a tap moves to the next style, a click unmutes
-def dock_trial(name, seg, fn):
+# the mixer beside the can: master buttons along the top, then a voice's level fader and tone knob
+def mixer_geom(d):
+    x, y, w, h = d; u = h / 96; pad = 5 * u; btn = (w - 2 * pad) / 4; col = (w - 2 * pad) / 3
+    return {"btn": lambda i: (x + pad + btn * (i + 0.5), y + pad + 10 * u),
+            "fader_top": (x + pad + col * 0.5, y + 54 * u), "knob": (x + pad + col * 2.5, y + 65 * u)}
+
+def saved_voice():
+    try: return (json.load(open(os.path.join(appdata, "DesktopPests", "settings.json"))).get("music_voice") or {}).get("pad") or {}
+    except Exception as e: return {"error": str(e)}
+
+def dock_trial(name, where, fn):
     away()
     s = status(st); d = s.get("dock")
     if not d:
         info[name] = {"dock": None}; print(name, "no dock", flush=True); return
+    g = mixer_geom(d); x, y = g["btn"](where) if isinstance(where, int) else g[where]
     m0 = s.get("music") or {}
-    x, y = d[0] + d[3] * (seg + 0.5), d[1] + d[3] / 2
     fn(x, y); time.sleep(1.5)
     m1 = status(st).get("music") or {}
-    info[name] = {"at": [round(x), round(y)], "muted": [m0.get("muted"), m1.get("muted")], "style": [m0.get("style"), m1.get("style")]}
+    info[name] = {"at": [round(x), round(y)], "muted": [m0.get("muted"), m1.get("muted")], "style": [m0.get("style"), m1.get("style")], "pad": saved_voice()}
     print(name, json.dumps(info[name]), flush=True)
-dock_trial("dock_click_mute", 0, lambda x, y: click(x, y))
-dock_trial("dock_tap_next_style", 2, lambda x, y: tap(x, y))
-dock_trial("dock_click_unmute", 0, lambda x, y: click(x, y))
+
+dock_trial("mixer_click_mute", 0, lambda x, y: click(x, y))
+dock_trial("mixer_tap_next_style", 2, lambda x, y: tap(x, y))
+dock_trial("mixer_touch_fader_top", "fader_top", lambda x, y: tap(x, y))
+dock_trial("mixer_drag_knob_up", "knob", lambda x, y: drag(x, y, x, y - 45))
 shot("touch-end", ImageGrab.grab().convert("RGB"))
 # the touch layer must leave everything else clickable: a tap and a click on the probe's own window
 x, y, w, h = TW

@@ -40,6 +40,8 @@ public sealed class Music
     bool Wanted => Settings.Bool("music") && !app.Quitting;
     public bool Playing => player != null;
     public bool Muted => Settings.Bool("music_muted");
+    public float Level => level;                      // the output's recent peak
+    public float Peak { get; private set; }           // the last block's peak (the mixer's meter)
 
     /// <summary>The choices for the Style menu: follow the weather, or one of AMELIA's palettes.</summary>
     public List<(string id, string label)> StyleChoices()
@@ -49,7 +51,78 @@ public sealed class Music
             for (int i = 0; i < AmeliaLib.amelia_palette_count(); i++) o.Add((i.ToString(), AmeliaLib.PaletteName(i)));
         else
             for (int i = 0; i < AmbientEngine.PALETTES.Length; i++) o.Add((i.ToString(), AmbientEngine.PALETTES[i].name));
+        var ps = Presets();
+        for (int i = 0; i < ps.Count; i++) o.Add(("u:" + i, "★ " + ps[i].name));
         return o;
+    }
+
+    // ---------------------------------------------------------------- your presets
+    // "Remember as new preset" keeps the sounds you've set up: the palette (or Follow the weather), the composition,
+    // every voice's level, sound and shaping, the tempo and the space. They join the Style menu (and the can's mixer)
+    // as "★ name"; choosing one puts all of that back.
+    public static List<(string name, JsonObject p)> Presets()
+    {
+        var o = new List<(string, JsonObject)>();
+        if (Settings.S["music_presets"] is JsonArray a)
+            foreach (var n in a)
+                if (n is JsonObject p) o.Add((p["name"]?.GetValue<string>() ?? "Preset", p));
+        return o;
+    }
+
+    /// <summary>The palette (or "weather") under the chosen style; a preset's settings are put back the first time it's chosen.</summary>
+    string BaseStyle()
+    {
+        string style = Settings.Str("music_style", "weather");
+        if (!style.StartsWith("u:")) { appliedPreset = null; return style; }
+        var ps = Presets();
+        if (!int.TryParse(style[2..], out var i) || i < 0 || i >= ps.Count) { appliedPreset = null; return "weather"; }
+        var p = ps[i].p;
+        if (appliedPreset != style)
+        {
+            appliedPreset = style;
+            Settings.Set("music_compose", p["compose"]?.GetValue<string>() ?? "palette");
+            Settings.SetNode("music_voice", p["voice"] is JsonObject v ? (JsonObject)v.DeepClone() : new JsonObject());
+            if (p["tempo"] is JsonValue t && t.TryGetValue(out double td)) Settings.Set("music_tempo", td);
+            if (p["space"] is JsonValue sp && sp.TryGetValue(out double sd)) Settings.Set("music_space", sd);
+            shapeFlushAt = 0;
+        }
+        return p["style"]?.GetValue<string>() ?? "weather";
+    }
+
+    string appliedPreset;
+
+    /// <summary>Remembers the current sound settings as a new preset, and switches to it. Returns its Style id.</summary>
+    public string SavePreset(string name)
+    {
+        string baseStyle = BaseStyle();
+        if (!(Settings.S["music_presets"] is JsonArray a)) { a = new JsonArray(); Settings.SetNode("music_presets", a); }
+        name = string.IsNullOrWhiteSpace(name) ? $"My preset {a.Count + 1}" : name.Trim();
+        a.Add(new JsonObject
+        {
+            ["name"] = name, ["style"] = baseStyle, ["compose"] = Settings.Str("music_compose", "palette"),
+            ["voice"] = Settings.Obj("music_voice").DeepClone(),
+            ["tempo"] = Settings.Num("music_tempo", 1), ["space"] = Settings.Num("music_space", 0.5),
+        });
+        string id = "u:" + (a.Count - 1);
+        Settings.Set("music_style", id);
+        appliedPreset = id;                                     // it's what's playing already: nothing to put back
+        Settings.Save();
+        Main.Event("music preset saved: " + name);
+        return id;
+    }
+
+    public void DeletePreset(int i)
+    {
+        if (Settings.S["music_presets"] is not JsonArray a || i < 0 || i >= a.Count) return;
+        string baseStyle = a[i]?["style"]?.GetValue<string>() ?? "weather";
+        a.RemoveAt(i);
+        string st = Settings.Str("music_style", "weather");
+        if (st.StartsWith("u:") && int.TryParse(st[2..], out var cur))
+        {
+            if (cur == i) { Settings.Set("music_style", baseStyle); appliedPreset = null; }       // keep playing the same sounds
+            else if (cur > i) { Settings.Set("music_style", "u:" + (cur - 1)); appliedPreset = "u:" + (cur - 1); }
+        }
+        Settings.Save();
     }
 
     /// <summary>The compositions (AMELIA's STYLE button), to play over any palette's sounds.</summary>
@@ -163,7 +236,7 @@ public sealed class Music
 
     void ApplyAmelia(bool force)
     {
-        string style = Settings.Str("music_style", "weather");
+        string style = BaseStyle();
         string compose = Settings.Str("music_compose", "palette");
         int air = -1;
         string want = style;
@@ -306,7 +379,7 @@ public sealed class Music
             energy += (target - energy) * 0.25f;
             AmeliaLib.amelia_input(4, energy);
         }
-        if (Settings.Str("music_style", "weather") == "weather")
+        if (BaseStyle() == "weather")
         {
             var (p, _) = WeatherPick();
             if ("w:" + p != appliedStyle && now > weatherSettled) { weatherSettled = now + 20; ApplyAmelia(false); }
@@ -318,7 +391,7 @@ public sealed class Music
     {
         if (classic == null) return;
         classic.P["vol"] = 0.8;
-        string style = Settings.Str("music_style", "weather");
+        string style = BaseStyle();
         int idx = style == "weather" ? ClassicWeatherPalette() : int.TryParse(style, out var n) ? Math.Clamp(n, 0, AmbientEngine.PALETTES.Length - 1) : 0;
         if (appliedStyle != "c" + idx)
         {
@@ -531,6 +604,7 @@ public sealed class Music
     {
         if (player == null) return "Music off";
         string st = Settings.Str("music_style", "weather");
+        if (st.StartsWith("u:") && int.TryParse(st[2..], out var pi) && pi < Presets().Count) return "★ " + Presets()[pi].name;
         string name = st == "weather" ? (appliedStyle is { } a && a.StartsWith("w:") ? a[2..] + " (weather)" : "Weather")
             : StyleChoices().FirstOrDefault(c => c.id == st).label ?? st;
         return name + ComposeSuffix(" · ");
@@ -572,6 +646,7 @@ public sealed class Music
                     pk = Math.Max(pk, Math.Abs(buf[i].X));
                 }
                 pb.PushBuffer(got == buf.Length ? buf : buf[..got]);
+                Peak = pk;
                 pushed += got;
                 level = level * 0.9f + pk * 0.1f;
                 if (Main.Args.ContainsKey("music-wav")) recorded.AddRange(got == buf.Length ? buf : buf[..got]);

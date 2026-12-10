@@ -741,7 +741,9 @@ public sealed class PestDen
         refreshers.Add(() => now.Text = app.Music.NowPlaying());
         Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => MusicSet("music_volume", Math.Round(v, 2)), v => $"{v * 100:0}%");
         Kit.Text(sec, "Style", 9, muted: true);
-        Kit.Choice(sec, app.Music.StyleChoices(), Settings.Str("music_style", "weather"), v => MusicSet("music_style", v));
+        styleBox = new VBoxContainer();
+        sec.AddChild(styleBox);
+        RebuildStyle();
         Kit.Text(sec, "Follow the weather picks a palette for the sky (rain, snow, fog, heat, night). The others are AMELIA's own: five ambient palettes and six beat styles (Groove, Adventure, Industrial, Epic, Glitch Hop, Lo-Fi).", 8, muted: true, wrap: 340);
         var row = Kit.Row(sec, 6);
         Kit.Pill(row, "New piece", () => { app.Music.NewPiece(); Refresh(true); }, "primary", small: true);
@@ -781,6 +783,20 @@ public sealed class PestDen
         return sc;
     }
 
+    VBoxContainer styleBox;
+
+    /// <summary>The Style menu (palettes, then your presets), rebuilt in place when a preset is added or removed.</summary>
+    void RebuildStyle()
+    {
+        if (styleBox == null || !GodotObject.IsInstanceValid(styleBox)) return;
+        foreach (var c in styleBox.GetChildren()) c.QueueFree();
+        Kit.Choice(styleBox, app.Music.StyleChoices(), Settings.Str("music_style", "weather"), v =>
+        {
+            MusicSet("music_style", v);
+            if (voiceBox != null && GodotObject.IsInstanceValid(voiceBox)) { BuildVoice(voiceBox); RebuildPresetRow(); }   // a preset brings its own voices
+        });
+    }
+
     // ---------------------------------------------------------------- Music: Advanced
     public static bool advOpen;
     static string advVoice = "pad";
@@ -816,6 +832,41 @@ public sealed class PestDen
         var resets = Kit.Row(body, 6);
         Kit.Pill(resets, "Reset this voice", () => { app.Music.ResetVoices(advVoice); noteSaveAt = Clock.Now + 0.5; BuildVoice(voiceBox); }, "ghost", small: true);
         Kit.Pill(resets, "Reset all voices", () => { app.Music.ResetVoices(); noteSaveAt = Clock.Now + 0.5; BuildVoice(voiceBox); }, "ghost", small: true);
+
+        // presets: remember what you've set up
+        var pc = Kit.Card(body, 10, Look.T.Soft);
+        Kit.Text(pc, "Your presets", 10, true);
+        Kit.Text(pc, "Keeps the palette (or Follow the weather), the composition, every voice's level, sound and shaping, the tempo and the space. Presets join the Style menu and the mixer by the can.", 8, muted: true, wrap: 700);
+        presetRow = Kit.Row(pc, 8);
+        RebuildPresetRow();
+    }
+
+    HBoxContainer presetRow;
+
+    void RebuildPresetRow()
+    {
+        if (presetRow == null || !GodotObject.IsInstanceValid(presetRow)) return;
+        foreach (var c in presetRow.GetChildren()) c.QueueFree();
+        var name = Kit.Entry(presetRow, "", $"My preset {Music.Presets().Count + 1}", 220);
+        Kit.Pill(presetRow, "Remember as new preset", () =>
+        {
+            app.Music.SavePreset(name.Text);
+            RebuildStyle();
+            RebuildPresetRow();
+            Kit.Text(presetRow, $"Saved as \"{Music.Presets()[^1].name}\"", 9, true, color: Look.T.Accent);
+        }, "primary", small: true);
+        string st = Settings.Str("music_style", "weather");
+        if (st.StartsWith("u:") && int.TryParse(st[2..], out var pi) && pi < Music.Presets().Count)
+        {
+            string pname = Music.Presets()[pi].name;
+            Kit.Pill(presetRow, $"Delete \"{pname}\"", () =>
+            {
+                app.Music.DeletePreset(pi);
+                app.Music.Apply();
+                RebuildStyle();
+                RebuildPresetRow();
+            }, "ghost", small: true);
+        }
     }
 
     VBoxContainer voiceBox;

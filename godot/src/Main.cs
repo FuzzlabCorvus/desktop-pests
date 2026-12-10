@@ -78,6 +78,27 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "preset-test":         // tests: save a preset, wander off, come back, delete it
+                    {
+                        string Snap() => $"style={Settings.Str("music_style")} compose={Settings.Str("music_compose")} tempo={Settings.Num("music_tempo", 1):0.##} " +
+                                         $"pad.cut={Music.VoiceValue("pad", "cut")} arp.snd={Music.VoiceValue("arp", "snd")} | {app.Music.NowPlaying()}";
+                        app.After(1, () =>
+                        {
+                            Settings.Set("music_style", "2"); Settings.Set("music_compose", "1"); Settings.Set("music_tempo", 1.2);
+                            app.Music.Apply(); app.Music.SetVoice("pad", "cut", 0.5); app.Music.SetVoice("arp", "snd", 7);
+                            Event("set up: " + Snap());
+                        });
+                        app.After(3, () => { app.Music.SavePreset("Dusk groove"); Event("saved: " + Snap() + " | menu has " + string.Join(", ", app.Music.StyleChoices().Select(c => c.label).Skip(11))); });
+                        app.After(5, () =>
+                        {
+                            Settings.Set("music_style", "4"); Settings.Set("music_compose", "palette"); Settings.Set("music_tempo", 1.0);
+                            app.Music.ResetVoices(); app.Music.Apply();
+                            Event("wandered off: " + Snap());
+                        });
+                        app.After(8, () => { Settings.Set("music_style", "u:0"); app.Music.Apply(); Event("chose the preset: " + Snap()); });
+                        app.After(10, () => { app.Music.DeletePreset(0); app.Music.Apply(); Event("deleted: " + Snap() + " | presets left " + Music.Presets().Count); });
+                        break;
+                    }
                     case "music-tour":          // tests: one palette change per transition, then a composition swap and shaping; recorded
                     {
                         Settings.Set("music", true); Settings.Set("music_style", "0"); Settings.Set("music_compose", "palette");
