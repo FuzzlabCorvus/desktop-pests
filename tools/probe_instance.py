@@ -1,0 +1,35 @@
+"""Windows check, run by the desktop-probe workflow: starting Desktop Pests a second time must not start a second
+copy -- the running one should open the Pest Den instead. Prints one line: INSTANCE {...}."""
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+home = tempfile.mkdtemp()
+cfg = os.path.join(home, "DesktopPests")
+os.makedirs(cfg, exist_ok=True)
+with open(os.path.join(cfg, "settings.json"), "w") as f:
+    json.dump({"setup_done": True, "pests": ["crow"], "hydration_enabled": False, "movement_enabled": False}, f)
+env = dict(os.environ, APPDATA=home)
+cmd = [sys.executable, os.path.join(root, "desktop_pests.pyw")]
+u = ctypes.windll.user32
+first = subprocess.Popen(cmd, env=env)
+time.sleep(8)
+info = {"first_running": first.poll() is None, "den_before": bool(u.FindWindowW(None, "Pest Den"))}
+t0 = time.time()
+second = subprocess.Popen(cmd, env=env)
+try:
+    second.wait(timeout=20)
+    info["second_exited_in_s"] = round(time.time() - t0, 1)
+except subprocess.TimeoutExpired:
+    info["second_exited_in_s"] = None
+    second.kill()
+time.sleep(2)
+info["den_after"] = bool(u.FindWindowW(None, "Pest Den"))
+info["first_still_running"] = first.poll() is None
+first.kill()
+print("INSTANCE " + json.dumps(info), flush=True)
