@@ -19,3 +19,4 @@ jobs:
       - run: python tools/probe_desktop.py
       - run: python tools/probe_instance.py
       - run: python tools/probe_typing.py
+      - run: python tools/probe_menu.py

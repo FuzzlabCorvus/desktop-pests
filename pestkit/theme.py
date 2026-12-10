@@ -25,8 +25,60 @@ THEMES = {
 }
 
 
+for _k, _t in THEMES.items():
+    _t["dark"] = _k == "cyber"
+
+# The same three looks after dark (Pest Den, dialogs, menus, speech bubbles). Neon is always dark.
+DARK_THEMES = {
+    "pixel": dict(name="Cozy", dark=True, bg="#1c1a20", card="#25222a", card2="#302c36", line="#3a3541",
+                  ink="#f4ede3", muted="#a59cab", accent="#ef8a55", accent_ink="#1c1a20", accent2="#6fbf8a",
+                  soft="#4a3127", food="#f0b04d", water="#62acee", energy="#7bd27c", heart="#ec6784",
+                  track="#38333f", danger="#ee6b6b", shadow="#121015"),
+    "painted": dict(name="Warm", dark=True, bg="#1a1b18", card="#232420", card2="#2d2e29", line="#393a33",
+                    ink="#eeebe1", muted="#a19d8f", accent="#d9845a", accent_ink="#1a1b18", accent2="#93b57f",
+                    soft="#45302a", food="#e6aa58", water="#73a7da", energy="#8fbe75", heart="#e0718a",
+                    track="#34352f", danger="#e06a5c", shadow="#111210"),
+}
+
+# "auto" follows Windows' own light/dark app setting; "light" or "dark" pins it. Set by apply_appearance().
+APPEARANCE = {"mode": "auto", "dark": False}
+
+
+def system_dark():
+    """Is Windows set to dark mode for apps? (Settings > Personalisation > Colours.)"""
+    if not IS_WIN:
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def apply_appearance(mode):
+    """Returns True if light/dark actually changed."""
+    dark = system_dark() if mode == "auto" else mode == "dark"
+    changed = dark != APPEARANCE["dark"]
+    APPEARANCE.update(mode=mode, dark=dark)
+    return changed
+
+
 def theme_for(style):
+    if APPEARANCE["dark"] and style in DARK_THEMES:
+        return DARK_THEMES[style]
     return THEMES.get(style, THEMES["pixel"])
+
+
+def shade(hexcol, amt):
+    """Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour."""
+    r, g, b = (int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
+    if amt >= 0:
+        r, g, b = (int(c + (255 - c) * amt) for c in (r, g, b))
+    else:
+        r, g, b = (int(c * (1 + amt)) for c in (r, g, b))
+    return f"#{r:02x}{g:02x}{b:02x}"
 
 
 def font(size=10, weight="normal"):
@@ -59,14 +111,14 @@ def bar(cv, x, y, w, h, frac, colour, track):
 class Pill(tk.Canvas):
     """A rounded button. kind: "primary" (accent), "soft" or "ghost"."""
 
-    def __init__(self, parent, T, text, command=None, kind="soft", width=None, small=False, bg=None):
+    def __init__(self, parent, T, text, command=None, kind="soft", width=None, small=False, bg=None, big=False):
         self.T, self.text, self.command, self.kind = T, text, command, kind
-        self.f = font(9 if small else 10, "bold")
+        self.f = font(9 if small else (12 if big else 10), "bold")
         probe = tk.Label(parent, text=text, font=self.f)
         tw = probe.winfo_reqwidth() - 4
         probe.destroy()
         self.bw = width or tw + (22 if small else 30)
-        self.bh = 26 if small else 32
+        self.bh = 26 if small else (42 if big else 32)
         super().__init__(parent, width=self.bw, height=self.bh, bg=bg or T["card"], highlightthickness=0, bd=0,
                          cursor="hand2")
         self.hover = False
@@ -81,7 +133,10 @@ class Pill(tk.Canvas):
         if not self.enabled:
             return T["card2"], T["muted"], ""
         if self.kind == "primary":
-            return (T["ink"] if self.hover and T["name"] != "Neon" else T["accent"]), T["accent_ink"], ""
+            if self.hover:                      # a touch darker (light themes) or lighter (dark themes) on hover
+                return T.get("accent_hover") or shade(T["accent"], 0.18 if T.get("dark") else -0.16), \
+                    T["accent_ink"], ""
+            return T["accent"], T["accent_ink"], ""
         if self.kind == "ghost":
             return (T["card2"] if self.hover else self.cget("bg")), T["ink"], T["line"]
         return (T["line"] if self.hover else T["card2"]), T["ink"], ""
@@ -196,7 +251,7 @@ def style_window(w, T, title):
             w.iconbitmap(ico)
     except tk.TclError:
         pass
-    dark_titlebar(w, T["name"] == "Neon")
+    dark_titlebar(w, T.get("dark", False))
 
 
 def dark_titlebar(w, on):
@@ -215,6 +270,58 @@ def dark_titlebar(w, on):
         pass
 
 
+class SlimScroll(tk.Canvas):
+    """A thin rounded scrollbar in the theme's colours (Tk's own is a grey Windows 95 bar)."""
+
+    W = 10
+
+    def __init__(self, parent, T, yview, bg):
+        super().__init__(parent, width=self.W, bg=bg, highlightthickness=0, bd=0)
+        self.T, self.yview, self.lo, self.hi = T, yview, 0.0, 1.0
+        self.hover = False
+        self.grab = None
+        self.bind("<Configure>", lambda e: self.draw())
+        self.bind("<Enter>", lambda e: self._hover(True))
+        self.bind("<Leave>", lambda e: self._hover(False))
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", lambda e: setattr(self, "grab", None))
+
+    def set(self, lo, hi):
+        self.lo, self.hi = float(lo), float(hi)
+        self.draw()
+
+    def _hover(self, on):
+        self.hover = on
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        h = self.winfo_height()
+        if h < 4 or self.hi - self.lo >= 1.0:
+            return
+        y0, y1 = 2 + self.lo * (h - 4), 2 + self.hi * (h - 4)
+        y1 = max(y1, y0 + 24)
+        w = self.W - 2 if self.hover or self.grab else self.W - 4
+        x0 = (self.W - w) / 2
+        col = self.T["muted"] if self.hover or self.grab else self.T["line"]
+        round_rect(self, x0, y0, x0 + w, y1, w / 2, fill=col, outline="")
+
+    def _press(self, e):
+        h = max(1, self.winfo_height() - 4)
+        f = (e.y - 2) / h
+        if self.lo <= f <= self.hi:
+            self.grab = (e.y, self.lo)
+        else:                                       # click the track: jump there
+            self.yview("moveto", max(0.0, f - (self.hi - self.lo) / 2))
+        self.draw()
+
+    def _drag(self, e):
+        if self.grab:
+            h = max(1, self.winfo_height() - 4)
+            self.yview("moveto", max(0.0, self.grab[1] + (e.y - self.grab[0]) / h))
+
+
 class ScrollArea(tk.Frame):
     """A vertically scrolling area; put content in .inner. The mouse wheel works while the pointer is over it."""
 
@@ -222,7 +329,7 @@ class ScrollArea(tk.Frame):
         bg = bg or T["bg"]
         super().__init__(parent, bg=bg)
         self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
-        self.sb = tk.Scrollbar(self, orient="vertical", command=self.cv.yview, width=10)
+        self.sb = SlimScroll(self, T, self.cv.yview, bg=bg)
         self.inner = tk.Frame(self.cv, bg=bg)
         self.win = self.cv.create_window((0, 0), window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", self._resized)
@@ -313,11 +420,16 @@ BUBBLE_STYLES = {
     "painted": {"fill": "#fdf9f1", "edge": "#3a332d", "text": "#2c2a26"},
     "cyber": {"fill": "#15131f", "edge": "#ff3ea5", "text": "#ece9ff"},
 }
+DARK_BUBBLES = {
+    "pixel": {"fill": "#25222a", "edge": "#f4ede3", "text": "#f4ede3"},
+    "painted": {"fill": "#262722", "edge": "#d9d4c4", "text": "#eeebe1"},
+}
 BUBBLE = dict(BUBBLE_STYLES["pixel"])
 
 
 def apply_bubble_style(style):
-    BUBBLE.update(BUBBLE_STYLES.get(style, BUBBLE_STYLES["pixel"]))
+    src = DARK_BUBBLES if APPEARANCE["dark"] and style in DARK_BUBBLES else BUBBLE_STYLES
+    BUBBLE.update(src.get(style, BUBBLE_STYLES["pixel"]))
 
 
 class Slider(tk.Frame):

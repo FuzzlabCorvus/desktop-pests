@@ -13,7 +13,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc21"
+VERSION = "1.0.0-rc22"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -102,6 +102,8 @@ def settings_path():
 
 DEFAULTS = {
     "pests": ["jimothy"], "size": "medium", "show_can": True, "real_trash": False, "chatty": True,
+    "appearance": "auto",             # "auto" follows Windows' light/dark setting, or "light" / "dark"
+    "splash": True,                   # the logo with "Release the Pests" at startup
     "calm": False, "setup_done": False, "style": "pixel", "container": "can", "ground": False,
     # weather: "off", "local" (Open-Meteo, for the place below) or a fixed mood: clear rain storm snow fog windy hot
     "weather": "off", "weather_place": "", "weather_lat": None, "weather_lon": None, "weather_sky": True,
@@ -611,6 +613,8 @@ def make_overlay(root, hidden=False):
         pass
     if IS_WIN:
         win.after_idle(lambda: no_activate(win))
+    # start off screen: a window shown before its first move would flash in the top-left corner
+    win.geometry("1x1+-32000+-32000")
     if hidden:
         if IS_WIN:
             # Map it once, off screen, so it has a real window handle, then hide it ourselves: from here on it is

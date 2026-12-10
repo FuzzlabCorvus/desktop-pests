@@ -698,6 +698,21 @@ class SettingsPage:
         right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
         self.col = left
 
+        sec = self.section("Look")
+        label(sec, T, "Appearance", 9, muted=True).pack(anchor="w", pady=(0, 2))
+        self.v["appearance"] = tk.StringVar(value=s["appearance"])
+        Segmented(sec, T, [("auto", "Match Windows"), ("light", "Light"), ("dark", "Dark")], self.v["appearance"],
+                  lambda v: self.app.root.after_idle(lambda: self.app.set_appearance(v))).pack(anchor="w")
+        if s["style"] == "cyber":
+            label(sec, T, "The Cyberpunk style is always dark.", 8, muted=True).pack(anchor="w", pady=(2, 0))
+        label(sec, T, "Art style (the whole app follows it)", 9, muted=True).pack(anchor="w", pady=(10, 2))
+        self.v["style"] = tk.StringVar(value=s["style"])
+        Segmented(sec, T, self.app.styles, self.v["style"], self.set_style).pack(anchor="w")
+        label(sec, T, "Size", 9, muted=True).pack(anchor="w", pady=(10, 2))
+        self.v["size"] = tk.StringVar(value=s["size"])
+        sizes = [(k, k.title()) for k in ("small", "medium", "large")]
+        Segmented(sec, T, sizes, self.v["size"], lambda v: self.app.set_size(v)).pack(anchor="w")
+
         sec = self.section("Your pests")
         self.toggle(sec, "chatty", "Speech bubbles")
         self.toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.")
@@ -705,14 +720,6 @@ class SettingsPage:
                     "They type along and glance at clicks. Only notices that you type -- never what.")
         self.toggle(sec, "needs", "Needs", "Hunger, thirst and energy. Feed them from the Snacks tab.")
         self.toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.")
-        label(sec, T, "Size", 9, muted=True).pack(anchor="w", pady=(8, 2))
-        self.v["size"] = tk.StringVar(value=s["size"])
-        sizes = [(k, k.title()) for k in self.app.SIZE_ORDER] if hasattr(self.app, "SIZE_ORDER") else \
-            [(k, k.title()) for k in ("small", "medium", "large")]
-        Segmented(sec, T, sizes, self.v["size"], lambda v: self.app.set_size(v)).pack(anchor="w")
-        label(sec, T, "Art style (the whole app follows it)", 9, muted=True).pack(anchor="w", pady=(10, 2))
-        self.v["style"] = tk.StringVar(value=s["style"])
-        Segmented(sec, T, self.app.styles, self.v["style"], self.set_style).pack(anchor="w")
 
         sec = self.section("Where they live")
         self.v["topmost"] = tk.StringVar(value="front" if s["topmost"] else "behind")
@@ -756,6 +763,7 @@ class SettingsPage:
                    lambda on: self.app.set_startup(on) if hasattr(self.app, "set_startup") else None).pack(
                 fill="x", pady=4)
         self.toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.")
+        self.toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests and Cancel.")
 
     def section(self, title):
         T = self.T
@@ -805,7 +813,7 @@ class SettingsPage:
         """Apply everything in self.v at once (used by older callers and tests)."""
         s = self.app.settings
         for key, var in self.v.items():
-            if key in ("style", "size", "startup"):
+            if key in ("style", "size", "startup", "appearance"):
                 continue
             val = var.get()
             if key == "topmost":

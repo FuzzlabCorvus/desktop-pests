@@ -60,7 +60,7 @@ def shift(up):
 cfg = os.path.join(home, "DesktopPests")
 os.makedirs(cfg, exist_ok=True)
 with open(os.path.join(cfg, "settings.json"), "w") as f:
-    json.dump({"setup_done": True, "pests": ["jimothy"], "hydration_enabled": False, "movement_enabled": False,
+    json.dump({"setup_done": True, "splash": False, "pests": ["jimothy"], "hydration_enabled": False, "movement_enabled": False,
                "pomodoro_enabled": False}, f)
 app = pestkit.App()
 R, W = app.root, app.watcher

@@ -1048,6 +1048,9 @@ class Critter:
         if self.t > self.dur:
             self.emerge()
 
+    def do_intro(self, dt):
+        pass                  # waiting off stage for the startup show (App.intro)
+
     def do_offscreen(self, dt):
         if self.t > self.dur:
             self.come_back()

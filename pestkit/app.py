@@ -22,19 +22,25 @@ from .critter import (CLICK_LINES, Critter, WELCOME_LINES)
 from .tools import (Pomodoro, Reminders, SnoozeTag, Todo)
 from .den import (PestDen)
 from .pictures import (PictureWizard)
-from .theme import (apply_bubble_style)
+from .menu import (Menu)
+from .theme import (apply_appearance, apply_bubble_style)
+from .splash import (Splash)
 from .ui import (AboutWindow, SettingsWindow, SetupWindow, Tray)
 if IS_WIN:
     from .core import (_user32)
 
 
 class App:
+    STARTUP_SHOW = True          # pests arrive from the can / the sky at startup (tests that poke pests at t=0 skip it)
+
     def __init__(self):
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title(APP_NAME)
         self.settings = load_settings()
         PREFS["topmost"] = self.settings["topmost"]
+        apply_appearance(self.settings["appearance"])
+        self.look_checked = time.monotonic()
         self.dpi = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
         self.scale = self.scale_for(self.settings["size"])
         self.monitors, self.primary = all_work_areas(self.root)
@@ -107,13 +113,66 @@ class App:
         self.fs_checked = 0.0
         self.slow_checked = 0.0
         self.mon_checked = time.monotonic()
-        if self.settings["setup_done"]:
-            self.spawn_initial()
+        self.released = False
+        self.splash = None
+        if self.settings["splash"]:
+            self.splash = Splash(self, self.release, self.cancel_start)
         else:
-            self.setup = SetupWindow(self, self.spawn_initial)
+            self.release()
         self.root.after(TICK_MS, self.tick)
 
-    def spawn_initial(self):
+    def release(self):
+        """"Release the Pests" (or straight away with the splash turned off)."""
+        self.released = True
+        self.splash = None
+        if self.settings["setup_done"]:
+            self.spawn_initial(intro=True)
+        else:
+            self.setup = SetupWindow(self, lambda: self.spawn_initial(intro=True))
+
+    def cancel_start(self):
+        """"Cancel" on the splash: nothing was shown, so just close."""
+        self.quitting = True
+        try:
+            self.tray.remove()
+        finally:
+            self.root.destroy()
+
+    def intro(self, critters):
+        """The startup show: the can rattles and the ground pests hop out of it one by one; birds fly in from
+        the top corners. (Without the can on show, ground pests walk in from the sides.)"""
+        can = self.can
+        use_can = self.settings["show_can"] and can.visible
+        t = 0.35
+        for c in critters:
+            c.hidden = True
+            c.win.hide()
+            c.go("intro", 999)
+            self.root.after(int(t * 1000), lambda c=c, uc=use_can: self.intro_one(c, uc))
+            t += 0.75
+
+    def intro_one(self, c, use_can):
+        if c.id not in self.critters or c.departing or self.snoozed():
+            return
+        a = c.area
+        if c.kind == "bird":
+            left = random.random() < 0.5
+            c.x = a[0] - c.w if left else a[2]
+            c.y = a[1] + (a[3] - a[1]) * random.uniform(0.05, 0.25)
+            c.hidden = False
+            c.win.unhide()
+            c.fly_to(random.uniform(a[0] + 60, a[2] - c.w - 60), c.ground_y())
+        elif use_can and self.can.free():
+            c.enter_can("hide")
+            c.dur = 0.5                                   # pops straight back out, with a rattle
+        else:
+            left = random.random() < 0.5
+            c.hidden = False
+            c.edge = "l" if left else "r"
+            c.arrive(a, left, None)
+        self.root.after(1400, lambda: c.say(c.line("hello", "hi"), 2.5) if c.id in self.critters else None)
+
+    def spawn_initial(self, intro=False):
         self.root.after(800, self.apply_layer)
         wanted = [p for p in self.settings["pests"] if p in self.available]
         if not wanted and self.settings["pests"]:          # saved names that no longer exist: bring one back
@@ -121,7 +180,9 @@ class App:
         if not wanted and not self.can_run_empty():         # no tray icon and no can: there'd be no way back
             wanted = self.available[:1]
         for pid in wanted:
-            self.add_critter(pid, greet=True)
+            self.add_critter(pid, greet=not (intro and self.STARTUP_SHOW))
+        if intro and self.STARTUP_SHOW:
+            self.intro([self.critters[p] for p in wanted if p in self.critters])
         if not wanted:
             self.root.after(1500, self.all_gone_notice)
         if self.settings["real_trash"]:
@@ -561,6 +622,18 @@ class App:
         now = time.monotonic()
         dt = min(0.1, now - self.last)
         self.last = now
+        if not self.released:                     # the splash is up: nothing else moves yet
+            if self.tray.pending:
+                self.tray.pending.clear()
+                if self.splash is not None:
+                    self.splash.lift()
+            if not self.quitting:
+                self.root.after(TICK_MS, self.tick)
+            return
+        if self.settings["appearance"] == "auto" and now - self.look_checked > 5:
+            self.look_checked = now               # Windows switched between light and dark
+            if apply_appearance("auto"):
+                self.restyle_ui()
         try:
             if now - self.fs_checked > 0.5:
                 self.fs_checked = now
@@ -681,30 +754,34 @@ class App:
         v["monitors"] = tk.StringVar(value=self.settings["monitors"])
         v["calm"] = tk.BooleanVar(value=self.settings["calm"])
         v["style"] = tk.StringVar(value=self.settings["style"])
+        v["appearance"] = tk.StringVar(value=self.settings["appearance"])
         v["container"] = tk.StringVar(value=self.settings.get("container", "can"))
 
     def open_menu(self, e, critter):
+        """The right-click (and tray) menu: what you can ask of this pest first, then everything else grouped into
+        a few submenus. Everything here is also in the Pest Den."""
         if self.menu is not None:
             self.menu.destroy()
-        m = self.menu = tk.Menu(self.root, tearoff=0)
+        m = self.menu = Menu(self.root, app=self)
         if critter is not None and critter.departing:
             critter = None
         if critter is not None and critter.temp:      # one of the visiting flock
+            m.add_header("A visiting crow", "part of the murder")
             m.add_command(label="Pet this crow", command=critter.petted)
             m.add_command(label="Shoo", command=lambda: (critter.recall(), critter.fly_away()))
             m.add_command(label="Disperse the murder", command=self.disperse_murder)
-            try:
-                m.tk_popup(e.x_root, e.y_root)
-            finally:
-                m.grab_release()
+            m.tk_popup(e.x_root, e.y_root)
             return
+        s, v = self.settings, self.vars
         if self.snoozed():                            # the way back from a snooze comes first
             left = int((self.snooze_until - time.time()) / 60) + 1
-            m.add_command(label=f"Wake the pests up ({left} min of snooze left)", command=self.unsnooze)
+            m.add_command(label=f"Wake the pests up ({left} min left)", command=self.unsnooze)
             m.add_separator()
         if critter:
             n = critter.name
             bird = critter.kind == "bird"
+            trait = PERSONALITIES.get(self.pest_state(critter.id).get("pers"), ("",))[0]
+            m.add_header(n, " \u00b7 ".join(x for x in (trait, self.pest_mood(critter.id, critter)) if x))
             m.add_command(label=f"Pet {n}", command=critter.petted)
             m.add_command(label="Come here", command=lambda: self.order(critter, critter.come_here))
             m.add_command(label="Go raid the trash" if bird else "Go dig in the trash",
@@ -713,159 +790,165 @@ class App:
             hide_fn = critter.play_dead if critter.spook_style == "play_dead" else critter.hide
             m.add_command(label=hide_label, command=lambda: self.order(critter, hide_fn))
             m.add_command(label="Nap time", command=lambda: self.order(critter, critter.nap))
-            m.add_command(label="Open the Pest Den...", command=self.den.open)
             if critter.s.meta.get("murder"):
                 if self.flock:
                     m.add_command(label="Disperse the murder", command=self.disperse_murder)
                 else:
                     m.add_command(label="Commit Murder", command=lambda: self.commit_murder(critter))
             m.add_separator()
-        s, v = self.settings, self.vars
-        for key in ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "pomo_badge"):
+        else:
+            m.add_header(APP_NAME, f"{len([c for c in self.critters.values() if not c.departing])} pests out")
+        for key in ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "pomo_badge",
+                    "calm"):
             v[key].set(s[key])
         v["real"].set(s["real_trash"])
         v["chat"].set(s["chatty"])
         v["can"].set(s["show_can"])
         v["ground"].set(s["ground"])
         v["monitors"].set(s["monitors"])
-        if not critter:
-            m.add_command(label="Pest Den (needs and snacks)...", command=self.den.open)
+        v["appearance"].set(s["appearance"])
+        m.add_command(label="Open the Pest Den", command=self.den.open)
         if s["todo_enabled"]:
             left = sum(1 for i in self.todo.items if not i["done"])
-            m.add_command(label=f"To-do list... ({left})" if left else "To-do list...", command=self.todo.open)
+            m.add_command(label=f"To-do list ({left} open)" if left else "To-do list", command=self.todo.open)
         if s["pomodoro_enabled"]:
             P = self.pomo
-            pm = tk.Menu(m, tearoff=0)
+            pm = Menu(m)
             if P.phase == "idle":
                 pm.add_command(label=f"Start focus ({P.minutes('focus')} min)", command=lambda: P.start("focus"))
-                pm.add_command(label=f"Start short break ({P.minutes('short')} min)", command=lambda: P.start("short"))
-                pm.add_command(label=f"Start long break ({P.minutes('long')} min)", command=lambda: P.start("long"))
+                pm.add_command(label=f"Short break ({P.minutes('short')} min)", command=lambda: P.start("short"))
+                pm.add_command(label=f"Long break ({P.minutes('long')} min)", command=lambda: P.start("long"))
             else:
                 secs = int(P.remaining())
-                pm.add_command(label=f"{P.LABELS[P.phase].title()}: {secs // 60}:{secs % 60:02d} left", state="disabled")
+                pm.add_label(f"{P.LABELS[P.phase]}: {secs // 60}:{secs % 60:02d} left")
                 pm.add_command(label="Resume" if P.paused else "Pause", command=P.toggle)
                 pm.add_command(label="Skip to break" if P.phase == "focus" else "Skip break", command=P.skip)
                 pm.add_command(label="Stop", command=P.stop)
             pm.add_separator()
             pm.add_checkbutton(label="Show timer badge", variable=v["pomo_badge"],
                                command=lambda: self.set_feature("pomo_badge"))
-            m.add_cascade(label="Pomodoro timer", menu=pm)
-        feats = tk.Menu(m, tearoff=0)
-        for key, label in (("todo_enabled", "To-do list"), ("pomodoro_enabled", "Pomodoro timer"),
-                           ("hydration_enabled", f"Hydration reminder (every {s['hydration_minutes']} min)"),
-                           ("movement_enabled", f"Movement reminder (every {s['movement_minutes']} min)")):
-            feats.add_checkbutton(label=label, variable=v[key], command=lambda k=key: self.set_feature(k))
-        feats.add_separator()
-        feats.add_command(label="Intervals & more settings...", command=self.settings_win.open)
-        m.add_cascade(label="Features", menu=feats)
+            m.add_cascade(label="Focus timer", menu=pm)
         m.add_separator()
-        pests = tk.Menu(m, tearoff=0)
+
+        # -- the pests
+        pests = Menu(m)
+        if self.everyone_home():
+            pests.add_command(label="Bring everyone back", command=self.bring_all_back)
+        else:
+            pests.add_command(label="Send everyone home", command=self.send_all_home)
+        pests.add_separator()
+        pests.add_label("Who's out")
         for pid in self.available:
-            self.vars["pest_" + pid].set(pid in self.critters)
+            self.vars["pest_" + pid].set(pid in self.critters and not self.critters[pid].departing)
             pests.add_checkbutton(label=self.names[pid], variable=self.vars["pest_" + pid],
                                   command=lambda p=pid: self.toggle_pest(p))
-        pests.insert_separator(0)
-        if self.everyone_home():
-            pests.insert_command(0, label="Bring everyone back", command=self.bring_all_back)
-        else:
-            pests.insert_command(0, label="Send everyone home", command=self.send_all_home)
+        if critter and len(self.critters) > 1:
+            pests.add_separator()
+            pests.add_command(label=f"Send {critter.name} home", command=lambda: self.toggle_pest(critter.id, False))
         m.add_cascade(label="Pests", menu=pests)
-        if self.everyone_home():
-            m.add_command(label="Bring everyone back", command=self.bring_all_back)
-        else:
-            m.add_command(label="Send everyone home", command=self.send_all_home)
-        v = self.vars
-        m.add_checkbutton(label="Show the trash can", variable=v["can"], command=self.toggle_can)
-        cont = tk.Menu(m, tearoff=0)
-        v["container"].set(self.can.kind)
-        for kind, info in self.can.containers().items():
-            cont.add_radiobutton(label=info.get("name", kind.title()), value=kind, variable=v["container"],
-                                 command=self.set_container)
-        m.add_cascade(label="Trash container", menu=cont)
-        if self.can.can_burn() and s["show_can"]:
-            if self.can.burning():
-                m.add_command(label="Put out the fire", command=self.can.put_out)
-            else:
-                m.add_command(label="Start a dumpster fire", command=self.can.start_fire)
-        m.add_checkbutton(label="Mossy taskbar", variable=v["ground"], command=self.toggle_ground)
-        wm = tk.Menu(m, tearoff=0)
+
+        # -- weather
+        wm = Menu(m)
         v["weather"].set(s["weather"])
         v["weather_sky"].set(s["weather_sky"])
-        v["weather_front"].set(s["weather_front"])
-        v["weather_windows"].set(s["weather_windows"])
-        wm.add_radiobutton(label="Off", value="off", variable=v["weather"], command=self.set_weather)
-        place = s["weather_place"]
-        wm.add_radiobutton(label=f"My location: {place}" if place else "My location...", value="local",
-                           variable=v["weather"], command=self.set_weather)
-        wm.add_separator()
-        for val, label in WEATHER_MODES:
-            wm.add_radiobutton(label=label, value=val, variable=v["weather"], command=self.set_weather)
-        wm.add_separator()
-        wm.add_command(label="Set my location...", command=self.place_win.open)
-        wm.add_checkbutton(label="Show weather effects", variable=v["weather_sky"], command=self.toggle_weather_sky)
-        wm.add_checkbutton(label="Weather over my windows (needs Always on top)", variable=v["weather_front"],
-                           command=self.toggle_weather_front)
-        wm.add_checkbutton(label="Weather lands on my windows", variable=v["weather_windows"],
-                           command=lambda: (self.settings.update(weather_windows=v["weather_windows"].get()),
-                                            save_settings(self.settings)))
         status = self.weather.status()
         if status:
-            wm.add_command(label=status, state="disabled")
+            wm.add_label(status)
+        wm.add_radiobutton(label="Off", value="off", variable=v["weather"], command=self.set_weather)
+        place = s["weather_place"]
+        wm.add_radiobutton(label=f"Live: {place}" if place else "Live, where I am...", value="local",
+                           variable=v["weather"], command=self.set_weather)
+        moods = Menu(wm)
+        for val, label in WEATHER_MODES:
+            moods.add_radiobutton(label=label, value=val, variable=v["weather"], command=self.set_weather)
+        wm.add_cascade(label="Always...", menu=moods)
+        wm.add_separator()
+        wm.add_checkbutton(label="Show weather effects", variable=v["weather_sky"], command=self.toggle_weather_sky)
+        wm.add_command(label="Set my location...", command=self.place_win.open)
+        wm.add_command(label="More weather options...", command=lambda: self.den.open("weather"))
         m.add_cascade(label="Weather", menu=wm)
-        m.add_checkbutton(label="Let them rummage through my Recycle Bin (names only)", variable=v["real"],
-                          command=self.toggle_real, state="normal" if IS_WIN else "disabled")
-        m.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
-        lm = tk.Menu(m, tearoff=0)
-        lm.add_radiobutton(label="Behind my windows, on the desktop", value=False, variable=v["top"],
-                           command=self.toggle_topmost)
-        lm.add_radiobutton(label="In front of everything (always on top)", value=True, variable=v["top"],
-                           command=self.toggle_topmost)
-        lm.add_separator()
-        lm.add_checkbutton(label="Keep the weather off my desktop icons", variable=v["behind_icons"],
-                           command=self.toggle_behind_icons)
-        m.add_cascade(label="Where pests live", menu=lm)
-        m.add_checkbutton(label="Hide during fullscreen apps", variable=v["fs"], command=self.toggle_fullscreen,
-                          state="normal" if IS_WIN else "disabled")
-        size = tk.Menu(m, tearoff=0)
-        for name in ("small", "medium", "large"):
-            size.add_radiobutton(label=name.title(), value=name, variable=v["size"],
-                                 command=lambda n=name: self.set_size(n))
-        m.add_cascade(label="Size", menu=size)
-        styles = tk.Menu(m, tearoff=0)
+
+        # -- the trash can and the taskbar
+        tm = Menu(m)
+        tm.add_checkbutton(label="Show the trash can", variable=v["can"], command=self.toggle_can)
+        v["container"].set(self.can.kind)
+        tm.add_label("Container")
+        for kind, info in self.can.containers().items():
+            tm.add_radiobutton(label=info.get("name", kind.title()), value=kind, variable=v["container"],
+                               command=self.set_container)
+        if self.can.can_burn() and s["show_can"]:
+            tm.add_separator()
+            if self.can.burning():
+                tm.add_command(label="Put out the fire", command=self.can.put_out)
+            else:
+                tm.add_command(label="Start a dumpster fire", command=self.can.start_fire)
+        tm.add_separator()
+        tm.add_checkbutton(label="Mossy taskbar", variable=v["ground"], command=self.toggle_ground)
+        if IS_WIN:
+            tm.add_checkbutton(label="Recycle Bin jokes (file names only)", variable=v["real"],
+                               command=self.toggle_real)
+        m.add_cascade(label="Trash & taskbar", menu=tm)
+
+        # -- look and feel
+        lf = Menu(m)
+        lf.add_label("Appearance")
+        for val, label in (("auto", "Match Windows"), ("light", "Light"), ("dark", "Dark")):
+            lf.add_radiobutton(label=label, value=val, variable=v["appearance"],
+                               command=lambda: self.set_appearance(v["appearance"].get()))
+        lf.add_label("Art style")
         v["style"].set(s["style"])
         for sid, label in self.styles:
-            styles.add_radiobutton(label=label, value=sid, variable=v["style"], command=self.set_style)
-        m.add_cascade(label="Art style", menu=styles)
-        mons = tk.Menu(m, tearoff=0)
+            lf.add_radiobutton(label=label, value=sid, variable=v["style"], command=self.set_style)
+        lf.add_label("Size")
+        for name in ("small", "medium", "large"):
+            lf.add_radiobutton(label=name.title(), value=name, variable=v["size"],
+                               command=lambda n=name: self.set_size(n))
+        lf.add_separator()
+        lf.add_checkbutton(label="Speech bubbles", variable=v["chat"], command=self.toggle_chat)
+        lf.add_checkbutton(label="Calm mode (less moving and talking)", variable=v["calm"],
+                           command=lambda: self.set_feature("calm"))
+        m.add_cascade(label="Look & feel", menu=lf)
+
+        # -- where they live
+        lm = Menu(m)
+        lm.add_radiobutton(label="Behind my windows", value=False, variable=v["top"], command=self.toggle_topmost)
+        lm.add_radiobutton(label="In front of everything", value=True, variable=v["top"],
+                           command=self.toggle_topmost)
+        lm.add_separator()
         n = len(self.monitors)
-        mons.add_radiobutton(label="Stay on my main monitor", value="primary", variable=v["monitors"],
-                             command=self.set_monitors)
-        mons.add_radiobutton(label=f"Roam across all monitors ({n} found)", value="all", variable=v["monitors"],
-                             command=self.set_monitors)
-        m.add_cascade(label="Monitors", menu=mons)
-        m.add_command(label="Settings...", command=self.settings_win.open)
-        v["calm"].set(s["calm"])
-        m.add_checkbutton(label="Calm mode (less moving, less talking)", variable=v["calm"],
-                          command=lambda: self.set_feature("calm"))
+        lm.add_radiobutton(label="My main monitor", value="primary", variable=v["monitors"],
+                           command=self.set_monitors)
+        lm.add_radiobutton(label=f"All monitors ({n})", value="all", variable=v["monitors"],
+                           command=self.set_monitors)
+        lm.add_separator()
+        lm.add_checkbutton(label="Keep the weather off my icons", variable=v["behind_icons"],
+                           command=self.toggle_behind_icons)
         if IS_WIN:
-            m.add_checkbutton(label="Start with Windows", variable=v["start"], command=self.toggle_startup)
+            lm.add_checkbutton(label="Duck out of fullscreen apps", variable=v["fs"],
+                               command=self.toggle_fullscreen)
+        m.add_cascade(label="Where they live", menu=lm)
+
+        # -- helpers
+        feats = Menu(m)
+        for key, label in (("todo_enabled", "To-do list"), ("pomodoro_enabled", "Focus timer"),
+                           ("hydration_enabled", f"Drink water (every {s['hydration_minutes']} min)"),
+                           ("movement_enabled", f"Stretch (every {s['movement_minutes']} min)")):
+            feats.add_checkbutton(label=label, variable=v[key], command=lambda k=key: self.set_feature(k))
+        m.add_cascade(label="Helpers", menu=feats)
         m.add_separator()
+
         if self.snoozed():
             left = int((self.snooze_until - time.time()) / 60) + 1
-            m.add_command(label=f"Wake the pests up ({left} min of snooze left)", command=self.unsnooze)
+            m.add_command(label=f"Wake the pests up ({left} min left)", command=self.unsnooze)
         else:
-            snz = tk.Menu(m, tearoff=0)
+            snz = Menu(m)
             for mins, label in ((15, "15 minutes"), (60, "1 hour"), (240, "4 hours")):
                 snz.add_command(label=label, command=lambda mm=mins: self.snooze(mm))
-            m.add_cascade(label="Snooze the pests", menu=snz)
-        if critter and len(self.critters) > 1:
-            m.add_command(label=f"Send {critter.name} home", command=lambda: self.toggle_pest(critter.id, False))
-        m.add_command(label=f"About {APP_NAME}...", command=self.about.open)
-        m.add_command(label="Quit Desktop Pests", command=self.quit)
-        try:
-            m.tk_popup(e.x_root, e.y_root)
-        finally:
-            m.grab_release()
+            m.add_cascade(label="Snooze", menu=snz)
+        m.add_command(label="Settings", command=self.settings_win.open)
+        m.add_command(label=f"About {APP_NAME}", command=self.about.open)
+        m.add_command(label="Quit", command=self.quit)
+        m.tk_popup(e.x_root, e.y_root)
 
     def set_feature(self, key):
         self.settings[key] = self.vars[key].get()
@@ -1096,9 +1179,23 @@ class App:
         self.load_items()
         for sn in self.snacks:
             sn.rescale()
+        self.restyle_ui()
+
+    def set_appearance(self, mode):
+        self.settings["appearance"] = mode
+        save_settings(self.settings)
+        self.vars["appearance"].set(mode)
+        apply_appearance(mode)
+        self.restyle_ui()
+
+    def restyle_ui(self):
+        """Light/dark or the art style changed: repaint the bubbles, badges and any open windows."""
         apply_bubble_style(self.settings["style"])
         self.pomo.badge.last = None
         self.den.restyle()
+        for c in self.critters.values():
+            if c.bubble.shown:
+                c.bubble.hush()
 
     # ---- start with Windows (HKCU\\...\\Run registry value; per-user, no admin rights needed)
     RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"

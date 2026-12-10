@@ -65,7 +65,7 @@ before = ImageGrab.grab().convert("RGB")
 cfg = os.path.join(home, "DesktopPests")
 os.makedirs(cfg, exist_ok=True)
 with open(os.path.join(cfg, "settings.json"), "w") as f:
-    json.dump({"setup_done": True, "pests": ["crow"], "weather": "fog", "weather_amount": 2.0,
+    json.dump({"setup_done": True, "splash": False, "pests": ["crow"], "weather": "fog", "weather_amount": 2.0,
                "hydration_enabled": False, "movement_enabled": False, "pomodoro_enabled": False,
                "show_can": False, "ground": False}, f)
 app = pestkit.App()

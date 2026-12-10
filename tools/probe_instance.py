@@ -13,7 +13,8 @@ home = tempfile.mkdtemp()
 cfg = os.path.join(home, "DesktopPests")
 os.makedirs(cfg, exist_ok=True)
 with open(os.path.join(cfg, "settings.json"), "w") as f:
-    json.dump({"setup_done": True, "pests": ["crow"], "hydration_enabled": False, "movement_enabled": False}, f)
+    json.dump({"setup_done": True, "splash": False, "pests": ["crow"], "hydration_enabled": False,
+               "movement_enabled": False}, f)
 env = dict(os.environ, APPDATA=home)
 cmd = [sys.executable, os.path.join(root, "desktop_pests.pyw")]
 u = ctypes.windll.user32
@@ -38,7 +39,8 @@ info["tray_window"] = bool(tray)
 if tray:
     u.PostMessageW(tray, 0x8000 + 1, 1, 0x0205)                 # WM_RBUTTONUP on our icon
     time.sleep(2)
-    info["menu_open"] = bool(u.FindWindowW("#32768", None)) and bool(u.IsWindowVisible(u.FindWindowW("#32768", None)))
+    mw = u.FindWindowW(None, "Desktop Pests menu")
+    info["menu_open"] = bool(mw) and bool(u.IsWindowVisible(mw))
     info["alive_after_tray_click"] = first.poll() is None
 info["first_exit_code"] = first.poll()
 first.kill()
