@@ -170,5 +170,11 @@ Small solid sprites come at painted scales 2, 3, 4 and 6; the big see-through on
 
 As everywhere else, pixels are fully opaque or fully transparent. Translucency is faked with dithering: a
 4x4 Bayer pattern on the logical pixel grid in the pixel style, and a tileable blue-noise pattern at full
-resolution in the painted style. Raindrops come pre-slanted in five angles (`"slants"` in `pet.json`); their
-anchor is the bottom-right corner (the head of the drop).
+resolution in the painted style.
+
+Raindrops are `rain_<depth>_<slant>_<length>`: four depths (0 far ... 3 near), nine slants from leaning left to
+leaning right (`"slants"` in `pet.json`) and two lengths. Right-leaning drops are anchored at their bottom-right
+corner (the head of the drop) and left-leaning ones at the bottom-left. Splashes are a four-frame crown
+(`splash_0`-`splash_3`) plus `spray` droplets (and `ice` for hail). Snow is `snow_0` (far specks) to `snow_2`,
+`snow_4` (big soft clumps) and `flake_0`-`flake_2`, a crystal turned a little more in each frame so near flakes
+tumble.

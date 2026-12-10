@@ -41,40 +41,11 @@ def selftest(out):
         os.path.exists(os.path.join(pestkit.pets_dir(), "_items", "pet.json"))
     report = {"ok": ok, "version": pestkit.VERSION, "modules": mods, "pests": pests, "styles": styles}
     try:
-        report["behind_icons"] = behind_icons_probe(pestkit)
-    except Exception as e:                       # informational only; never fails the self-test
-        report["behind_icons"] = {"error": repr(e)}
+        report["icon_zone"] = pestkit.desktop_icon_zone()       # informational only
+    except Exception as e:
+        report["icon_zone"] = repr(e)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(report, f)
-
-
-def behind_icons_probe(pk):
-    """Windows only: can an overlay be tucked behind the desktop icons here, and where does it end up?"""
-    if not pk.IS_WIN:
-        return {"skipped": "not Windows"}
-    import ctypes
-    import platform
-    import tkinter as tk
-    u = ctypes.windll.user32
-
-    def cls(h):
-        buf = ctypes.create_unicode_buffer(64)
-        u.GetClassNameW(h, buf, 64) if h else None
-        return buf.value if h else None
-    root = tk.Tk()
-    root.withdraw()
-    win = pk.make_overlay(root)
-    win.geometry("50x50+10+10")
-    root.update()
-    host, below = pk.wallpaper_layer()
-    ok = pk.embed_behind_icons(win)
-    h = pk.overlay_hwnd(win)
-    info = {"windows": platform.version(), "host": cls(host), "below": cls(below), "embedded": ok,
-            "parent": cls(u.GetParent(h)) if h else None,
-            "next_sibling_after_icons": cls(u.GetWindow(below, 2)) if below else None,
-            "we_are_below_icons": bool(below and u.GetWindow(below, 2) == h)}
-    root.destroy()
-    return info
 
 
 if __name__ == "__main__":

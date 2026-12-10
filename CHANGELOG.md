@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.0-rc17
+
+- **Better rain, snow and hail.** Rain now falls in four depths (far drops short, dim and slow; near ones long and
+  bright), in curtains of heavier and lighter rain drifting across the screen, with crown splashes, flying spray
+  and ripples where it lands, and drops on the glass that leave little trails as they run. It slants with the
+  *real* wind (speed and direction from the forecast), either way. Snow falls in four depths too, from tiny far
+  specks to big soft clumps and tumbling crystals, carried by gusts with a bit of inertia so flurries build and
+  fade naturally. Hail bounces twice and throws off shards. Pixel and painted (and cyberpunk) art for all of it.
+- **Calmer by default:** sun rays, sparkles, the rainbow and fireflies are now off (turn them on under Extras);
+  clouds are fewer and hug the very top of the screen; blowing litter is sparser.
+- **Pest Den > Weather**, a new tab: where the weather comes from, amount, falling speed, depth (flat, normal,
+  deep), wind (follow the forecast, or your own direction and strength), mix-ins (fog, wind, blowing leaves,
+  blossom petals) on top of any weather, effect toggles (clouds, splashes, drops on the glass, snow piling up,
+  lands on windows) and a reset button.
+- **Clouds no longer cover your desktop icons.** The old "behind the desktop icons" option turned out never to
+  draw anything on any Windows version (checked on real Windows 11 24H2 and Windows Server 2022 desktops), so
+  the weather, can and moss were silently falling back to sitting over the icons. It's been replaced: Desktop Pests
+  works out roughly where your icons are and clouds and fog slip out of sight there (Settings > *Keep clouds and fog
+  off my desktop icons*, on by default). It only asks the desktop how many icons there are and how they're
+  spaced -- nothing about what they are.
+- A desktop-probe workflow runs the app on real Windows desktops and checks the above.
+
 ## 1.0.0-rc16
 
 - **Pests type along with you.** Type for a moment and a pest or two pull out a tiny laptop (the raccoons rest it
