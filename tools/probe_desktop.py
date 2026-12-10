@@ -57,6 +57,26 @@ for w, (x, y) in ((red, (0, 0)), (red2, (320, 40))):
         pestkit.overlay_show(w)
         pestkit.stack_on_desktop([w])
 info["icon_zone"] = pestkit.desktop_icon_zone()
+# variants on the classic host: not layered, layered with alpha, layered with colour key (what the app uses)
+variants = {}
+if host:
+    for i, (name, lwa) in enumerate((("plain", 0), ("alpha", 2), ("key", 1), ("key_alpha", 3))):
+        w = square(root, "#2040ff", 480 + 150 * (i % 2), 40 + 150 * (i // 2))
+        root.update()
+        h = pestkit.overlay_hwnd(w)
+        style = u.GetWindowLongW(h, -16) & 0xFFFFFFFF
+        u.SetWindowLongW(h, -16, ctypes.c_long((style & ~0x80000000) | 0x40000000).value)
+        ex = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
+        ex = (ex | 0x00080000) if lwa else (ex & ~0x00080000)
+        u.SetWindowLongW(h, -20, ctypes.c_long(ex).value)
+        u.SetParent(h, host)
+        if lwa:
+            u.SetLayeredWindowAttributes(h, 0x00FF00FF, 255, lwa)
+        x, y = 480 + 150 * (i % 2), 40 + 150 * (i // 2)
+        u.SetWindowPos(h, 0, x, y, 140, 140, 0x0010 | 0x0040 | 0x0020)
+        u.RedrawWindow(h, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)
+        variants[name] = (x, y, w)
+
 for _ in range(25):
     root.update()
     time.sleep(0.1)
@@ -69,9 +89,13 @@ def share(x0, y0):
     return round(sum(1 for p in pts if px[p][0] > 200 and px[p][1] < 80 and px[p][2] < 80) / len(pts), 2)
 
 
+for name, (x, y, w) in variants.items():
+    pts = [(xx, yy) for xx in range(x + 5, x + 135, 5) for yy in range(y + 5, y + 135, 5)]
+    info["variant_" + name] = round(sum(1 for p in pts if px[p][2] > 200 and px[p][0] < 80) / len(pts), 2)
+info["manifest_win10"] = sys.getwindowsversion().major >= 10
 info["red_over_icons"] = share(0, 0)
 info["red_on_wallpaper"] = share(320, 40)
-grid = img.crop((0, 0, 640, 400)).resize((128, 80)).tobytes().hex()
+grid = img.crop((0, 0, 800, 400)).resize((160, 80)).tobytes().hex()
 print("PROBE " + json.dumps(info), flush=True)
 for i in range(0, len(grid), 20000):
     print(f"GRID{i // 20000:02d} " + grid[i:i + 20000], flush=True)
