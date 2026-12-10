@@ -19,6 +19,15 @@ particles, and C# for both the Windows calls the app needs and the music engine.
 - Default renderer: Compatibility (OpenGL, falling back to ANGLE/Direct3D). It's the lightest for an always-on
   app. D3D12 (Mobile / Forward+) also works.
 
+## Open it in the Godot editor
+
+1. Use **Godot 4.7.2 .NET** (the download labelled ".NET" / "C#"; the standard edition can't run C# projects), and
+   install the **.NET 8 SDK** from Microsoft.
+2. In the Project Manager choose **Import**, then pick `godot/project.godot` in this repo (not the repo's root).
+3. Press Play. In the editor's Game tab it runs as a preview with a pretend window for the rain. To see the real
+   thing (a see-through layer over your desktop), turn off **Embed Game on Next Play** in the Game tab, or run it
+   from the command line below. Quit it from Jimothy's right-click menu, or the editor's Stop button.
+
 ## Build and run
 
     dotnet build godot/DesktopPests.csproj

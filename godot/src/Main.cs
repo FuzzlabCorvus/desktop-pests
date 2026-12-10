@@ -26,7 +26,7 @@ public partial class Main : Node2D
     double fpsT;
     float fps;
     List<Rect2> fakeWindows;
-    bool shotDone;
+    bool shotDone, embedded;
 
     public override void _Ready()
     {
@@ -45,6 +45,19 @@ public partial class Main : Node2D
         ownPid = (uint)OS.GetProcessId();
 
         // cover the primary monitor's work area (everything but the taskbar): the pests stand on its bottom edge
+        // Playing inside the Godot editor's Game tab: no overlay tricks (they'd fight the editor), just a preview
+        // with a pretend window for the rain to land on
+        if (Engine.IsEmbeddedInEditor())
+        {
+            embedded = true;
+            RenderingServer.SetDefaultClearColor(new Color(0.16f, 0.27f, 0.35f));
+            GetWindow().Transparent = false;
+            var sz = GetWindow().Size;
+            roofs.Resize(sz.X, sz.Y);
+            fakeWindows ??= new() { new Rect2(sz.X * 0.3f, sz.Y * 0.3f, sz.X * 0.35f, sz.Y * 0.3f) };
+            BuildScene(new Rect2I(Vector2I.Zero, sz));
+            return;
+        }
         int screen = DisplayServer.GetPrimaryScreen();
         var area = DisplayServer.ScreenGetUsableRect(screen);
         if (area.Size.X < 100 || area.Size.Y < 100)                    // headless test runs: pretend 1600x900
@@ -67,6 +80,11 @@ public partial class Main : Node2D
             SetClickable(false, true);
         }
 
+        BuildScene(area);
+    }
+
+    void BuildScene(Rect2I area)
+    {
         rain = new Rain { Roofs = roofs, Amount = args.ContainsKey("rain") ? float.Parse(args["rain"], System.Globalization.CultureInfo.InvariantCulture) : 1f };
         AddChild(rain);
         var j = new Pest { Id = "jimothy", Roofs = roofs };
@@ -201,6 +219,7 @@ public partial class Main : Node2D
             ["method"] = RenderingServer.GetCurrentRenderingMethod(),
             ["window"] = new[] { GetWindow().Position.X, GetWindow().Position.Y, GetWindow().Size.X, GetWindow().Size.Y },
             ["exstyle"] = hwnd != IntPtr.Zero ? Win32.GetExStyle(hwnd) : 0,
+            ["embedded"] = embedded,
             ["clickable"] = clickable,
             ["pest"] = new { id = p.Id, x = Math.Round(p.Position.X), y = Math.Round(p.Position.Y), w = p.Size.X, h = p.Size.Y, feet = p.FeetRow, state = p.State },
             ["drops"] = rain.LiveDrops,
