@@ -471,14 +471,22 @@ public sealed class SkyLayer
         rects.Clear();
         foreach (var w in list) rects[w.Item1] = (w.Item2, w.Item3, w.Item4, w.Item5);
         exposed.Clear();
+        // Where a window's top edge is open to the weather. In front of the windows: wherever no window in front of
+        // it covers the edge. Behind the windows the weather is under every window, and what lies on an edge is
+        // drawn just above it, so the strip above the edge must be open desktop: any window there hides it, even
+        // one further back (the Den behind Notepad hid Notepad's water).
+        bool behind = !OnTop;
         for (int i = 0; i < list.Count; i++)
         {
             var (hw, l, t, r, b) = list[i];
             var segs = new List<(float, float)> { (l, r) };
-            for (int j = 0; j < i; j++)               // windows above it that cover its top edge
+            for (int j = 0; j < list.Count; j++)
             {
+                if (j == i) continue;
                 var (_, l2, t2, r2, b2) = list[j];
-                if (!(t2 <= t && t < b2)) continue;
+                bool coversEdge = j < i && t2 <= t && t < b2;                      // a window in front, over the edge
+                bool coversAbove = behind && t2 <= t - 2 && t - 2 < b2;            // any window over the strip above it
+                if (!coversEdge && !coversAbove) continue;
                 var cut = new List<(float, float)>();
                 foreach (var (x0, x1) in segs)
                 {
@@ -1182,6 +1190,7 @@ public sealed class SkyLayer
     public Dictionary<string, object> Status() => new()
     {
         ["strips"] = strips.Count,
+        ["exposed"] = exposed.ToDictionary(kv => ((long)kv.Key).ToString(), kv => kv.Value.Select(s => new[] { (int)s.x0, (int)s.x1 }).ToList()),
         ["parts"] = strips.Sum(s => s.Parts.Count),
         ["drawn"] = strips.Sum(s => s.BParts.Count + s.BPools.Count + s.BWin.Count + s.BDrift.Count + s.BFrost.Count),
         ["wins"] = Wins.Count,

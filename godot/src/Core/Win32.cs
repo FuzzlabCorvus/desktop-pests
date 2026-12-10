@@ -160,8 +160,9 @@ public static class Win32
     };
     public static bool IsShell(IntPtr h) => ShellClasses.Contains(ClassOf(h));
 
-    /// <summary>The on-screen frame of every visible app window, front to back (screen rectangles). Our own
-    /// windows are left out. Only positions are read.</summary>
+    /// <summary>The on-screen frame of every visible app window, front to back (screen rectangles). Of our own
+    /// windows only the real ones count (the Pest Den and the other dialogs, which have a taskbar button); the
+    /// see-through overlays, weather layers and touch layer don't. Only positions are read.</summary>
     public static List<(IntPtr h, RECT r)> VisibleWindows(uint ownPid, int minW = 80, int minH = 40)
     {
         var list = new List<(IntPtr, RECT)>();
@@ -171,9 +172,9 @@ public static class Win32
         {
             if (!IsWindowVisible(h) || IsIconic(h)) return true;
             GetWindowThreadProcessId(h, out uint pid);
-            if (pid == ownPid) return true;
-            if (DwmGetWindowAttributeInt(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;   // DWMWA_CLOAKED
             long ex = GetExStyle(h);
+            if (pid == ownPid && (ex & WS_EX_APPWINDOW) == 0) return true;
+            if (DwmGetWindowAttributeInt(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;   // DWMWA_CLOAKED
             if ((ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0) return true;
             cls.Clear();
             GetClassNameW(h, cls, 64);

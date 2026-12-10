@@ -40,8 +40,13 @@ public partial class Main : Node2D
         if (Args.ContainsKey("no-intro")) App.StartupShow = false;
         if (Args.TryGetValue("fake-window", out var fw))
         {
-            var p = fw.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
-            SkyLayer.FakeWindows = new() { ((IntPtr)1, p[0], p[1], p[0] + p[2], p[1] + p[3]) };
+            SkyLayer.FakeWindows = new();                     // "x,y,w,h;x,y,w,h": front to back
+            int id = 1;
+            foreach (var one in fw.Split(';'))
+            {
+                var p = one.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+                SkyLayer.FakeWindows.Add(((IntPtr)id++, p[0], p[1], p[0] + p[2], p[1] + p[3]));
+            }
         }
         app = new App(this);
         if (Args.ContainsKey("no-splash") && app.Splash != null) app.Splash.Release();
