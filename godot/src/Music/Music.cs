@@ -72,13 +72,19 @@ public sealed class Music
     /// <summary>The palette (or "weather") under the chosen style; a preset's settings are put back the first time it's chosen.</summary>
     string BaseStyle()
     {
-        string style = Settings.Str("music_style", "weather");
-        if (!style.StartsWith("u:")) { appliedPreset = null; return style; }
+        string style = EffectiveStyle();
+        if (!style.StartsWith("u:")) { LeavePreset(); return style; }
         var ps = Presets();
-        if (!int.TryParse(style[2..], out var i) || i < 0 || i >= ps.Count) { appliedPreset = null; return "weather"; }
+        if (!int.TryParse(style[2..], out var i) || i < 0 || i >= ps.Count) { LeavePreset(); return "weather"; }
         var p = ps[i].p;
         if (appliedPreset != style)
         {
+            if (appliedPreset == null)                          // keep what you had, for when the preset is done
+                presetBackup = new JsonObject
+                {
+                    ["compose"] = Settings.Str("music_compose", "palette"), ["voice"] = Settings.Obj("music_voice").DeepClone(),
+                    ["tempo"] = Settings.Num("music_tempo", 1), ["space"] = Settings.Num("music_space", 0.5),
+                };
             appliedPreset = style;
             Settings.Set("music_compose", p["compose"]?.GetValue<string>() ?? "palette");
             Settings.SetNode("music_voice", p["voice"] is JsonObject v ? (JsonObject)v.DeepClone() : new JsonObject());
@@ -90,6 +96,141 @@ public sealed class Music
     }
 
     string appliedPreset;
+    JsonObject presetBackup;
+
+    /// <summary>Out of a preset (to a palette, the weather's choice, a rule's or the shuffle's): what you had before comes back.</summary>
+    void LeavePreset()
+    {
+        if (appliedPreset == null) return;
+        appliedPreset = null;
+        if (presetBackup is not { } b) return;
+        presetBackup = null;
+        Settings.Set("music_compose", b["compose"]?.GetValue<string>() ?? "palette");
+        Settings.SetNode("music_voice", b["voice"] is JsonObject v ? (JsonObject)v.DeepClone() : new JsonObject());
+        Settings.Set("music_tempo", b["tempo"]?.GetValue<double>() ?? 1);
+        Settings.Set("music_space", b["space"]?.GetValue<double>() ?? 0.5);
+        shapeFlushAt = 0;
+    }
+
+    // ---------------------------------------------------------------- vibes that change by themselves
+    // What plays, in order: a rule that matches now (a time of day, a Pomodoro focus or break, an app in front),
+    // then Follow the weather, then the shuffle (a new palette or preset every so often), then your Style pick.
+    // Choosing a vibe yourself takes over from a rule until that rule stops matching.
+    string shuffleStyle;
+    double shuffleNext, rulesAt;
+    (string key, string vibe, string why)? ruleNow;
+    string ruleSuspended;
+    public string Reason { get; private set; } = "";
+
+    public static readonly (string id, string label)[] ShuffleEvery = { ("off", "Off"), ("10", "Every 10 minutes"), ("20", "Every 20 minutes"), ("30", "Every 30 minutes"), ("60", "Every hour") };
+    public static readonly (string id, string label)[] ShufflePools = { ("all", "All palettes"), ("ambient", "The ambient palettes"), ("beats", "The beat styles"), ("presets", "My presets"), ("everything", "Palettes and my presets") };
+
+    string EffectiveStyle()
+    {
+        string st = Settings.Str("music_style", "weather");
+        if (ruleNow is { } r && r.key != ruleSuspended) { Reason = r.why; return r.vibe; }
+        if (st == "weather") { Reason = ""; return "weather"; }
+        if (Settings.Str("music_shuffle", "off") != "off" && shuffleStyle != null) { Reason = "shuffle"; return shuffleStyle; }
+        Reason = "";
+        return st;
+    }
+
+    List<string> ShufflePool()
+    {
+        int n = AmeliaLib.Available ? AmeliaLib.amelia_palette_count() : AmbientEngine.PALETTES.Length;
+        var pal = Enumerable.Range(0, n).Select(i => i.ToString()).ToList();
+        var pre = Enumerable.Range(0, Presets().Count).Select(i => "u:" + i).ToList();
+        var pool = Settings.Str("music_shuffle_pool", "all") switch
+        {
+            "ambient" => pal.Take(Math.Min(5, n)).ToList(),
+            "beats" => pal.Skip(Math.Min(5, n)).ToList(),
+            "presets" => pre,
+            "everything" => pal.Concat(pre).ToList(),
+            _ => pal,
+        };
+        return pool.Count > 0 ? pool : pal;
+    }
+
+    /// <summary>Every frame (cheaply): the rules every two seconds, the shuffle when it's due.</summary>
+    void Drift(double now)
+    {
+        if (now >= rulesAt)
+        {
+            rulesAt = now + 2;
+            var was = ruleNow;
+            ruleNow = MatchRule();
+            if (ruleSuspended != null && ruleNow?.key != ruleSuspended) ruleSuspended = null;   // that rule is over: rules apply again
+            if (was?.key != ruleNow?.key) { Main.Event("music rule: " + (ruleNow?.why ?? "none")); Apply(); }
+        }
+        string every = Settings.Str("music_shuffle", "off");
+        if (every == "off" || Settings.Str("music_style", "weather") == "weather" || (ruleNow != null && ruleNow?.key != ruleSuspended))
+        {
+            if (every == "off") shuffleStyle = null;
+            return;
+        }
+        double mins = double.TryParse(every, out var m) ? m : 20;
+        if (Main.Args.TryGetValue("shuffle-seconds", out var ss)) mins = double.Parse(ss, System.Globalization.CultureInfo.InvariantCulture) / 60;   // tests
+        if (shuffleStyle == null) { shuffleStyle = Settings.Str("music_style", "0"); shuffleNext = now + mins * 60; return; }
+        if (now < shuffleNext) return;
+        shuffleNext = now + mins * 60;
+        var pool = ShufflePool().Where(id => id != shuffleStyle).ToList();
+        if (pool.Count == 0) return;
+        shuffleStyle = pool[Rng.R.Next(pool.Count)];
+        Main.Event("music shuffle: " + shuffleStyle);
+        Apply();
+    }
+
+    /// <summary>Your rules (vibes for times of day and tasks), in order; the first that matches now wins.</summary>
+    public static JsonArray Rules()
+    {
+        if (Settings.S["music_rules"] is not JsonArray a) { a = new JsonArray(); Settings.SetNode("music_rules", a); }
+        return a;
+    }
+
+    public void RulesChanged() { Settings.Save(); rulesAt = 0; ruleSuspended = null; }
+
+    public static readonly (string id, string label)[] RuleKinds = { ("time", "At a time of day"), ("focus", "During a Pomodoro focus"), ("break", "On a Pomodoro break"), ("app", "While an app is in front") };
+    public static readonly (string id, string label)[] RuleDays = { ("all", "Every day"), ("weekdays", "Weekdays"), ("weekends", "Weekends") };
+
+    (string key, string vibe, string why)? MatchRule()
+    {
+        var a = Settings.S["music_rules"] as JsonArray;
+        if (a == null || a.Count == 0) return null;
+        string fgApp = null;
+        var now = DateTime.Now;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i] is not JsonObject r) continue;
+            string kind = r["when"]?.GetValue<string>() ?? "time", vibe = r["vibe"]?.GetValue<string>() ?? "weather";
+            bool hit = false; string why = "";
+            switch (kind)
+            {
+                case "focus": hit = app.Pomo.Focusing(); why = "Pomodoro focus"; break;
+                case "break": hit = app.Pomo.Phase is "short" or "long"; why = "Pomodoro break"; break;
+                case "app":
+                    string want = (r["app"]?.GetValue<string>() ?? "").Trim();
+                    if (want.Length == 0) break;
+                    fgApp ??= Win32.ForegroundProcessName(app.OwnPid) ?? "";
+                    hit = string.Equals(fgApp, want, StringComparison.OrdinalIgnoreCase);
+                    why = want;
+                    break;
+                default:
+                {
+                    string days = r["days"]?.GetValue<string>() ?? "all";
+                    bool weekend = now.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+                    if ((days == "weekdays" && weekend) || (days == "weekends" && !weekend)) break;
+                    int from = Mins(r["from"]?.GetValue<string>() ?? "09:00"), to = Mins(r["to"]?.GetValue<string>() ?? "17:00"), t = now.Hour * 60 + now.Minute;
+                    hit = from <= to ? t >= from && t < to : t >= from || t < to;      // past midnight too
+                    why = $"{r["from"]}–{r["to"]}";
+                    break;
+                }
+            }
+            if (hit) return ($"{i}|{r.ToJsonString()}", vibe, why);
+        }
+        return null;
+    }
+
+    static int Mins(string hhmm) => hhmm.Split(':') is var p && p.Length == 2 && int.TryParse(p[0], out var h) && int.TryParse(p[1], out var m) ? h * 60 + m : 0;
 
     /// <summary>Remembers the current sound settings as a new preset, and switches to it. Returns its Style id.</summary>
     public string SavePreset(string name)
@@ -132,6 +273,7 @@ public sealed class Music
     /// you picked yourself.</summary>
     public void SetFollowWeather(bool on)
     {
+        if (ruleNow is { } r) ruleSuspended = r.key;
         if (on) Settings.Set("music_style", "weather");
         else Settings.Set("music_style", Settings.Str("music_last_style", "4") is var s && s != "weather" ? s : "4");
         Settings.Save();
@@ -143,6 +285,9 @@ public sealed class Music
     {
         Settings.Set("music_style", id);
         if (id != "weather") Settings.Set("music_last_style", id);
+        if (ruleNow is { } r) ruleSuspended = r.key;            // your pick wins until that rule is over
+        shuffleStyle = id == "weather" ? null : id;
+        shuffleNext = Clock.Now + (double.TryParse(Settings.Str("music_shuffle", "off"), out var m) ? m : 20) * 60;
         Settings.Save();
         Apply();
     }
@@ -600,7 +745,9 @@ public sealed class Music
     public string StepStyle(int dir)
     {
         var ch = StyleChoices();
-        int i = ch.FindIndex(c => c.id == StyleShown());
+        string playing = EffectiveStyle();
+        if (playing == "weather") playing = StyleShown();
+        int i = ch.FindIndex(c => c.id == playing);
         i = i < 0 ? (dir > 0 ? 0 : ch.Count - 1) : (i + dir + ch.Count) % ch.Count;
         SetStyle(ch[i].id);
         return ch[i].label;
@@ -625,6 +772,7 @@ public sealed class Music
         string pal = s.palette >= 0 && s.name.Length > 0 ? s.name : AmeliaLib.StyleNames[Math.Clamp(s.style, 0, 6)] + " (changed by autoplay)";
         string comp = ComposeSuffix("");
         if (comp.Length > 0) pal += " sounds, " + comp;
+        if (Reason.Length > 0) pal += $" ({Reason})";
         return $"{pal}  ·  {AmeliaLib.Keys[Math.Clamp(s.key, 0, 11)]} {AmeliaLib.ModeNames[Math.Clamp(s.mode, 0, 5)]}  ·  {s.bpm:0} BPM";
     }
 
@@ -633,6 +781,13 @@ public sealed class Music
     {
         if (player == null) return "Music off";
         string st = Settings.Str("music_style", "weather");
+        string eff = EffectiveStyle();
+        if (eff != st && eff != "weather")
+        {
+            string nm = eff.StartsWith("u:") && int.TryParse(eff[2..], out var ei) && ei < Presets().Count ? "★ " + Presets()[ei].name
+                : StyleChoices().FirstOrDefault(c => c.id == eff).label ?? eff;
+            return nm + (Reason.Length > 0 ? $" ({Reason})" : "");
+        }
         if (st.StartsWith("u:") && int.TryParse(st[2..], out var pi) && pi < Presets().Count) return "★ " + Presets()[pi].name;
         string name = st == "weather" ? (appliedStyle is { } a && a.StartsWith("w:") ? a[2..] + " (weather)" : "Weather")
             : StyleChoices().FirstOrDefault(c => c.id == st).label ?? st;
@@ -658,6 +813,7 @@ public sealed class Music
             FlushShapes(now);
         }
         else classic.Muted = app.Snoozed();
+        Drift(now);
         int n = pb.GetFramesAvailable();
         if (n > 0)
         {
@@ -701,7 +857,7 @@ public sealed class Music
     public object Status() => player == null ? null : new Dictionary<string, object>
     {
         ["playing"] = player.Playing, ["engine"] = EngineName, ["piece"] = NowPlaying(), ["style"] = appliedStyle,
-        ["compose"] = appliedCompose, ["muted"] = Muted, ["transition"] = tail != null ? transKind : null,
+        ["compose"] = appliedCompose, ["muted"] = Muted, ["reason"] = Reason, ["transition"] = tail != null ? transKind : null,
         ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
     };
 }

@@ -755,6 +755,19 @@ public sealed class PestDen
         MusicToggle(sec, "music_melody", "Melody", "The arpeggio and the bells.");
         MusicToggle(sec, "music_rhythm", "Rhythm", "Bass and drums, in the beat styles.");
 
+        sec = Section(left, "Changing vibes");
+        Kit.Text(sec, "Change the vibe by itself", 9, muted: true);
+        var sr = Kit.Row(sec, 6);
+        Kit.Choice(sr, Music.ShuffleEvery, Settings.Str("music_shuffle", "off"), v => { Settings.Set("music_shuffle", v); noteSaveAt = Clock.Now + 1; });
+        Kit.Choice(sr, Music.ShufflePools, Settings.Str("music_shuffle_pool", "all"), v => { Settings.Set("music_shuffle_pool", v); noteSaveAt = Clock.Now + 1; });
+        Kit.Text(sec, "A new palette or preset every so often, with the same smooth change. Not while Follow the weather is on.", 8, muted: true, wrap: 340);
+        Kit.Text(sec, "Vibes for times and tasks", 10, true);
+        Kit.Text(sec, "The first rule that matches wins, over the weather and the shuffle. Picking a vibe yourself takes over until that rule is over.", 8, muted: true, wrap: 340);
+        rulesBox = new VBoxContainer();
+        rulesBox.AddThemeConstantOverride("separation", Kit.Px(8));
+        sec.AddChild(rulesBox);
+        BuildRules();
+
         sec = Section(right, "Feel");
         Kit.Slider(sec, "Tempo", 0.5, 1.5, 0.05, Settings.Num("music_tempo", 1), v => MusicSet("music_tempo", Math.Round(v, 2)), v => $"{v * 100:0}%");
         Kit.Slider(sec, "Space", 0, 1, 0.05, Settings.Num("music_space", 0.5), v => MusicSet("music_space", Math.Round(v, 2)),
@@ -785,7 +798,64 @@ public sealed class PestDen
         return sc;
     }
 
-    VBoxContainer styleBox;
+    VBoxContainer styleBox, rulesBox;
+    List<string> openApps;
+
+    static readonly List<(string, string)> HalfHours = Enumerable.Range(0, 48).Select(i => { string t = $"{i / 2:00}:{(i % 2) * 30:00}"; return (t, t); }).ToList();
+
+    /// <summary>The rules, each a small card: when, the details for that kind, and the vibe.</summary>
+    void BuildRules()
+    {
+        if (rulesBox == null || !GodotObject.IsInstanceValid(rulesBox)) return;
+        foreach (var c in rulesBox.GetChildren()) c.QueueFree();
+        var rules = Music.Rules();
+        var vibes = new List<(string, string)> { ("weather", "The weather's choice") };
+        vibes.AddRange(app.Music.StyleChoices());
+        for (int i = 0; i < rules.Count; i++)
+        {
+            if (rules[i] is not JsonObject r) continue;
+            int idx = i;
+            var card = Kit.Card(rulesBox, 8, Look.T.Soft);
+            string kind = r["when"]?.GetValue<string>() ?? "time";
+            var top = Kit.Row(card, 6);
+            Kit.Choice(top, Music.RuleKinds, kind, v => { r["when"] = v; app.Music.RulesChanged(); BuildRules(); });
+            var gap = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            top.AddChild(gap);
+            Kit.Pill(top, "Remove", () => { rules.RemoveAt(idx); app.Music.RulesChanged(); BuildRules(); }, "ghost", small: true);
+            if (kind == "time")
+            {
+                var tr = Kit.Row(card, 6);
+                Kit.Text(tr, "From", 9, muted: true);
+                Kit.Choice(tr, HalfHours, r["from"]?.GetValue<string>() ?? "09:00", v => { r["from"] = v; app.Music.RulesChanged(); });
+                Kit.Text(tr, "to", 9, muted: true);
+                Kit.Choice(tr, HalfHours, r["to"]?.GetValue<string>() ?? "17:00", v => { r["to"] = v; app.Music.RulesChanged(); });
+                Kit.Choice(tr, Music.RuleDays, r["days"]?.GetValue<string>() ?? "all", v => { r["days"] = v; app.Music.RulesChanged(); });
+            }
+            else if (kind == "app")
+            {
+                var ar = Kit.Row(card, 6);
+                Kit.Text(ar, "App", 9, muted: true);
+                openApps ??= Win32.OpenAppNames(app.OwnPid);
+                string cur = r["app"]?.GetValue<string>() ?? "";
+                var names = openApps.Select(n => (n, n)).ToList();
+                if (cur.Length > 0 && !openApps.Contains(cur, StringComparer.OrdinalIgnoreCase)) names.Insert(0, (cur, cur));
+                if (names.Count == 0) names.Add(("", "(no apps open)"));
+                if (cur.Length == 0) { cur = names[0].Item1; r["app"] = cur; app.Music.RulesChanged(); }
+                Kit.Choice(ar, names, cur, v => { r["app"] = v; app.Music.RulesChanged(); });
+                Kit.Pill(ar, "Refresh", () => { openApps = null; BuildRules(); }, "ghost", small: true);
+            }
+            var vr = Kit.Row(card, 6);
+            Kit.Text(vr, "Play", 9, muted: true);
+            Kit.Choice(vr, vibes, r["vibe"]?.GetValue<string>() ?? "weather", v => { r["vibe"] = v; app.Music.RulesChanged(); });
+        }
+        Kit.Pill(rulesBox, "Add a rule", () =>
+        {
+            rules.Add(new JsonObject { ["when"] = "time", ["from"] = "09:00", ["to"] = "12:00", ["days"] = "weekdays", ["vibe"] = "0" });
+            app.Music.RulesChanged();
+            BuildRules();
+        }, "soft", small: true);
+        Kit.Text(rulesBox, "For an app rule, only the program's name is read (like \"Code\" or \"chrome\"), never what's in its windows.", 8, muted: true, wrap: 340);
+    }
 
     /// <summary>The Style menu (palettes, then your presets), rebuilt in place when a preset is added or removed.</summary>
     void RebuildStyle()

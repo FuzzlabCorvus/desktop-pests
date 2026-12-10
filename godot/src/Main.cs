@@ -78,6 +78,30 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "vibes-test":          // tests: the shuffle, a time rule, taking over by hand, a focus rule, a preset's settings put back
+                    {
+                        string Snap() => $"style={Settings.Str("music_style")} playing={app.Music.ShortName()} reason={app.Music.Reason} pad.cut={Music.VoiceValue("pad", "cut")}";
+                        Settings.Set("music_style", "1"); Settings.Set("music_shuffle", "10"); Settings.Set("music_shuffle_pool", "ambient");
+                        app.Music.SetVoice("pad", "cut", 0.6);                     // your own setting, to see it come back after a preset
+                        Settings.SetNode("music_presets", new System.Text.Json.Nodes.JsonArray { new System.Text.Json.Nodes.JsonObject { ["name"] = "Bright", ["style"] = "3", ["compose"] = "palette",
+                            ["voice"] = new System.Text.Json.Nodes.JsonObject { ["pad"] = new System.Text.Json.Nodes.JsonObject { ["cut"] = 2.5 } }, ["tempo"] = 1.0, ["space"] = 0.5 } });
+                        app.Music.Apply();
+                        app.After(1, () => Event("start: " + Snap()));
+                        app.After(10, () =>
+                        {
+                            var now = DateTime.Now;
+                            Music.Rules().Add(new System.Text.Json.Nodes.JsonObject { ["when"] = "time", ["from"] = $"{now.AddHours(-1):HH}:00", ["to"] = $"{now.AddHours(2):HH}:00", ["days"] = "all", ["vibe"] = "u:0" });
+                            app.Music.RulesChanged();
+                        });
+                        app.After(13, () => Event("time rule (preset): " + Snap()));
+                        app.After(14, () => { app.Music.SetStyle("8"); Event("picked Epic by hand: " + Snap()); });
+                        app.After(17, () => Event("still by hand: " + Snap()));
+                        app.After(18, () => { Music.Rules().Clear(); Music.Rules().Add(new System.Text.Json.Nodes.JsonObject { ["when"] = "focus", ["vibe"] = "2" }); app.Music.RulesChanged(); app.Pomo.Start("focus"); });
+                        app.After(21, () => Event("focus rule: " + Snap()));
+                        app.After(22, () => { app.Pomo.Stop(); });
+                        app.After(25, () => Event("focus over: " + Snap()));
+                        break;
+                    }
                     case "follow-test":         // tests: the one Follow the weather switch, the Style menu, the mixer's steps
                     {
                         string Snap() => $"style={Settings.Str("music_style")} follows={app.Music.FollowsWeather} shown={app.Music.StyleShown()} " +

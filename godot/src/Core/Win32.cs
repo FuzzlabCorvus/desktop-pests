@@ -187,6 +187,32 @@ public static class Win32
         return list;
     }
 
+    /// <summary>The program name of the window in front (e.g. "Code" for code.exe), for the music's per-app vibes.
+    /// Only the process name is read: never a window title or contents. Null for our own windows or if unknown.</summary>
+    public static string ForegroundProcessName(uint ownPid)
+    {
+        if (!IsWindows) return null;
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero) return null;
+        GetWindowThreadProcessId(h, out uint pid);
+        if (pid == 0 || pid == ownPid) return null;
+        try { return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; }
+        catch { return null; }
+    }
+
+    /// <summary>The program names of the apps with windows open now (for picking one in a music rule; names only).</summary>
+    public static List<string> OpenAppNames(uint ownPid)
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (h, _) in VisibleWindows(ownPid))
+        {
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid == ownPid) continue;
+            try { names.Add(System.Diagnostics.Process.GetProcessById((int)pid).ProcessName); } catch { }
+        }
+        return new List<string>(names);
+    }
+
     /// <summary>If the foreground window is a full-screen app (game, video, slideshow), its monitor; else null.</summary>
     public static RECT? FullscreenMonitor(uint ownPid)
     {
