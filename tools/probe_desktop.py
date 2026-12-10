@@ -82,35 +82,39 @@ def make(colour, x, y, layered=True):
     return w, h
 
 
-def child_of(h, parent, after, x, y, layered=True):
+def child_of(h, parent, after, x, y, lwa=1):
+    """lwa: 0 = not layered, 1 = colour key (magenta), 2 = alpha 255, 3 = both."""
     style = u.GetWindowLongW(h, -16) & 0xFFFFFFFF
     u.SetWindowLongW(h, -16, ctypes.c_long((style & ~0x80000000) | 0x40000000).value)
+    ex = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
+    ex = (ex | 0x00080000) if lwa else (ex & ~0x00080000)
+    u.SetWindowLongW(h, -20, ctypes.c_long(ex).value)
     u.SetParent(h, parent)
-    if layered:
-        u.SetLayeredWindowAttributes(h, 0x00FF00FF, 0, 1)
+    if lwa:
+        u.SetLayeredWindowAttributes(h, 0x00FF00FF, 255, lwa)
     pt = wintypes.POINT(0, 0)
     u.ClientToScreen(parent, ctypes.byref(pt))
-    u.SetWindowPos(h, after, x - pt.x, y - pt.y, 120, 120, 0x0010 | 0x0040)   # NOACTIVATE | SHOWWINDOW
+    u.SetWindowPos(h, after, x - pt.x, y - pt.y, 120, 120, 0x0010 | 0x0040 | 0x0020)  # NOACTIVATE|SHOW|FRAMECHANGED
+    u.RedrawWindow(h, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)   # INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
     return [pt.x, pt.y]
 
 
 tests = {}
 spots = {}
+W = worker_child
 cases = [
-    ("progman_below_icons", "#ff2020", 300, 60, lambda h, x, y: child_of(h, progman, defview, x, y)),
-    ("progman_bottom", "#ff8000", 450, 60, lambda h, x, y: child_of(h, progman, 1, x, y)),
-    ("progman_top", "#e0e000", 600, 60, lambda h, x, y: child_of(h, progman, 0, x, y)),
-    ("in_child_workerw", "#00c0c0", 750, 60, lambda h, x, y: child_of(h, worker_child, 0, x, y) if worker_child else None),
-    ("progman_below_icons_plain", "#a000ff", 300, 240,
-     lambda h, x, y: child_of(h, progman, defview, x, y, layered=False)),
-    ("in_child_workerw_plain", "#00ff80", 450, 240,
-     lambda h, x, y: child_of(h, worker_child, 0, x, y, layered=False) if worker_child else None),
-    ("defview_child_bottom", "#ff60c0", 600, 240, lambda h, x, y: child_of(h, defview, 1, x, y)),
+    ("pm_below_icons_alpha", "#ff2020", 220, 30, lambda h, x, y: child_of(h, progman, defview, x, y, 2)),
+    ("pm_below_icons_both", "#ff8000", 360, 30, lambda h, x, y: child_of(h, progman, defview, x, y, 3)),
+    ("pm_top_alpha", "#e0e000", 500, 30, lambda h, x, y: child_of(h, progman, 0, x, y, 2)),
+    ("pm_top_key", "#00c0c0", 640, 30, lambda h, x, y: child_of(h, progman, 0, x, y, 1)),
+    ("workerw_alpha", "#a000ff", 220, 200, lambda h, x, y: child_of(h, W, 0, x, y, 2) if W else None),
+    ("workerw_both", "#00ff80", 360, 200, lambda h, x, y: child_of(h, W, 0, x, y, 3) if W else None),
+    ("workerw_plain", "#ff60c0", 500, 200, lambda h, x, y: child_of(h, W, 0, x, y, 0) if W else None),
+    ("pm_bottom_alpha", "#8080ff", 640, 200, lambda h, x, y: child_of(h, progman, 1, x, y, 2)),
 ]
 keep = []
 for name, colour, x, y, how in cases:
-    plain = name.endswith("_plain")
-    w, h = make(colour, x, y, layered=not plain)
+    w, h = make(colour, x, y)
     keep.append(w)
     try:
         tests[name] = {"offset": how(h, x, y)}
