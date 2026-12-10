@@ -425,8 +425,15 @@ class Sprites:
                 self.sdir = sd if scales else None
             except (OSError, ValueError):
                 self.sdir = None
+        zoom = 1
         if self.sdir:
-            scale = min(scales, key=lambda v: (abs(v - scale), -v))
+            divisors = [v for v in scales if scale % v == 0 and scale // v <= 3]
+            if scale not in scales and divisors:
+                src = max(divisors)                     # e.g. scale 6 = the scale-3 frames zoomed 2x
+                zoom, scale = scale // src, scale
+            else:
+                src = min(scales, key=lambda v: (abs(v - scale), -v))
+                scale = src
         self.scale = scale
         fw, fh = self.meta["frame_size"]
         self.w, self.h = fw * scale, fh * scale
@@ -436,9 +443,11 @@ class Sprites:
                 for d in "rl":
                     if (name, d) in self.images:
                         continue
-                    styled = os.path.join(self.sdir, "frames", str(scale), f"{name}_{d}.png") if self.sdir else None
+                    styled = os.path.join(self.sdir, "frames", str(scale // zoom), f"{name}_{d}.png") \
+                        if self.sdir else None
                     if styled and os.path.exists(styled):
-                        self.images[(name, d)] = tk.PhotoImage(file=styled)
+                        img = tk.PhotoImage(file=styled)
+                        self.images[(name, d)] = img.zoom(zoom) if zoom > 1 else img
                     elif styled and d == "l" and (name, "r") in self.images and \
                             os.path.exists(styled[:-6] + "_r.png"):
                         self.images[(name, d)] = self.images[(name, "r")]    # one-way frames (containers)
@@ -1534,10 +1543,16 @@ class WeatherArt:
         self.slants = meta.get("slants", self.slants)
         self.big = set(meta.get("big", []))
         self.scale = scale
-        pdir = os.path.join(base, "styles", "painted")
-        self.style = "painted" if style == "painted" and os.path.isdir(pdir) else "pixel"
+        # the chosen style's weather if there is one, else the painted weather for any non-pixel style
+        self.style = "pixel"
+        if style != "pixel":
+            for cand in (style, "painted"):
+                if os.path.isdir(os.path.join(base, "styles", cand)):
+                    self.style = cand
+                    break
+        pdir = os.path.join(base, "styles", self.style)
         self.base = base
-        if self.style == "painted":
+        if self.style != "pixel":
             try:
                 with open(os.path.join(pdir, "style.json"), encoding="utf-8") as f:
                     sj = json.load(f)
@@ -1561,7 +1576,7 @@ class WeatherArt:
                 path, zoom = os.path.join(self.base, "frames", f"{name}.png"), self.scale
             else:
                 ps, zoom = self.pick(self.big_scales if name in self.big else self.small_scales)
-                path = os.path.join(self.base, "styles", "painted", "frames", str(ps), f"{name}.png")
+                path = os.path.join(self.base, "styles", self.style, "frames", str(ps), f"{name}.png")
             if os.path.exists(path):
                 img = tk.PhotoImage(file=path)
                 if zoom > 1:

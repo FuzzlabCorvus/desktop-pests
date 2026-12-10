@@ -50,12 +50,6 @@ def check_weather(folder, meta):
     sprites = meta.get("sprites", {})
     if not sprites:
         errors.append("_weather/pet.json: no sprites listed")
-    try:
-        with open(os.path.join(folder, "styles", "painted", "style.json"), encoding="utf-8") as f:
-            sj = json.load(f)
-    except (OSError, ValueError):
-        sj = {}
-        warnings.append("_weather: no painted style (the painted art style will use the pixel weather)")
     big = set(meta.get("big", []))
     for name, (w, h) in sprites.items():
         p = os.path.join(folder, "frames", f"{name}.png")
@@ -63,12 +57,21 @@ def check_weather(folder, meta):
             errors.append(f"_weather: missing {p}")
         else:
             check_png(p, (w, h))
-        for sc in (sj.get("big_scales", []) if name in big else sj.get("scales", [])):
-            p = os.path.join(folder, "styles", "painted", "frames", str(sc), f"{name}.png")
-            if not os.path.exists(p):
-                errors.append(f"_weather: missing {p}")
-            else:
-                check_png(p, Image.open(p).size)
+    sroot = os.path.join(folder, "styles")
+    for st in (sorted(os.listdir(sroot)) if os.path.isdir(sroot) else []):
+        try:
+            with open(os.path.join(sroot, st, "style.json"), encoding="utf-8") as f:
+                sj = json.load(f)
+        except (OSError, ValueError):
+            errors.append(f"_weather/styles/{st}: missing or broken style.json")
+            continue
+        for name in sprites:
+            for sc in (sj.get("big_scales", []) if name in big else sj.get("scales", [])):
+                p = os.path.join(sroot, st, "frames", str(sc), f"{name}.png")
+                if not os.path.exists(p):
+                    errors.append(f"_weather: missing {p}")
+                else:
+                    check_png(p, Image.open(p).size)
 
 
 def main():

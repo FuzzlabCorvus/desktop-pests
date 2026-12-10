@@ -22,7 +22,7 @@ from paintkit import (S, W, H, Canvas, rgb, lit, mask_poly, mask_ellipse, mask_l
                       rotate, mirror_x, blur, noise, streaks, lines_mask, polys_mask, catmull, to_sprite, preview)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pets")
-SCALES = [2, 3, 4, 6]          # the app picks the nearest; 5 -> 6, 8 -> 6
+SCALES = [2, 3, 4]             # the app picks the nearest; 6 = scale 3 zoomed 2x
 
 # ---------------------------------------------------------------- palette (moonlit fantasy)
 OUTLINE = rgb("#09080d")
