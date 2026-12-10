@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.0-rc15
+
+- **New art style: Cyberpunk.** Night-city colours, neon-tube outlines (cyan on one side, magenta on the
+  other), scanlines and a soft glow, with fires, eyes and screens kept lit. It's generated from the painted
+  art by `tools/make_cyber.py`, so every pest, container, moss variant, weather sprite and snack has it.
+  Pick it in Settings > Art style.
+- **The Pest Den** (right-click > *Pest Den*, or the tray menu): a card for every pest with an editable
+  nickname, a personality (Easygoing, Greedy, Sleepy, Chatty, Quiet, Adventurous), food, water and energy
+  bars, fondness hearts, and *Pet* and *Bring out / Send home* buttons.
+- **Needs:** pests slowly get hungry, thirsty and tired. Tired pests nap more and refill their energy while
+  asleep; hungry ones dig in the trash more (and nibble scraps there); rain tops up their water; hot weather
+  makes them thirstier. When they're really peckish they'll mention it. It's cozy, with no penalties: nobody
+  gets sick or leaves, and time away from the computer never drops them into the red. Pests at home look
+  after themselves. Turn it off in Settings > General > *Needs*.
+- **Snacks and feeding:** the Den holds a stash of eleven snacks (pizza, cookie, apple, cheese, fish,
+  peanuts, berries, fries, bread, water and juice). Drag one out of the Den onto your desktop: it drops onto
+  the taskbar and whoever wants it most comes running (or flying) and eats it in three bites. Everyone has a
+  favourite worth extra, and the cat refuses fruit and bread. Earn more by finishing a to-do (1), finishing
+  a Pomodoro focus session (2), clicking the hydration reminder once you've had a drink (a water), and just
+  by having pests around (one every half hour or so). Pests sometimes find one in the trash, too.
+- Petting raises fondness. Names and personalities show in menus and are saved with your settings.
+- Painted and cyberpunk art ships at sizes 2-4 and the largest size is zoomed from size 3, which keeps the
+  download small.
+
 ## 1.0.0-rc14
 
 - **Weather drawn to match each art style.** Every raindrop, splash, bead, drip, glass drop, hailstone,

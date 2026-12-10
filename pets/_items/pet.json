@@ -1,0 +1,196 @@
+{
+ "name": "Snacks",
+ "frame_size": [
+  12,
+  12
+ ],
+ "animations": {
+  "pizza": {
+   "fps": 1,
+   "frames": [
+    "pizza_0",
+    "pizza_1",
+    "pizza_2"
+   ]
+  },
+  "cookie": {
+   "fps": 1,
+   "frames": [
+    "cookie_0",
+    "cookie_1",
+    "cookie_2"
+   ]
+  },
+  "apple": {
+   "fps": 1,
+   "frames": [
+    "apple_0",
+    "apple_1",
+    "apple_2"
+   ]
+  },
+  "cheese": {
+   "fps": 1,
+   "frames": [
+    "cheese_0",
+    "cheese_1",
+    "cheese_2"
+   ]
+  },
+  "fish": {
+   "fps": 1,
+   "frames": [
+    "fish_0",
+    "fish_1",
+    "fish_2"
+   ]
+  },
+  "peanut": {
+   "fps": 1,
+   "frames": [
+    "peanut_0",
+    "peanut_1",
+    "peanut_2"
+   ]
+  },
+  "berries": {
+   "fps": 1,
+   "frames": [
+    "berries_0",
+    "berries_1",
+    "berries_2"
+   ]
+  },
+  "fries": {
+   "fps": 1,
+   "frames": [
+    "fries_0",
+    "fries_1",
+    "fries_2"
+   ]
+  },
+  "bread": {
+   "fps": 1,
+   "frames": [
+    "bread_0",
+    "bread_1",
+    "bread_2"
+   ]
+  },
+  "water": {
+   "fps": 1,
+   "frames": [
+    "water_0",
+    "water_1",
+    "water_2"
+   ]
+  },
+  "juice": {
+   "fps": 1,
+   "frames": [
+    "juice_0",
+    "juice_1",
+    "juice_2"
+   ]
+  }
+ },
+ "items": {
+  "pizza": {
+   "label": "Pizza slice",
+   "fixes": {
+    "hunger": 0.45
+   },
+   "favourite_of": [
+    "jimothy"
+   ]
+  },
+  "cookie": {
+   "label": "Cookie",
+   "fixes": {
+    "hunger": 0.3,
+    "fond": 0.08
+   },
+   "favourite_of": [
+    "raccoon"
+   ]
+  },
+  "apple": {
+   "label": "Apple",
+   "fixes": {
+    "hunger": 0.3,
+    "thirst": 0.1
+   },
+   "favourite_of": [
+    "possum"
+   ]
+  },
+  "cheese": {
+   "label": "Cheese",
+   "fixes": {
+    "hunger": 0.35
+   },
+   "favourite_of": [
+    "rat"
+   ]
+  },
+  "fish": {
+   "label": "Fish",
+   "fixes": {
+    "hunger": 0.4
+   },
+   "favourite_of": [
+    "cat"
+   ]
+  },
+  "peanut": {
+   "label": "Peanut",
+   "fixes": {
+    "hunger": 0.18
+   },
+   "favourite_of": [
+    "crow"
+   ]
+  },
+  "berries": {
+   "label": "Berries",
+   "fixes": {
+    "hunger": 0.22,
+    "thirst": 0.08
+   },
+   "favourite_of": [
+    "magpie"
+   ]
+  },
+  "fries": {
+   "label": "Fries",
+   "fixes": {
+    "hunger": 0.35
+   },
+   "favourite_of": [
+    "seagull"
+   ]
+  },
+  "bread": {
+   "label": "Bread crust",
+   "fixes": {
+    "hunger": 0.25
+   },
+   "favourite_of": []
+  },
+  "water": {
+   "label": "Water bowl",
+   "fixes": {
+    "thirst": 0.6
+   },
+   "favourite_of": []
+  },
+  "juice": {
+   "label": "Juice box",
+   "fixes": {
+    "thirst": 0.4,
+    "hunger": 0.05
+   },
+   "favourite_of": []
+  }
+ }
+}

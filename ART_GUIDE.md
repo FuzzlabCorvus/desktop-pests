@@ -126,6 +126,27 @@ Weather variants of the same tile, all optional (the plain `moss` is used if one
 (brighter glowing mushrooms, fireflies), `moss_wet` (darker, puddles, droplets), `moss_snow` and `moss_leaves`
 (autumn leaves, shown when it's windy).
 
+## Art styles
+
+Each style is a folder `pets/<pest>/styles/<style>/` with a `style.json` (`name`, `scales`) and
+`frames/<scale>/` PNGs named like the pixel frames. Styles are found automatically, so a new folder shows up in
+Settings > Art style. Painted and Cyberpunk ship at scales 2, 3 and 4; the app zooms scale 3 by 2 for the
+largest size. A style missing for some pest falls back to that pest's pixel art.
+
+**Cyberpunk** is made from the painted art by `tools/make_cyber.py` (run it after changing any painted art;
+`python tools/make_cyber.py crow` does one folder). It regrades the colours to night-time, turns the outline
+into a neon tube (cyan on left-facing edges, magenta on right-facing), adds scanlines and a dithered glow, and
+keeps bright, saturated pixels (fire, eyes, screens) lit. Hand-made cyberpunk frames are welcome: commit them
+and stop running the script on that pest.
+
+## Snacks (`pets/_items/`)
+
+Made by `tools/make_items.py`. Each snack is a 12x12 logical-px sprite in three frames: `<item>_0` whole,
+`<item>_1` half eaten, `<item>_2` crumbs (the third bite removes it). Pixel frames go in `frames/`, painted ones
+in `styles/painted/frames/<scale>/`, and cyberpunk is generated from those as usual. `pet.json` lists each item
+under `"items"` with its `label`, what it `fixes` (`hunger`, `thirst`, `fond`, 0-1) and `favourite_of` (pest
+ids). To add a snack, add it to `ITEMS` in `make_items.py`, draw it in `draw_item()`, and re-run both scripts.
+
 ## Weather sprites (`pets/_weather/`)
 
 Made by `tools/make_weather.py`, never by hand-editing (change the generator and re-run it). Each sprite is drawn

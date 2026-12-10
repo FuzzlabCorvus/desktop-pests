@@ -50,6 +50,13 @@
 - [ ] Windows Firewall / antivirus: the first weather check doesn't trigger a scary prompt. (If it does, mention
       it on the page.)
 - [ ] All four pests running for an hour: CPU use stays low in Task Manager.
+- [ ] Pest Den: open it from the right-click menu and from the tray. Drag a snack onto the desktop over another
+      app's window: it drops onto the taskbar (behind the window in behind mode), and a pest comes to eat it.
+      Drag one back onto the Den: nothing is used up.
+- [ ] Finish a to-do and a Pomodoro, and click a hydration reminder: the snack counts go up.
+- [ ] Rename a pest and change their personality; restart the app: both stick, and the bars carry on where
+      they were. Quit with a snack lying on the taskbar: it's back in the stash next time.
+- [ ] Art style Cyberpunk at every size, including the largest (zoomed from size 3): edges look clean.
 
 ## itch.io page
 - [ ] Kind of project: Downloadable. Classification: Tool. Pricing: free, or "No payment / donate"

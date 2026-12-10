@@ -38,7 +38,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc14"
+VERSION = "1.0.0-rc15"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -104,7 +104,9 @@ DEFAULTS = {
     # weather: "off", "local" (Open-Meteo, for the place below) or a fixed mood: clear rain storm snow fog windy hot
     "weather": "off", "weather_place": "", "weather_lat": None, "weather_lon": None, "weather_sky": True,
     "weather_front": True,
-    "weather_windows": True,    # rain lands on windows, snow settles on them, leaves gather on their ledges
+    "weather_windows": True,
+    # needs and snacks (the Pest Den)
+    "needs": True, "pest_state": {}, "inventory": None, "needs_saved_at": 0.0, "snack_trickle_at": 0.0,    # rain lands on windows, snow settles on them, leaves gather on their ledges
     "weather_battery": True,    # lighter weather on battery / Energy Saver      # weather effects over other windows (with Always on top), or only on the desktop
     "can_x": None, "topmost": False, "hide_fullscreen": True,
     "decor_behind_icons": True,   # behind-windows mode: the can, moss and weather go behind the desktop icons
@@ -457,6 +459,14 @@ class Sprites:
 
     def get(self, name, facing):
         return self.images[(name, facing)]
+
+    @staticmethod
+    def species_name(pid):
+        try:
+            with open(os.path.join(pets_dir(), pid, "pet.json"), encoding="utf-8") as f:
+                return json.load(f).get("name", pid.title())
+        except (OSError, ValueError):
+            return pid.title()
 
 
 class Anim:
@@ -2355,6 +2365,324 @@ class Sky(Band):
                 st["canvas"].itemconfigure(it["id"], state="normal")
 
 
+# ---------------------------------------------------------------- needs, snacks and the Pest Den
+
+PERSONALITIES = {
+    "easygoing": ("Easygoing", "content with whatever comes along"),
+    "greedy": ("Greedy", "gets hungry sooner and runs for snacks"),
+    "sleepy": ("Sleepy", "tires quickly and naps a lot"),
+    "chatty": ("Chatty", "has a lot to say"),
+    "quiet": ("Quiet", "keeps to themself"),
+    "adventurous": ("Adventurous", "wanders, explores, sleeps less"),
+}
+PERS_MULT = {"greedy": {"hunger": 1.4}, "sleepy": {"energy": 1.5, "sleep": 1.6},
+             "chatty": {"talk": 1.8}, "quiet": {"talk": 0.4},
+             "adventurous": {"wander": 1.5, "travel": 1.6, "sleep": 0.7}}
+DEFAULT_PERSONALITY = {"jimothy": "greedy", "raccoon": "adventurous", "possum": "sleepy", "rat": "chatty",
+                       "cat": "quiet", "crow": "chatty", "magpie": "adventurous", "seagull": "greedy"}
+DISLIKES = {"cat": {"apple", "berries", "bread", "juice"}}
+STARTER_SNACKS = {"pizza": 2, "cookie": 2, "fish": 1, "peanut": 3, "water": 2, "apple": 1, "cheese": 1,
+                  "fries": 1, "bread": 2, "berries": 1, "juice": 1}
+SNACK_CAP = 20
+# how fast needs build up, per second (hunger and thirst go up; energy goes down while awake)
+HUNGER_RATE, THIRST_RATE, TIRE_RATE, REST_RATE = 1 / 14400, 1 / 10800, 1 / 10800, 1 / 1500
+NEED_LINES = {
+    "hungry": ["I'm peckish...", "*stomach rumbles*", "is it snack time? it feels like snack time.",
+               "the trash is looking tasty", "I could eat. I can always eat."],
+    "starving": ["I'm STARVING.", "food. please. anything.", "*stares at you meaningfully*", "feed meeee"],
+    "thirsty": ["so thirsty...", "is there a puddle anywhere?", "*licks lips*"],
+    "tired": ["*yawns*", "so sleepy...", "nap. need nap."],
+    "food": ["FOOD!", "snack!!", "ooh, is that for me?", "mine!", "*sniff sniff* ...!"],
+    "nom": ["nom nom", "*munch munch*", "nom", "*crunch*", "*slurp*"],
+    "fav": ["MY FAVOURITE!", "you remembered!!", "best. day. ever.", "*happy wiggle*"],
+    "full": ["*satisfied burp*", "that hit the spot", "thank you!", "*content sigh*"],
+    "refuse": ["*sniffs* ...no.", "absolutely not.", "I don't eat that.", "*turns up nose*"],
+    "found": ["found a {item} in the trash! stashing it in the Den.", "ooh, a {item}! saving it for later."],
+}
+
+
+class Snack:
+    """A snack dropped on the desktop: falls to the taskbar, waits to be eaten (three bites), then is gone."""
+
+    def __init__(self, app, item, x_root, y_root):
+        self.app, self.item = app, item
+        self.s = app.item_sprites
+        self.win = SpriteWindow(app.root, self.s.w, self.s.h)
+        self.area = work_area_at(app.root, x_root, y_root)
+        self.w, self.h = self.s.w, self.s.h
+        self.x = min(max(x_root - self.w / 2, self.area[0]), self.area[2] - self.w)
+        self.y = min(y_root - self.h / 2, self.ground())
+        self.vy = 0.0
+        self.bites = 0
+        self.claimed = None
+        self.claimed_at = 0.0
+        self.born = time.monotonic()
+        self.gone = False
+        self.win.show(self.s.get(f"{item}_0", "r"))
+        self.win.move(self.x, self.y)
+        click_through(self.win.win)
+
+    def ground(self):
+        return self.area[3] - self.h + self.s.scale
+
+    def landed(self):
+        return self.y >= self.ground() - 0.5
+
+    def cx(self):
+        return self.x + self.w / 2
+
+    def update(self, dt):
+        if self.gone:
+            return
+        if not self.landed():
+            self.vy += 2600 * dt
+            self.y = min(self.y + self.vy * dt, self.ground())
+        if self.claimed is not None:
+            c = self.claimed
+            if c.departing or c.hidden or c not in self.app.critters.values() or \
+                    (c.state not in ("walk", "fly", "eat") and time.monotonic() - self.claimed_at > 2):
+                self.claimed = None
+        if time.monotonic() - self.born > 30 * 60 and self.claimed is None:
+            self.remove()                         # nobody wanted it; it quietly goes off
+            return
+        self.win.move(self.x, self.y)
+
+    def bite(self):
+        self.bites += 1
+        if self.bites >= 3:
+            self.remove()
+            return True
+        self.win.show(self.s.get(f"{self.item}_{self.bites}", "r"))
+        return False
+
+    def remove(self):
+        self.gone = True
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+        if self in self.app.snacks:
+            self.app.snacks.remove(self)
+
+    def rescale(self):
+        self.s = self.app.item_sprites
+        self.w, self.h = self.s.w, self.s.h
+        self.win.resize(self.w, self.h)
+        self.win.show(self.s.get(f"{self.item}_{min(self.bites, 2)}", "r"))
+        self.y = self.ground()
+
+
+class PestDen:
+    """The Pest Den: every pest's needs, name and personality, plus the snack stash. Drag a snack out of the
+    window onto your desktop and someone hungry will run for it."""
+
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+        self.rows = {}
+        self.tiles = {}
+        self.imgs = []
+        self.ghost = None
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.deiconify()
+            self.win.lift()
+            return
+        app = self.app
+        bg, card = "#fffaf0", "#f4ead8"
+        w = self.win = tk.Toplevel(app.root)
+        w.title("Pest Den")
+        w.configure(bg=bg, padx=12, pady=10)
+        w.resizable(False, False)
+        try:
+            if IS_WIN:
+                w.iconbitmap(os.path.join(pets_dir(), "_trashcan", "app.ico"))
+        except tk.TclError:
+            pass
+        self.imgs, self.rows, self.tiles = [], {}, {}
+        tk.Label(w, text="Pest Den", font=ui_font(14, True), bg=bg).pack(anchor="w")
+        sub = "Keep your pests fed, watered and rested." if app.settings["needs"] else \
+            "Needs are switched off (Settings), but they still love a snack."
+        tk.Label(w, text=sub, font=ui_font(9), bg=bg, fg="#7a6f66").pack(anchor="w", pady=(0, 6))
+        body = tk.Frame(w, bg=bg)
+        body.pack(fill="both")
+        left = tk.Frame(body, bg=bg)
+        left.pack(side="left", fill="y", anchor="n")
+        for i, pid in enumerate(app.available):        # two columns of pests, so it fits on a laptop screen
+            self.make_row(left, pid, card, i)
+        right = tk.Frame(body, bg=card, padx=10, pady=8)
+        right.pack(side="left", fill="y", anchor="n", padx=(12, 0))
+        tk.Label(right, text="Snacks", font=ui_font(11, True), bg=card).pack(anchor="w")
+        tk.Label(right, text="Drag one onto your desktop.", font=ui_font(8), bg=card, fg="#7a6f66").pack(anchor="w")
+        grid = tk.Frame(right, bg=card)
+        grid.pack(anchor="w", pady=6)
+        for i, item in enumerate(app.item_meta):
+            self.make_tile(grid, item, i, card)
+        tk.Label(right, text="Earn more by finishing to-dos and\nPomodoros, and drinking water when\n"
+                             "reminded. Pests find some in the trash.",
+                 font=ui_font(8), bg=card, fg="#7a6f66", justify="left").pack(anchor="w", pady=(6, 0))
+        self.refresh()
+
+    def portrait(self, pid):
+        style = self.app.settings["style"]
+        sd = os.path.join(pets_dir(), pid, "styles", style, "frames", "2", "idle_0_r.png")
+        try:
+            if style != "pixel" and os.path.exists(sd):
+                img = tk.PhotoImage(file=sd)
+            else:
+                img = tk.PhotoImage(file=os.path.join(pets_dir(), pid, "frames", "idle_0_r.png")).zoom(2)
+        except tk.TclError:
+            return None
+        self.imgs.append(img)
+        return img
+
+    def make_row(self, parent, pid, card, i=0):
+        app = self.app
+        stt = app.pest_state(pid)
+        row = tk.Frame(parent, bg=card, padx=8, pady=5)
+        row.grid(row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=3)
+        img = self.portrait(pid)
+        tk.Label(row, image=img, bg=card).grid(row=0, column=0, rowspan=3, padx=(0, 8))
+        species = Sprites.species_name(pid)
+        name = tk.StringVar(value=stt.get("nick") or species)
+        ent = tk.Entry(row, textvariable=name, width=14, font=ui_font(10, True), relief="flat", bg=card)
+        ent.grid(row=0, column=1, sticky="w")
+        ent.bind("<Return>", lambda e: self.rename(pid, name))
+        ent.bind("<FocusOut>", lambda e: self.rename(pid, name))
+        pers = tk.StringVar(value=PERSONALITIES[stt["pers"]][0])
+        om = tk.OptionMenu(row, pers, *[v[0] for v in PERSONALITIES.values()],
+                           command=lambda lab, p=pid: self.set_pers(p, lab))
+        om.configure(font=ui_font(8), bg=card, relief="flat", highlightthickness=0, width=10, anchor="w")
+        om.grid(row=0, column=2, sticky="e", padx=4)
+        bars = tk.Canvas(row, width=210, height=44, bg=card, highlightthickness=0)
+        bars.grid(row=1, column=1, columnspan=2, sticky="w")
+        status = tk.Label(row, text="", font=ui_font(8), bg=card, fg="#7a6f66")
+        status.grid(row=2, column=1, sticky="w")
+        btns = tk.Frame(row, bg=card)
+        btns.grid(row=0, column=3, rowspan=3, padx=(8, 0))
+        out = tk.Button(btns, text="", width=9, font=ui_font(8), command=lambda p=pid: self.toggle_out(p))
+        out.pack(pady=1)
+        tk.Button(btns, text="Pet", width=9, font=ui_font(8), command=lambda p=pid: self.pet(p)).pack(pady=1)
+        self.rows[pid] = {"bars": bars, "status": status, "out": out}
+
+    def make_tile(self, parent, item, i, card):
+        app = self.app
+        try:
+            img = app.item_sprites.get(f"{item}_0", "r")
+        except KeyError:
+            return
+        if app.item_sprites.scale > 3:
+            img = img.subsample(2)
+        f = tk.Frame(parent, bg="#fffaf0", padx=4, pady=3, cursor="hand2")
+        f.grid(row=i // 3, column=i % 3, padx=3, pady=3)
+        lab = tk.Label(f, image=img, bg="#fffaf0")
+        lab.pack()
+        cnt = tk.Label(f, text="0", font=ui_font(8, True), bg="#fffaf0")
+        cnt.pack()
+        name = app.item_meta[item]["label"]
+        for wdg in (f, lab, cnt):
+            wdg.bind("<ButtonPress-1>", lambda e, it=item: self.drag_start(e, it))
+            wdg.bind("<B1-Motion>", self.drag_move)
+            wdg.bind("<ButtonRelease-1>", self.drag_end)
+            wdg.bind("<Enter>", lambda e, n=name, c=cnt, it=item: c.configure(text=n))
+            wdg.bind("<Leave>", lambda e, c=cnt, it=item: c.configure(text=str(app.inventory().get(it, 0))))
+        self.tiles[item] = cnt
+
+    # ---- dragging a snack out onto the desktop
+    def drag_start(self, e, item):
+        if self.app.inventory().get(item, 0) <= 0:
+            return
+        self.drag_item = item
+        g = self.ghost = make_overlay(self.app.root)
+        try:
+            g.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        img = self.app.item_sprites.get(f"{item}_0", "r")
+        tk.Label(g, image=img, bg=KEY, bd=0).pack()
+        self.ghost_size = (img.width(), img.height())
+        self.drag_move(e)
+
+    def drag_move(self, e):
+        if self.ghost is not None:
+            w, h = self.ghost_size
+            self.ghost.geometry(f"{w}x{h}+{e.x_root - w // 2}+{e.y_root - h // 2}")
+            self.ghost.lift()
+
+    def drag_end(self, e):
+        if self.ghost is None:
+            return
+        try:
+            self.ghost.destroy()
+        except tk.TclError:
+            pass
+        self.ghost = None
+        w = self.win
+        inside = w.winfo_rootx() <= e.x_root <= w.winfo_rootx() + w.winfo_width() and \
+            w.winfo_rooty() <= e.y_root <= w.winfo_rooty() + w.winfo_height()
+        if not inside:
+            self.app.drop_snack(self.drag_item, e.x_root, e.y_root)
+            self.refresh()
+
+    # ---- row actions
+    def rename(self, pid, var):
+        nick = var.get().strip()[:24]
+        species = Sprites.species_name(pid)
+        stt = self.app.pest_state(pid)
+        stt["nick"] = "" if nick in ("", species) else nick
+        c = self.app.critters.get(pid)
+        if c is not None:
+            c.name = stt["nick"] or species
+        save_settings(self.app.settings)
+
+    def set_pers(self, pid, label):
+        for k, (lab, _) in PERSONALITIES.items():
+            if lab == label:
+                self.app.pest_state(pid)["pers"] = k
+        save_settings(self.app.settings)
+
+    def toggle_out(self, pid):
+        c = self.app.critters.get(pid)
+        on = c is None or c.departing is not None
+        self.app.vars["pest_" + pid].set(on)
+        self.app.toggle_pest(pid, on)
+        self.refresh()
+
+    def pet(self, pid):
+        c = self.app.critters.get(pid)
+        if c is not None and not c.departing:
+            c.petted()
+
+    def refresh(self):
+        if self.win is None or not self.win.winfo_exists():
+            return
+        app = self.app
+        for pid, r in self.rows.items():
+            stt = app.pest_state(pid)
+            c = app.critters.get(pid)
+            out = c is not None and not c.departing
+            r["out"].configure(text="Send home" if out else "Bring out")
+            cv = r["bars"]
+            cv.delete("all")
+            vals = [("Food", 1 - stt["hunger"], "#e8a33c"), ("Water", 1 - stt["thirst"], "#4f9be0"),
+                    ("Energy", stt["energy"], "#69c26b")] if app.settings["needs"] else []
+            for i, (lab, v, col) in enumerate(vals):
+                x = i * 70
+                cv.create_text(x, 2, text=lab, anchor="nw", font=ui_font(7), fill="#7a6f66")
+                cv.create_rectangle(x, 16, x + 62, 24, outline="#d8ccb8", fill="#ece2d0")
+                cv.create_rectangle(x, 16, x + 62 * max(0.0, min(1.0, v)), 24, outline="", fill=col)
+            hearts = int(round(stt["fond"] * 5))
+            cv.create_text(0, 44, text="\u2665" * hearts + "\u2661" * (5 - hearts), anchor="sw",
+                           font=ui_font(9), fill="#d0506a")
+            r["status"].configure(text=app.pest_mood(pid, c))
+        inv = app.inventory()
+        for item, lab in self.tiles.items():
+            if lab.cget("text").isdigit() or lab.cget("text") == "0":
+                lab.configure(text=str(inv.get(item, 0)))
+        self.win.after(1000, self.refresh)
+
+
 class Critter:
     def __init__(self, app, pid, sprites=None, temp=False):
         self.app = app
@@ -2366,6 +2694,8 @@ class Critter:
         self.departing = None       # set while walking/flying off for good (sent home, or quitting)
         m = self.s.meta
         self.name = m.get("name", pid.title())
+        if not temp:
+            self.name = app.pest_state(pid).get("nick") or self.name
         self.kind = m.get("kind", "ground")
         self.spook_style = m.get("spook", "hide")
         self.can_style = m.get("can", "dig")
@@ -2611,6 +2941,7 @@ class Critter:
             if self.hunts and self.find_prey():
                 options.append(("hunt", 14))
         options = self.weather_options(options, can_ok)
+        options = self.needs_options(options, can_ok)
         total = sum(w for _, w in options)
         r = random.uniform(0, total)
         for choice, w in options:
@@ -2641,6 +2972,17 @@ class Critter:
         elif choice == "travel":
             others = [m for m in self.app.monitors if m != self.area]
             self.travel(random.choice(others)) if others else self.land()
+        elif choice == "snack":
+            snack = self.wanted_snack()
+            if snack is not None:
+                self.go_eat(snack)
+            else:
+                self.anim.play("idle")
+                self.go("idle", 1)
+        elif choice == "need_talk":
+            self.anim.play("stand" if self.kind == "bird" else "idle")
+            self.go("look", random.uniform(2.5, 4))
+            self.say(self.need_line(), 3.0)
         elif choice == "shelter":                    # rain: duck into the trash until it eases off
             self.say(self.weather_line(), 2.5)
             self.hide()
@@ -2693,6 +3035,131 @@ class Critter:
         if self.app.settings["chatty"]:
             add("weather_talk", 3)
         return list(o.items())
+
+    # ---- needs: hunger, thirst, energy, fondness (kept in the app's pest_state)
+    @property
+    def st(self):
+        return self.app.pest_state(self.id)
+
+    def pmult(self, key):
+        return PERS_MULT.get(self.st.get("pers"), {}).get(key, 1.0)
+
+    def needs_options(self, options, can_ok):
+        if self.temp:
+            return options
+        o = dict(options)
+        st = self.st
+        for k in ("wander", "travel", "sleep"):
+            if k in o:
+                o[k] *= self.pmult(k)
+        if self.app.settings["needs"]:
+            if st["energy"] < 0.3:
+                o["sleep"] = o.get("sleep", 0) + 30 * (0.3 - st["energy"]) / 0.3 + (40 if st["energy"] < 0.1 else 0)
+            if st["hunger"] > 0.55 and "dig" in o:
+                o["dig"] *= 1.7                      # rummaging for scraps
+            talk = (2 if self.app.settings["chatty"] else 0) * self.pmult("talk")
+            if talk and (st["hunger"] > 0.6 or st["thirst"] > 0.6 or st["energy"] < 0.2):
+                o["need_talk"] = o.get("need_talk", 0) + talk
+        if self.wanted_snack() is not None:
+            o["snack"] = 60
+        return list(o.items())
+
+    def likes(self, item):
+        return item not in DISLIKES.get(self.id, ())
+
+    def wants(self, item):
+        if not self.likes(item):
+            return False
+        meta = self.app.item_meta.get(item, {})
+        if self.id in meta.get("favourite_of", []):
+            return True
+        fixes = meta.get("fixes", {})
+        st = self.st
+        if not self.app.settings["needs"]:
+            return True
+        return ("hunger" in fixes and st["hunger"] > 0.22) or ("thirst" in fixes and st["thirst"] > 0.22)
+
+    def wanted_snack(self):
+        best, bd = None, 1e9
+        for sn in self.app.snacks:
+            if sn.gone or not sn.landed() or sn.area != self.area or (sn.claimed and sn.claimed is not self):
+                continue
+            if not self.wants(sn.item):
+                continue
+            d = abs(sn.cx() - (self.x + self.w / 2))
+            if d < bd:
+                best, bd = sn, d
+        return best
+
+    def go_eat(self, snack, shout=False):
+        snack.claimed, snack.claimed_at = self, time.monotonic()
+        self.eating = snack
+        side = -1 if (self.x + self.w / 2) < snack.cx() else 1
+        x = snack.cx() - self.w / 2 + side * self.w * 0.32
+        if shout:
+            self.say(random.choice(NEED_LINES["food"]), 1.8)
+        fav = self.id in self.app.item_meta.get(snack.item, {}).get("favourite_of", [])
+        if self.kind == "bird":
+            self.fly_to(x, self.ground_y(), then=self.start_eat, fast=fav)
+        else:
+            self.walk_to(x, run=fav or self.st["hunger"] > 0.6, then=self.start_eat)
+
+    def start_eat(self):
+        sn = getattr(self, "eating", None)
+        if sn is None or sn.gone or (sn.claimed and sn.claimed is not self):
+            self.anim.play("idle")
+            self.go("idle", 1)
+            return
+        sn.claimed_at = time.monotonic()
+        self.facing = "r" if sn.cx() > self.x + self.w / 2 else "l"
+        if not self.likes(sn.item):
+            sn.claimed = None
+            self.say(random.choice(NEED_LINES["refuse"]), 2.2, reply=True)
+            self.anim.play("stand" if self.kind == "bird" else "idle")
+            self.go("look", 2)
+            return
+        fav = self.id in self.app.item_meta.get(sn.item, {}).get("favourite_of", [])
+        self.say(random.choice(NEED_LINES["fav" if fav else "nom"]), 2.0, reply=True)
+        self.anim.play("peck" if self.kind == "bird" else "hold")
+        self.go("eat", 1.1)
+
+    def do_eat(self, dt):
+        sn = getattr(self, "eating", None)
+        if sn is None or sn.gone:
+            self.think()
+            return
+        sn.claimed_at = time.monotonic()
+        if self.t > self.dur:
+            if sn.bite():
+                self.finish_eat(sn)
+            else:
+                if random.random() < 0.4:
+                    self.say(random.choice(NEED_LINES["nom"]), 1.2)
+                self.go("eat", 1.1)
+
+    def finish_eat(self, sn):
+        self.eating = None
+        meta = self.app.item_meta.get(sn.item, {})
+        fixes = meta.get("fixes", {})
+        fav = self.id in meta.get("favourite_of", [])
+        st = self.st
+        k = 1.5 if fav else 1.0
+        st["hunger"] = max(0.0, st["hunger"] - fixes.get("hunger", 0) * k)
+        st["thirst"] = max(0.0, st["thirst"] - fixes.get("thirst", 0) * k)
+        st["fond"] = min(1.0, st["fond"] + fixes.get("fond", 0) + (0.08 if fav else 0.04))
+        self.anim.play("happy")
+        self.go("happy", 1.6)
+        self.say(random.choice(NEED_LINES["full"]), 2.2, reply=True)
+
+    def need_line(self):
+        st = self.st
+        if st["hunger"] > 0.85:
+            return random.choice(NEED_LINES["starving"])
+        if st["hunger"] > 0.6:
+            return random.choice(NEED_LINES["hungry"])
+        if st["thirst"] > 0.6:
+            return random.choice(NEED_LINES["thirsty"])
+        return random.choice(NEED_LINES["tired"])
 
     def weather_line(self):
         wx = self.app.weather.now()
@@ -2794,6 +3261,14 @@ class Critter:
         elif mode == "dig":
             self.anim.play("hold")
             self.go("hold", random.uniform(3.5, 5))
+            if not self.temp:
+                self.st["hunger"] = max(0.0, self.st["hunger"] - 0.06)     # nibbled some scraps
+            if not self.temp and random.random() < 0.12:
+                item = self.app.earn_snack(reason="found")
+                if item:
+                    self.say(random.choice(NEED_LINES["found"]).format(
+                        item=self.app.item_meta[item]["label"].lower()), 4.0)
+                    return
             self.say(self.loot_line(), 5.0)
         else:
             self.anim.play("idle")
@@ -2967,7 +3442,7 @@ class Critter:
         self.go("alert", 0.45)
 
     # ---- per-frame update
-    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek", "cower")
+    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek", "cower", "eat")
 
     def update(self, dt):
         self.t += dt
@@ -3232,6 +3707,8 @@ class Critter:
             self.say(self.line("still_dead", "(still dead)"), 1.8, reply=True)
             self.dur = max(self.dur, self.t + 3)
             return
+        if not self.temp:
+            self.st["fond"] = min(1.0, self.st["fond"] + 0.03)
         self.anim.play("happy")
         self.go("happy", 1.3)
         self.say(self.line("pet", "♥"), 1.5, reply=True)
@@ -3488,6 +3965,7 @@ class Pomodoro:
         if self.phase == "focus":
             if not skipped:
                 self.count += 1
+                self.app.earn_snack(reason="focus", n=2)
             nxt = "long" if self.count and self.count % max(1, int(s["pomo_long_every"])) == 0 and not skipped \
                 else "short"
             if s["pomo_auto_breaks"]:
@@ -3625,6 +4103,7 @@ class Todo:
             self.save()
             self.refresh()
             if done:
+                self.app.earn_snack(reason="todo")
                 task = self.items[idx]["text"]
                 self.app.cheer(random.choice(DONE_LINES).format(task=task if len(task) <= 40 else task[:37] + "..."))
 
@@ -3720,6 +4199,7 @@ class SettingsWindow:
         f = section("General")
         check(f, "calm", "Calm mode (pests move less, only talk when you poke them)")
         check(f, "chatty", "Speech bubbles")
+        check(f, "needs", "Needs (pests get hungry, thirsty and tired; feed them from the Pest Den)")
         check(f, "real_trash", "Recycle Bin jokes (reads file names only)")
         check(f, "ground", "Mossy taskbar (moss, grass and mushrooms along the taskbar)")
         check(f, "topmost", "Always on top (in front of every window). Off: they live on the desktop, behind your windows")
@@ -4117,6 +4597,10 @@ class App:
                     self.names[pid] = json.load(f).get("name", pid.title())
             except Exception:
                 self.names[pid] = pid.title()
+        self.load_items()
+        self.snacks = []
+        self.den = PestDen(self)
+        self.catch_up_needs()
         self.critters = {}
         self.flock = []             # temporary crows from Commit Murder
         self.quitting = False
@@ -4262,12 +4746,176 @@ class App:
         except (KeyError, IndexError, ValueError):
             text = random.choice(lines).format(**fmt)
         c.announce(text, seconds)
+        if key == "water":              # clicking the reminder ("I drank it") earns a bottle of water
+            done = c.bubble.on_dismiss
+
+            def drank():
+                self.earn_snack(item="water", reason="water")
+                done()
+            c.bubble.on_dismiss = drank
         return True
 
     def cheer(self, text):
         cands = self.available_critters()
         if cands:
             self.nearest_to_pointer(cands).cheer(text)
+
+    # ---- needs and snacks
+    def load_items(self):
+        self.item_sprites = Sprites("_items", self.scale, self.settings["style"])
+        self.item_meta = self.item_sprites.meta.get("items", {})
+
+    def pest_state(self, pid):
+        all_st = self.settings.setdefault("pest_state", {})
+        st = all_st.get(pid)
+        if not isinstance(st, dict):
+            st = all_st[pid] = {}
+        st.setdefault("hunger", 0.25)
+        st.setdefault("thirst", 0.2)
+        st.setdefault("energy", 0.85)
+        st.setdefault("fond", 0.2)
+        st.setdefault("nick", "")
+        if st.get("pers") not in PERSONALITIES:
+            st["pers"] = DEFAULT_PERSONALITY.get(pid, "easygoing")
+        return st
+
+    def inventory(self):
+        inv = self.settings.get("inventory")
+        if not isinstance(inv, dict):
+            inv = self.settings["inventory"] = {k: v for k, v in STARTER_SNACKS.items() if k in self.item_meta}
+        return inv
+
+    def earn_snack(self, item=None, reason="", n=1):
+        """A reward: adds snacks to the Den (capped). Returns the item, or None if it's switched off/full."""
+        inv = self.inventory()
+        got = None
+        for _ in range(n):
+            if sum(inv.values()) >= SNACK_CAP * len(self.item_meta) // 4:
+                break
+            it = item or random.choices(list(self.item_meta),
+                                        weights=[3 if k in ("pizza", "cookie", "fries", "bread") else 2
+                                                 for k in self.item_meta])[0]
+            if inv.get(it, 0) >= SNACK_CAP:
+                continue
+            inv[it] = inv.get(it, 0) + 1
+            got = it
+        if got:
+            save_settings(self.settings)
+        return got
+
+    def drop_snack(self, item, x_root, y_root):
+        inv = self.inventory()
+        if inv.get(item, 0) <= 0:
+            return None
+        inv[item] -= 1
+        save_settings(self.settings)
+        sn = Snack(self, item, x_root, y_root)
+        self.snacks.append(sn)
+        self.last_layer = 0.0
+        self.root.after(900, lambda: self.call_to_snack(sn))
+        return sn
+
+    def call_to_snack(self, sn):
+        """Whoever wants it most (favourite first, then hungriest, then nearest) comes running."""
+        if sn.gone or sn.claimed is not None:
+            return
+        best, score = None, -1e9
+        for c in self.critters.values():
+            if c.departing or c.hidden or c.dragging or c.area != sn.area:
+                continue
+            if c.state in ("announce", "dead", "dangle", "fall", "fly", "eat", "offscreen") or not c.wants(sn.item):
+                continue
+            st = c.st
+            fav = c.id in self.item_meta.get(sn.item, {}).get("favourite_of", [])
+            sc = (3 if fav else 0) + st["hunger"] * 2 + st["thirst"] - abs(sn.cx() - c.x) / 2000
+            if sc > score:
+                best, score = c, sc
+        if best is not None:
+            if best.state == "sleep":
+                best.say("*sniff* ...!", 1.2)
+            best.recall()
+            best.go_eat(sn, shout=True)
+        elif not sn.gone:
+            self.root.after(8000, lambda: self.call_to_snack(sn))
+
+    def pest_mood(self, pid, c=None):
+        st = self.pest_state(pid)
+        if c is None or c.departing:
+            return "at home"
+        if c.state == "eat":
+            return "eating"
+        if c.state == "sleep":
+            return "asleep"
+        if not self.settings["needs"]:
+            return "happy" if st["fond"] > 0.5 else "content"
+        if st["hunger"] > 0.85:
+            return "starving!"
+        if st["hunger"] > 0.6:
+            return "hungry"
+        if st["thirst"] > 0.6:
+            return "thirsty"
+        if st["energy"] < 0.2:
+            return "exhausted"
+        if st["energy"] < 0.35:
+            return "sleepy"
+        return "happy" if st["fond"] > 0.5 else "content"
+
+    def needs_tick(self, wall):
+        last = getattr(self, "needs_at", None)
+        self.needs_at = wall
+        if last is None:
+            return
+        dt = max(0.0, min(wall - last, 60.0))
+        if dt <= 0:
+            return
+        if self.settings["needs"]:
+            wx = self.weather.now()
+            for pid, c in self.critters.items():
+                if c.departing:
+                    continue
+                self.decay(pid, dt, asleep=c.state == "sleep" or (c.state == "in_can" and self.can.mode == "hide"),
+                           wet=bool(wx and wx.wet() and not c.hidden), hot=bool(wx and wx.hot))
+            for pid in self.available:           # pests at home rest up and get fed (slowly)
+                if pid not in self.critters:
+                    st = self.pest_state(pid)
+                    st["energy"] = min(1.0, st["energy"] + REST_RATE * dt * 0.5)
+                    st["hunger"] = max(0.15, st["hunger"] - HUNGER_RATE * dt)
+                    st["thirst"] = max(0.15, st["thirst"] - THIRST_RATE * dt)
+        # a snack turns up every half hour or so, for just having them around
+        t = self.settings.get("snack_trickle_at") or 0.0
+        if not t:
+            self.settings["snack_trickle_at"] = wall
+        elif wall - t > 1800:
+            self.settings["snack_trickle_at"] = wall
+            if any(not c.departing for c in self.critters.values()):
+                self.earn_snack(reason="trickle")
+        if wall - (self.settings.get("needs_saved_at") or 0) > 120:
+            self.settings["needs_saved_at"] = wall
+            save_settings(self.settings)
+
+    def decay(self, pid, dt, asleep=False, wet=False, hot=False):
+        st = self.pest_state(pid)
+        m = PERS_MULT.get(st["pers"], {})
+        st["hunger"] = min(1.0, st["hunger"] + HUNGER_RATE * dt * m.get("hunger", 1.0) * (0.5 if asleep else 1.0))
+        thirst = THIRST_RATE * dt * (1.6 if hot else 1.0) * (0.5 if asleep else 1.0)
+        st["thirst"] = max(0.0, min(1.0, st["thirst"] + thirst - (THIRST_RATE * 6 * dt if wet else 0)))
+        if asleep:
+            st["energy"] = min(1.0, st["energy"] + REST_RATE * dt)
+        else:
+            st["energy"] = max(0.0, st["energy"] - TIRE_RATE * dt * m.get("energy", 1.0))
+        st["fond"] = max(0.1, st["fond"] - dt / (14 * 86400))     # fades only very slowly
+
+    def catch_up_needs(self):
+        """Time away: needs move on a little, but never into the red (it's a cozy app, not a guilt trip)."""
+        saved = self.settings.get("needs_saved_at") or 0.0
+        if not saved or not self.settings["needs"]:
+            return
+        away = min(max(0.0, time.time() - saved), 8 * 3600)
+        for pid in self.available:
+            st = self.pest_state(pid)
+            st["hunger"] = min(max(st["hunger"], 0.0) + HUNGER_RATE * away * 0.5, max(st["hunger"], 0.65))
+            st["thirst"] = min(st["thirst"] + THIRST_RATE * away * 0.5, max(st["thirst"], 0.6))
+            st["energy"] = min(1.0, st["energy"] + REST_RATE * away)
 
     def settings_changed(self):
         save_settings(self.settings)
@@ -4405,6 +5053,8 @@ class App:
                     c.win.hide()
                     c.bubble.hush()
             self.can.update(dt)
+            for sn in list(self.snacks):
+                sn.update(dt)
             self.layer_upkeep(now)
             if self.can_bubble is not None and self.can_bubble.until:
                 self.can_bubble.follow(self.can.cx(), self.can.y + 4 * self.can.s.scale, self.can.area)
@@ -4419,6 +5069,8 @@ class App:
                 for w in wins:
                     if w.visible:
                         w.win.lift()
+                for sn in self.snacks:
+                    sn.win.win.lift()
                 for c in list(self.critters.values()) + list(self.flock):    # speech bubbles above everything
                     if c.bubble.shown:
                         c.bubble.win.lift()
@@ -4430,6 +5082,7 @@ class App:
                 self.pomo.tick(wall)
                 self.reminders.tick(wall)
                 self.weather.tick()
+                self.needs_tick(wall)
                 self.sky.sync()                         # cheap unless something changed
                 self.ground.sync()
             if now - self.mon_checked > 5:      # monitors plugged in / unplugged / taskbar moved
@@ -4501,6 +5154,7 @@ class App:
             hide_fn = critter.play_dead if critter.spook_style == "play_dead" else critter.hide
             m.add_command(label=hide_label, command=lambda: self.order(critter, hide_fn))
             m.add_command(label="Nap time", command=lambda: self.order(critter, critter.nap))
+            m.add_command(label=f"Open the Pest Den...", command=self.den.open)
             if critter.s.meta.get("murder"):
                 if self.flock:
                     m.add_command(label="Disperse the murder", command=self.disperse_murder)
@@ -4515,6 +5169,8 @@ class App:
         v["can"].set(s["show_can"])
         v["ground"].set(s["ground"])
         v["monitors"].set(s["monitors"])
+        if not critter:
+            m.add_command(label="Pest Den (needs and snacks)...", command=self.den.open)
         if s["todo_enabled"]:
             left = sum(1 for i in self.todo.items if not i["done"])
             m.add_command(label=f"To-do list... ({left})" if left else "To-do list...", command=self.todo.open)
@@ -4743,6 +5399,7 @@ class App:
         if self.pomo.badge.visible:
             wins.append(self.pomo.badge.win)
         wins += [c.win.win for c in list(self.critters.values()) + list(self.flock) if c.win.visible]
+        wins += [sn.win.win for sn in self.snacks if not sn.gone]
         if self.can.win.visible:
             wins.append(self.can.win.win)
         wins += [st["win"] for st in self.ground.strips + self.sky.strips if st["shown"]]
@@ -4857,6 +5514,9 @@ class App:
         self.can.rescale()
         for c in self.critters.values():
             c.rescale()
+        self.load_items()
+        for sn in self.snacks:
+            sn.rescale()
 
     def set_style(self, name=None):
         self.settings["style"] = name or self.vars["style"].get()
@@ -4866,6 +5526,9 @@ class App:
         self.can.rescale()
         for c in self.critters.values():
             c.rescale()
+        self.load_items()
+        for sn in self.snacks:
+            sn.rescale()
 
     # ---- start with Windows (HKCU\\...\\Run registry value; per-user, no admin rights needed)
     RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -4908,6 +5571,12 @@ class App:
 
     def quit(self):
         """Everyone heads off screen, then the app closes. Quitting a second time closes immediately."""
+        inv = self.inventory()
+        for sn in list(self.snacks):          # anything still lying around goes back in the stash
+            if sn.bites == 0:
+                inv[sn.item] = inv.get(sn.item, 0) + 1
+            sn.remove()
+        self.settings["needs_saved_at"] = time.time()
         save_settings(self.settings)
         if self.quitting or self.snoozed():
             self.root.destroy()

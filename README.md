@@ -41,6 +41,23 @@ To build the release yourself, double-click **build_exe.bat** (see `RELEASE_CHEC
 | Swipe the mouse fast near one | Startled: raccoons hide, the possum plays dead, the crow flies off |
 | Drag the trash can | Moves it (whoever's inside complains; a crow on the lid rides along) |
 | Right-click anything, or click the tray icon | The menu |
+| Drag a snack out of the Pest Den onto the desktop | Whoever wants it most runs over and eats it |
+
+## The Pest Den
+
+Right-click > **Pest Den** (or the tray menu). Every pest gets a card: rename them, give them a personality
+(Easygoing, Greedy, Sleepy, Chatty, Quiet or Adventurous), see their food, water and energy, and how fond of you
+they are. *Pet* and *Bring out / Send home* work from there too.
+
+Pests slowly get hungry, thirsty and tired. Tired pests nap, hungry ones raid the trash more and drop hints, and
+rain is a free drink. Nothing bad ever happens if you forget them: nobody gets ill or runs away, and time away
+from your computer never empties their bars. Turn needs off under Settings > General if you'd rather not.
+
+The right side of the Den is your **snack stash**. Drag a snack onto the desktop: it drops onto the taskbar,
+and the pest who wants it most (their favourite first, then the hungriest) comes and eats it in three bites.
+Everyone has a favourite; the cat won't touch fruit or bread. You earn snacks by finishing to-dos (1 each) and
+Pomodoro focus sessions (2), by clicking the hydration reminder once you've had a drink (a bottle of water for
+them, too), and slowly just by having the pests around. Sometimes they find one in the trash.
 
 ## Features (each one can be switched off)
 
