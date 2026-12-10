@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace DesktopPests;
+
+/// <summary>The Windows calls the app needs. Window positions and window *types* (class names) only: never titles
+/// or contents. Every rectangle here is in Windows' own screen coordinates, which is also what the whole app
+/// works in (Godot's window positions are measured from a different corner and are only used for placing our
+/// own windows).</summary>
+public static class Win32
+{
+    public static readonly bool IsWindows = OperatingSystem.IsWindows();
+
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+
+    public const int GWL_EXSTYLE = -20, GWL_STYLE = -16;
+    public const long WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000,
+        WS_EX_NOACTIVATE = 0x08000000, WS_EX_APPWINDOW = 0x40000, WS_EX_TOPMOST = 0x8;
+    public const uint LWA_ALPHA = 0x2;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20,
+        SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200;
+    public const uint SWP_QUIET = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE;
+    public static readonly IntPtr HWND_TOPMOST = new(-1), HWND_BOTTOM = new(1), HWND_NOTOPMOST = new(-2), HWND_TOP = IntPtr.Zero;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO mi);
+    delegate bool MonitorEnumProc(IntPtr mon, IntPtr hdc, IntPtr rect, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc cb, IntPtr data);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetWindowAttributeInt(IntPtr h, int attr, out int v, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")] public static extern int DwmSetWindowAttributeInt(IntPtr h, int attr, ref int v, int size);
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO li);
+    [DllImport("kernel32.dll")] static extern uint GetTickCount();
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public uint BatteryLifeTime, BatteryFullLifeTime; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LASTINPUTINFO { public uint cbSize, dwTime; }
+
+    public static long GetExStyle(IntPtr h) => (long)GetWindowLongPtr(h, GWL_EXSTYLE);
+    public static void SetExStyle(IntPtr h, long v) => SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr(v));
+    public static bool MouseDown(int vk = 0x01) => IsWindows && (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    public static string ClassOf(IntPtr h)
+    {
+        var sb = new StringBuilder(64);
+        GetClassNameW(h, sb, 64);
+        return sb.ToString();
+    }
+
+    public static RECT FrameOf(IntPtr h)
+    {
+        if (DwmGetWindowAttribute(h, 9, out RECT r, Marshal.SizeOf<RECT>()) != 0) GetWindowRect(h, out r);
+        return r;
+    }
+
+    public static Godot.Vector2 Cursor()
+    {
+        if (IsWindows && GetCursorPos(out var p)) return new Godot.Vector2(p.X, p.Y);
+        return Godot.DisplayServer.MouseGetPosition();
+    }
+
+    /// <summary>Seconds since the last keyboard or mouse input anywhere (GetLastInputInfo).</summary>
+    public static double IdleSeconds()
+    {
+        if (!IsWindows) return 0;
+        var li = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref li)) return 0;
+        return unchecked(GetTickCount() - li.dwTime) / 1000.0;
+    }
+
+    public static uint LastInputTick()
+    {
+        if (!IsWindows) return 0;
+        var li = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        return GetLastInputInfo(ref li) ? li.dwTime : 0;
+    }
+
+    /// <summary>Work areas (screen minus taskbar) of every monitor, and which one is the main monitor.</summary>
+    public static List<(RECT work, RECT mon, bool primary)> Monitors()
+    {
+        var list = new List<(RECT, RECT, bool)>();
+        if (!IsWindows) return list;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, hdc, r, d) =>
+        {
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfoW(m, ref mi)) list.Add((mi.rcWork, mi.rcMonitor, (mi.dwFlags & 1) != 0));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    public static bool OnBattery()
+    {
+        if (!IsWindows) return false;
+        return GetSystemPowerStatus(out var s) && (s.ACLineStatus == 0 || s.SystemStatusFlag == 1);
+    }
+
+    static readonly HashSet<string> ShellClasses = new() {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow",
+        "Windows.UI.Core.CoreWindow", "ApplicationManager_ImmersiveShellWindow", "XamlExplorerHostIslandWindow",
+        "TopLevelWindowForOverflowXamlIsland",
+    };
+    public static bool IsShell(IntPtr h) => ShellClasses.Contains(ClassOf(h));
+
+    /// <summary>The on-screen frame of every visible app window, front to back (screen rectangles). Our own
+    /// windows are left out. Only positions are read.</summary>
+    public static List<(IntPtr h, RECT r)> VisibleWindows(uint ownPid, int minW = 80, int minH = 40)
+    {
+        var list = new List<(IntPtr, RECT)>();
+        if (!IsWindows) return list;
+        var cls = new StringBuilder(64);
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || IsIconic(h)) return true;
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid == ownPid) return true;
+            if (DwmGetWindowAttributeInt(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;   // DWMWA_CLOAKED
+            long ex = GetExStyle(h);
+            if ((ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0) return true;
+            cls.Clear();
+            GetClassNameW(h, cls, 64);
+            if (ShellClasses.Contains(cls.ToString())) return true;
+            var r = FrameOf(h);
+            if (r.Right - r.Left < minW || r.Bottom - r.Top < minH) return true;
+            list.Add((h, r));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    /// <summary>If the foreground window is a full-screen app (game, video, slideshow), its monitor; else null.</summary>
+    public static RECT? FullscreenMonitor(uint ownPid)
+    {
+        if (!IsWindows) return null;
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero || !IsWindowVisible(h)) return null;
+        GetWindowThreadProcessId(h, out uint pid);
+        if (pid == ownPid || IsShell(h)) return null;
+        if (!GetWindowRect(h, out var r)) return null;
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfoW(MonitorFromWindow(h, 2), ref mi)) return null;
+        var m = mi.rcMonitor;
+        bool covers = r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
+        if (covers && !IsZoomed(h)) return m;
+        return null;
+    }
+
+    /// <summary>Is the window you're using maximised or full-screen over this area? (Near-camera weather hides.)</summary>
+    public static bool ForegroundCovers(Area a, uint ownPid)
+    {
+        if (!IsWindows) return false;
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(h, out uint pid);
+        if (pid == ownPid || IsShell(h)) return false;
+        var r = FrameOf(h);
+        return r.Left <= a.L + 8 && r.Top <= a.T + 8 && r.Right >= a.R - 8 && r.Bottom >= a.B - 8;
+    }
+
+    /// <summary>The window holding the desktop icons (Progman, or a WorkerW on some setups).</summary>
+    public static IntPtr DesktopIconsWindow()
+    {
+        if (!IsWindows) return IntPtr.Zero;
+        var progman = FindWindowW("Progman", null);
+        if (progman != IntPtr.Zero && FindWindowExW(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return progman;
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            if (FindWindowExW(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) { found = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found != IntPtr.Zero ? found : progman;
+    }
+
+    /// <summary>Behind-windows mode: put these windows just above the desktop icons, below every app window, in
+    /// this order from top to bottom, without activating or raising anything.</summary>
+    public static void StackOnDesktop(IList<IntPtr> wins)
+    {
+        if (!IsWindows || wins.Count == 0) return;
+        var anchor = DesktopIconsWindow();
+        if (anchor == IntPtr.Zero)
+        {
+            foreach (var h in wins) SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_QUIET);
+            return;
+        }
+        var below = anchor;
+        for (int i = wins.Count - 1; i >= 0; i--)
+        {
+            var h = wins[i];
+            var above = GetWindow(below, 3);            // GW_HWNDPREV
+            if (above != h) SetWindowPos(h, above, 0, 0, 0, 0, SWP_QUIET);
+            below = h;
+        }
+    }
+}
+
+/// <summary>A screen rectangle (left, top, right, bottom) in Windows coordinates: a monitor's work area.</summary>
+public readonly record struct Area(float L, float T, float R, float B)
+{
+    public float W => R - L;
+    public float H => B - T;
+    public float Cx => (L + R) / 2;
+    public bool Contains(float x, float y) => x >= L && x < R && y >= T && y < B;
+    public static Area Of(Win32.RECT r) => new(r.Left, r.Top, r.Right, r.Bottom);
+    public override string ToString() => $"({L},{T},{R},{B})";
+}

@@ -1,0 +1,203 @@
+{
+ "typing": {
+  "frames": [
+   "peck_0",
+   "peck_1"
+  ],
+  "laptop": [
+   27,
+   29
+  ]
+ },
+ "name": "Crow",
+ "kind": "bird",
+ "spook": "fly_away",
+ "can": "perch",
+ "nocturnal": false,
+ "murder": true,
+ "grab": [
+  0.5,
+  0.4
+ ],
+ "top_row": 10,
+ "peek_cols": 0,
+ "speeds": {
+  "walk": 40,
+  "run": 90,
+  "fly": 320
+ },
+ "lines": {
+  "hello": [
+   "CAW.",
+   "caw caw. hello.",
+   "*lands dramatically*"
+  ],
+  "pet": [
+   "*soft caw*",
+   "♥",
+   "*fluffs up*",
+   "you may stay"
+  ],
+  "dig": [
+   "*tap tap tap*",
+   "*rustle*",
+   "*CAW*",
+   "*inspects*"
+  ],
+  "loot_real": [
+   "brought you a gift: \"{f}\". from your own trash.",
+   "stole \"{f}\". it's shiny now",
+   "\"{f}\"... adding to the collection",
+   "I remember \"{f}\". I remember everything."
+  ],
+  "loot_junk": [
+   "shiny bottle cap!!",
+   "a ring pull. treasure.",
+   "a key. whose key? mine now.",
+   "a french fry. acceptable.",
+   "a marble!!"
+  ],
+  "spook": [
+   "CAW!",
+   "CAW CAW!!"
+  ],
+  "grabbed": [
+   "CAW!!",
+   "*flaps furiously*",
+   "unhand me, mammal"
+  ],
+  "land": [
+   "*hop*"
+  ],
+  "wake": [
+   "*grumpy caw*",
+   "too early."
+  ],
+  "evicted": [
+   "CAW!",
+   "*indignant flapping*"
+  ],
+  "back": [
+   "caw?",
+   "*returns*"
+  ],
+  "bye": [
+   "*flies off into the sunset* CAW"
+  ],
+  "murder": [
+   "CAW CAW CAW!!",
+   "*summons the murder*",
+   "FRIENDS!!"
+  ],
+  "water": [
+   "CAW. water. now.",
+   "the birdbath is calling. drink water."
+  ],
+  "move": [
+   "CAW! up! stretch your wings.",
+   "go for a walk. I'll watch your stuff. *eyes your stuff*"
+  ],
+  "fire": [
+   "CAW!! FIRE!",
+   "CAW CAW CAW"
+  ]
+ },
+ "animations": {
+  "idle": {
+   "fps": 2.5,
+   "frames": [
+    "idle_0",
+    "idle_1",
+    "idle_0",
+    "idle_0",
+    "idle_blink"
+   ]
+  },
+  "walk": {
+   "fps": 8,
+   "frames": [
+    "walk_0",
+    "walk_1",
+    "walk_2",
+    "walk_3"
+   ]
+  },
+  "run": {
+   "fps": 7,
+   "frames": [
+    "hop_0",
+    "hop_1"
+   ]
+  },
+  "fly": {
+   "fps": 10,
+   "frames": [
+    "fly_0",
+    "fly_1",
+    "fly_2",
+    "fly_1"
+   ]
+  },
+  "peck": {
+   "fps": 5,
+   "frames": [
+    "idle_0",
+    "peck_0",
+    "peck_1",
+    "peck_0",
+    "peck_1",
+    "idle_0",
+    "idle_1"
+   ]
+  },
+  "happy": {
+   "fps": 4,
+   "frames": [
+    "happy_0",
+    "happy_1"
+   ]
+  },
+  "alert": {
+   "fps": 1,
+   "frames": [
+    "alert"
+   ]
+  },
+  "stand": {
+   "fps": 1.5,
+   "frames": [
+    "stand_0",
+    "idle_0",
+    "stand_1",
+    "stand_0",
+    "idle_blink",
+    "idle_0"
+   ]
+  },
+  "hold": {
+   "fps": 2,
+   "frames": [
+    "hold_0",
+    "hold_1"
+   ]
+  },
+  "dangle": {
+   "fps": 8,
+   "frames": [
+    "dangle_0",
+    "dangle_1"
+   ]
+  },
+  "sleep": {
+   "fps": 0.8,
+   "frames": [
+    "sleep_0",
+    "sleep_1"
+   ]
+  }
+ },
+ "frame_size": [
+  40,
+  32
+ ]
+}

@@ -1,0 +1,186 @@
+{
+ "typing": {
+  "frames": [
+   "peck_0",
+   "peck_1"
+  ],
+  "laptop": [
+   27,
+   29
+  ]
+ },
+ "name": "Magpie",
+ "kind": "bird",
+ "spook": "fly_away",
+ "can": "perch",
+ "nocturnal": false,
+ "grab": [
+  0.5,
+  0.4
+ ],
+ "top_row": 10,
+ "peek_cols": 0,
+ "speeds": {
+  "walk": 45,
+  "run": 100,
+  "fly": 340
+ },
+ "lines": {
+  "hello": [
+   "*chatter chatter*",
+   "ooh, what have you got?",
+   "chak chak. hello."
+  ],
+  "pet": [
+   "*happy chatter*",
+   "*bows*",
+   "♥"
+  ],
+  "dig": [
+   "*tap tap*",
+   "*chak chak*",
+   "*rustle*"
+  ],
+  "loot_real": [
+   "took \"{f}\". it sparkles (to me).",
+   "\"{f}\" goes in the nest",
+   "trade you \"{f}\" for a button?"
+  ],
+  "loot_junk": [
+   "a foil wrapper!!",
+   "a paperclip. treasure.",
+   "a ring pull!!",
+   "a shiny button!"
+  ],
+  "spook": [
+   "CHAK CHAK!"
+  ],
+  "grabbed": [
+   "*furious chattering*",
+   "CHAK!!"
+  ],
+  "land": [
+   "*hop*"
+  ],
+  "wake": [
+   "*chak*"
+  ],
+  "evicted": [
+   "*chatters rudely*"
+  ],
+  "back": [
+   "*chak?*"
+  ],
+  "bye": [
+   "*flies off with your stuff*"
+  ],
+  "water": [
+   "one for sorrow, two for joy, three for... drinking water!"
+  ],
+  "move": [
+   "hop up! stretch those wings!"
+  ],
+  "fire": [
+   "CHAK CHAK CHAK!",
+   "the shinies!!"
+  ]
+ },
+ "animations": {
+  "idle": {
+   "fps": 2.5,
+   "frames": [
+    "idle_0",
+    "idle_1",
+    "idle_0",
+    "idle_0",
+    "idle_blink"
+   ]
+  },
+  "walk": {
+   "fps": 8,
+   "frames": [
+    "walk_0",
+    "walk_1",
+    "walk_2",
+    "walk_3"
+   ]
+  },
+  "run": {
+   "fps": 7,
+   "frames": [
+    "hop_0",
+    "hop_1"
+   ]
+  },
+  "fly": {
+   "fps": 10,
+   "frames": [
+    "fly_0",
+    "fly_1",
+    "fly_2",
+    "fly_1"
+   ]
+  },
+  "peck": {
+   "fps": 5,
+   "frames": [
+    "idle_0",
+    "peck_0",
+    "peck_1",
+    "peck_0",
+    "peck_1",
+    "idle_0",
+    "idle_1"
+   ]
+  },
+  "happy": {
+   "fps": 4,
+   "frames": [
+    "happy_0",
+    "happy_1"
+   ]
+  },
+  "alert": {
+   "fps": 1,
+   "frames": [
+    "alert"
+   ]
+  },
+  "stand": {
+   "fps": 1.5,
+   "frames": [
+    "stand_0",
+    "idle_0",
+    "stand_1",
+    "stand_0",
+    "idle_blink",
+    "idle_0"
+   ]
+  },
+  "hold": {
+   "fps": 2,
+   "frames": [
+    "hold_0",
+    "hold_1"
+   ]
+  },
+  "dangle": {
+   "fps": 8,
+   "frames": [
+    "dangle_0",
+    "dangle_1"
+   ]
+  },
+  "sleep": {
+   "fps": 0.8,
+   "frames": [
+    "sleep_0",
+    "sleep_1"
+   ]
+  }
+ },
+ "frame_size": [
+  40,
+  32
+ ]
+}

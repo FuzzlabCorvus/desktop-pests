@@ -1,0 +1,39 @@
+{
+ "name": "Mossy taskbar",
+ "frame_size": [
+  128,
+  8
+ ],
+ "animations": {
+  "idle": {
+   "fps": 1,
+   "frames": [
+    "moss"
+   ]
+  },
+  "night": {
+   "fps": 1,
+   "frames": [
+    "moss_night"
+   ]
+  },
+  "wet": {
+   "fps": 1,
+   "frames": [
+    "moss_wet"
+   ]
+  },
+  "snow": {
+   "fps": 1,
+   "frames": [
+    "moss_snow"
+   ]
+  },
+  "leaves": {
+   "fps": 1,
+   "frames": [
+    "moss_leaves"
+   ]
+  }
+ }
+}
