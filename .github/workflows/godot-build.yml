@@ -1,0 +1,59 @@
+name: Build Godot preview
+# Exports the Godot (C#) version as a Windows program, starts it once on a Windows machine to check it runs,
+# and uploads DesktopPests-Godot-preview-windows.zip (Actions > this run > Artifacts).
+on:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Get Godot (.NET) and its export templates
+        shell: pwsh
+        run: |
+          $v = $env:GODOT_VERSION
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$v-stable"
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_win64.zip" -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath C:\godot
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_export_templates.tpz" -OutFile templates.zip
+          Expand-Archive templates.zip -DestinationPath C:\tpl
+          $dest = "$env:APPDATA\Godot\export_templates\$v.stable.mono"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item C:\tpl\templates\* $dest -Recurse
+          Get-ChildItem $dest | Select-Object -First 8 Name
+      - name: Import and export
+        shell: pwsh
+        run: |
+          $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
+          dotnet build godot/DesktopPests.csproj -c ExportRelease
+          & $g --headless --path godot --import 2>&1 | Select-Object -Last 3
+          New-Item -ItemType Directory -Force build/godot | Out-Null
+          & $g --headless --path godot --export-release "Windows Desktop" ../build/godot/DesktopPests.exe 2>&1 | Select-Object -Last 15
+          Get-ChildItem build/godot -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          if (-not (Test-Path build/godot/DesktopPests.exe)) { exit 1 }
+      - name: Start it once
+        shell: pwsh
+        run: |
+          $st = "$PWD\status.json"
+          $p = Start-Process -PassThru -FilePath build/godot/DesktopPests.exe -ArgumentList "--", "--status=$st", "--quit-after=10"
+          $p.WaitForExit(60000) | Out-Null
+          Get-Content $st
+          $s = Get-Content $st | ConvertFrom-Json
+          if ($s.fps -lt 20 -or $s.drops -lt 100 -or -not $s.pest) { exit 1 }
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item godot/PREVIEW.txt build/godot/README.txt
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path build/godot/* -DestinationPath release/DesktopPests-Godot-preview-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopPests-Godot-preview-windows
+          path: release/*.zip

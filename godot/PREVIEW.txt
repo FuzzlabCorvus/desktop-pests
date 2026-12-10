@@ -1,0 +1,19 @@
+Desktop Pests - Godot preview (early!)
+=====================================
+
+This is the first step of the new version: Jimothy and the rain only.
+
+To run: unzip everything into one folder and double-click DesktopPests.exe.
+Keep the "data_DesktopPests_windows_x86_64" folder next to the .exe; the program needs it.
+
+What you'll see: Jimothy walking along the top of your taskbar, and rain over your desktop that lands on the top
+edge of your windows (move a window and the rain follows it). Clicks go straight through to your windows,
+except on Jimothy.
+
+  - Drag Jimothy with the left mouse button; let go and he drops.
+  - Right-click Jimothy for a menu: Pet, Make it rain harder, Stop the rain, Quit.
+
+To close it: right-click Jimothy > Quit. (There is no tray icon yet.)
+
+Windows may warn that the program is from an unknown publisher (it isn't signed yet): choose
+"More info" > "Run anyway".

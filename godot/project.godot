@@ -36,7 +36,7 @@ project/assembly_name="DesktopPests"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-gl_compatibility/driver.windows="opengl3"
+gl_compatibility/driver.windows="opengl3_angle"
 gl_compatibility/fallback_to_angle=true
 viewport/transparent_background=true
 textures/canvas_textures/default_texture_filter=0
