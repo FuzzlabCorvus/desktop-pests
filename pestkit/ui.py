@@ -84,10 +84,13 @@ class Tray:
     """Notification-area icon: click it for the full menu (handy when every pest is hidden or snoozed).
     Tk's event loop already dispatches Windows messages for this thread, so a plain hidden window works."""
     CALLBACK = 0x8000 + 1       # WM_APP + 1
+    WAKE = 0x8000 + 2           # WM_APP + 2: sent by a second copy of the app being started (see already_running)
 
     def __init__(self, app):
         self.app = app
         self.ok = False
+        self.tip = None
+        self.balloon_action = None
         if not IS_WIN:
             return
         try:
@@ -116,16 +119,27 @@ class Tray:
         nid.uFlags = 0x1 | 0x2 | 0x4                     # NIF_MESSAGE | NIF_ICON | NIF_TIP
         nid.uCallbackMessage = self.CALLBACK
         nid.hIcon = self.hicon
-        nid.szTip = f"{APP_NAME} -- click for the menu"
+        nid.szTip = (self.tip or f"{APP_NAME} -- click for the menu")[:127]
         return nid
+
+    def set_tip(self, text=None):
+        """The hover text (None: the usual)."""
+        self.tip = text
+        if self.ok:
+            try:
+                self._notify(1)                              # NIM_MODIFY
+            except Exception as e:
+                log_error(f"tray tip: {e}")
 
     def _notify(self, action):
         return bool(_shell32.Shell_NotifyIconW(action, ctypes.byref(self._data())))
 
-    def balloon(self, title, text):
-        """A quiet Windows notification from the tray icon (used when no pest is around to say it)."""
+    def balloon(self, title, text, action=None):
+        """A quiet Windows notification from the tray icon (used when no pest is around to say it).
+        action: "wake" or "back" -- what clicking the notification does."""
         if not self.ok:
             return False
+        self.balloon_action = action
         try:
             nid = self._data()
             nid.uFlags |= 0x10                              # NIF_INFO
@@ -140,8 +154,20 @@ class Tray:
     def _wndproc(self, hwnd, msg, wparam, lparam):
         try:
             if msg == self.CALLBACK:
-                if (lparam & 0xFFFF) in (0x0202, 0x0205):    # WM_LBUTTONUP, WM_RBUTTONUP
+                event = lparam & 0xFFFF
+                if event == 0x0202 and self.app.snoozed():    # left-click while snoozing: wake them up
+                    self.app.root.after(0, self.app.unsnooze)
+                elif event in (0x0202, 0x0205):               # WM_LBUTTONUP, WM_RBUTTONUP
                     self.app.root.after(0, self.app.open_tray_menu)
+                elif event == 0x0405:                         # NIN_BALLOONUSERCLICK
+                    act, self.balloon_action = self.balloon_action, None
+                    if act == "wake" and self.app.snoozed():
+                        self.app.root.after(0, self.app.unsnooze)
+                    elif act == "back":
+                        self.app.root.after(0, self.app.bring_all_back)
+                return 0
+            if msg == self.WAKE:                              # Desktop Pests was started again
+                self.app.root.after(0, self.app.wake_from_outside)
                 return 0
             if self.ok and msg == self.taskbar_created:      # Explorer restarted: put the icon back
                 self._notify(0)
@@ -158,6 +184,25 @@ class Tray:
             except Exception:
                 pass
             self.ok = False
+
+
+def already_running():
+    """Windows: if Desktop Pests is already running, ask it to wake up (end a snooze, bring everyone back, open
+    the Pest Den) and return True, so this copy can just exit instead of starting a second set of pests."""
+    if not IS_WIN:
+        return False
+    try:
+        _kernel32.CreateMutexW.restype = ctypes.c_void_p
+        already_running.mutex = _kernel32.CreateMutexW(None, False, "Local\\DesktopPests.SingleInstance")
+        if _kernel32.GetLastError() != 183:                  # ERROR_ALREADY_EXISTS
+            return False
+        hwnd = _user32.FindWindowW("DesktopPestsTray", None)
+        if hwnd:
+            _user32.PostMessageW(hwnd, Tray.WAKE, 0, 0)
+            return True
+    except Exception as e:
+        log_error(f"single instance: {e}")
+    return False
 
 
 class AboutWindow:

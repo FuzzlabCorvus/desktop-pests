@@ -52,4 +52,6 @@ if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
         selftest(sys.argv[2])
     else:
-        App().run()
+        from pestkit.ui import already_running
+        if not already_running():          # started again while running: the running copy wakes up instead
+            App().run()

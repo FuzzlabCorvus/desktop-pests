@@ -155,6 +155,58 @@ class Badge:
             self.app.pomo.toggle()
 
 
+class SnoozeTag:
+    """While the pests are snoozing: a small "zzz" tag at the bottom of the main screen, where they usually are.
+    Click it to wake them up early (right-click for the menu)."""
+
+    def __init__(self, app):
+        self.app = app
+        self.win = make_overlay(app.root, hidden=True)
+        self.c = tk.Canvas(self.win, bg=KEY, bd=0, highlightthickness=0, cursor="hand2")
+        self.c.pack()
+        self.visible = False
+        self.last = None
+        self.font = ("Segoe UI", 10, "bold") if IS_WIN else ("TkDefaultFont", 10, "bold")
+        self.c.bind("<ButtonRelease-1>", lambda e: app.unsnooze())
+        self.c.bind("<Button-3>", lambda e: app.open_menu(e, None))
+
+    def update(self):
+        if not self.visible:
+            return
+        left = max(0, int(self.app.snooze_until - time.time()))
+        mins = (left + 59) // 60
+        text = f"zzz  snoozing, {mins} min left  \u00b7  click to wake them"
+        if text == self.last:
+            return
+        self.last = text
+        c = self.c
+        c.delete("all")
+        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", fill=BUBBLE["text"])
+        x1, y1, x2, y2 = c.bbox(tid)
+        w, h = (x2 - x1) + 24, (y2 - y1) + 12
+        c.create_rectangle(0, 0, w, h, fill=BUBBLE["edge"], outline="")
+        c.create_rectangle(2, 2, w - 2, h - 2, fill=BUBBLE["fill"], outline="")
+        c.coords(tid, 12, 6)
+        c.tag_raise(tid)
+        c.configure(width=w, height=h)
+        p = self.app.primary                    # bottom-right of the main screen, just above the taskbar
+        self.win.geometry(f"{w}x{h}+{int(p[2] - w - 24)}+{int(p[3] - h - 12)}")
+
+    def show(self, on):
+        if on and not self.visible:
+            self.visible = True
+            self.last = None
+            self.update()
+            overlay_show(self.win)
+            try:
+                self.win.attributes("-topmost", True)    # easy to find, even over your windows
+            except tk.TclError:
+                pass
+        elif not on and self.visible:
+            self.visible = False
+            overlay_hide(self.win)
+
+
 class Pomodoro:
     LABELS = {"focus": "FOCUS", "short": "BREAK", "long": "LONG BREAK"}
     DOTS = {"focus": "#d9483b", "short": "#5aa04a", "long": "#3f8fd0", "idle": "#8a8590", "paused": "#e0a030"}

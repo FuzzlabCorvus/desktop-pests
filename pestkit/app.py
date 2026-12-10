@@ -8,7 +8,7 @@ import sys
 import time
 import tkinter as tk
 
-from .core import (all_work_areas, APP_NAME, available_pests, available_styles,
+from .core import (all_work_areas, APP_NAME, DEFAULTS, available_pests, available_styles,
     fullscreen_monitor, IS_WIN, load_settings, log_error, make_overlay, overlay_hwnd, pest_dir, pets_dir,
     PREFS, resource_dir, save_settings, SIZES, stack_on_desktop, TICK_MS, TrashIntel)
 from .sprites import (Bubble, Sprites)
@@ -19,7 +19,7 @@ from .needs import (DEFAULT_PERSONALITY, HUNGER_RATE, PERSONALITIES, PERS_MULT, 
 from .activity import (ActivityStats, InputWatcher)
 from .icons import (desktop_icon_rects)
 from .critter import (CLICK_LINES, Critter, WELCOME_LINES)
-from .tools import (Pomodoro, Reminders, Todo)
+from .tools import (Pomodoro, Reminders, SnoozeTag, Todo)
 from .den import (PestDen)
 from .pictures import (PictureWizard)
 from .theme import (apply_bubble_style)
@@ -66,6 +66,7 @@ class App:
             except Exception:
                 self.names[pid] = pid.title()
         self.icon_rects = None
+        self.snooze_tag = SnoozeTag(self)
         self.watcher = InputWatcher()
         self.stats = ActivityStats(self)
         self.seen_clicks = 0
@@ -169,6 +170,13 @@ class App:
     def snooze(self, minutes=60):
         self.disperse_murder(instant=True)
         self.snooze_until = time.time() + minutes * 60
+        self.snoozing = True
+        until = time.strftime("%I:%M %p", time.localtime(self.snooze_until)).lstrip("0")
+        self.tray.set_tip(f"{APP_NAME} -- snoozing until {until}. Click to wake them.")
+        self.tray.balloon(APP_NAME, f"The pests are snoozing until {until}. To wake them early, click here, the "
+                                    "little zzz tag on your desktop, or the Desktop Pests tray icon.", action="wake")
+        self.snooze_tag.show(True)
+        self.den.refresh(once=True)
         for c in self.critters.values():
             c.recall()
             c.land()
@@ -181,6 +189,9 @@ class App:
     def unsnooze(self):
         self.snooze_until = 0.0
         self.snoozing = False
+        self.snooze_tag.show(False)
+        self.tray.set_tip()
+        self.den.refresh(once=True)
         for c in self.critters.values():
             if not c.hidden:
                 c.win.unhide()
@@ -188,6 +199,40 @@ class App:
         c = self.any_critter()
         if c:
             c.say(random.choice(["we're back!", "did you miss us?", "*yawn* ok we're up"]), 2.5, reply=True)
+
+    def wake_from_outside(self):
+        """Desktop Pests was started again, or the tray icon / a notification was clicked to wake things up:
+        end a snooze, bring everyone back if they'd all gone home, and open the Pest Den."""
+        if self.snoozed() or self.snoozing:
+            self.unsnooze()
+        elif not any(not c.departing for c in self.critters.values()):
+            self.bring_all_back()
+        self.den.open("pests")
+
+    def send_all_home(self):
+        """Everyone heads off screen at once. The lineup is remembered for "Bring everyone back"."""
+        out = [p for p, c in self.critters.items() if not c.departing]
+        if not out:
+            return
+        self.settings["lineup"] = [p for p in self.available if p in out]
+        for pid in out:
+            self.vars["pest_" + pid].set(False)
+            self.toggle_pest(pid, False)
+        self.den.refresh(once=True)
+
+    def bring_all_back(self):
+        """Everyone who was out before "Send everyone home" (or the usual crew) comes back."""
+        lineup = [p for p in (self.settings.get("lineup") or DEFAULTS["pests"]) if p in self.available]
+        for pid in lineup or self.available[:1]:
+            c = self.critters.get(pid)
+            if c is None or c.departing:
+                self.vars["pest_" + pid].set(True)
+                self.toggle_pest(pid, True)
+        self.told_empty = False
+        self.den.refresh(once=True)
+
+    def everyone_home(self):
+        return not any(not c.departing for c in self.critters.values())
 
     def open_tray_menu(self):
         try:
@@ -526,6 +571,7 @@ class App:
                 if now - self.slow_checked > 0.25:
                     self.slow_checked = now
                     self.pomo.tick(time.time())
+                    self.snooze_tag.update()
                 self.root.after(TICK_MS, self.tick)
                 return
             if self.snoozing:
@@ -645,6 +691,10 @@ class App:
             finally:
                 m.grab_release()
             return
+        if self.snoozed():                            # the way back from a snooze comes first
+            left = int((self.snooze_until - time.time()) / 60) + 1
+            m.add_command(label=f"Wake the pests up ({left} min of snooze left)", command=self.unsnooze)
+            m.add_separator()
         if critter:
             n = critter.name
             bird = critter.kind == "bird"
@@ -707,7 +757,16 @@ class App:
             self.vars["pest_" + pid].set(pid in self.critters)
             pests.add_checkbutton(label=self.names[pid], variable=self.vars["pest_" + pid],
                                   command=lambda p=pid: self.toggle_pest(p))
+        pests.insert_separator(0)
+        if self.everyone_home():
+            pests.insert_command(0, label="Bring everyone back", command=self.bring_all_back)
+        else:
+            pests.insert_command(0, label="Send everyone home", command=self.send_all_home)
         m.add_cascade(label="Pests", menu=pests)
+        if self.everyone_home():
+            m.add_command(label="Bring everyone back", command=self.bring_all_back)
+        else:
+            m.add_command(label="Send everyone home", command=self.send_all_home)
         v = self.vars
         m.add_checkbutton(label="Show the trash can", variable=v["can"], command=self.toggle_can)
         cont = tk.Menu(m, tearoff=0)
@@ -918,9 +977,9 @@ class App:
         if self.told_empty or self.quitting or any(not c.departing for c in self.critters.values()):
             return
         self.told_empty = True
-        msg = ("All the pests have gone home, but Desktop Pests is still running. Click the tray icon to bring "
-               "them back (or to quit).")
-        if not self.tray.balloon(APP_NAME, msg) and self.settings["show_can"]:
+        msg = ("All the pests have gone home, but Desktop Pests is still running. Click here (or the tray icon) "
+               "to bring them back.")
+        if not self.tray.balloon(APP_NAME, msg, action="back") and self.settings["show_can"]:
             self.can_say("everyone went home. right-click me to call them back.")
 
     def weather_changed(self, wx):

@@ -103,7 +103,12 @@ fullscreen app waits until you're back.
   is hidden or snoozed.
 - **Calm mode**: pests mostly sit around, never get startled, and only talk when you poke them.
   Reminders still come through.
-- **Snooze**: everyone disappears for 15 minutes, 1 hour or 4 hours (reminders pause too). The Pomodoro timer keeps running.
+- **Snooze**: everyone disappears for 15 minutes, 1 hour or 4 hours (reminders pause too). The Pomodoro timer keeps
+  running. Changed your mind? Click the little *zzz* tag at the bottom-right of your screen, click the Desktop Pests
+  tray icon, click the notification, use *Wake them up* in the Pest Den, or just start Desktop Pests again.
+- **Send everyone home** (right-click menu, tray menu, or the Pest Den): every pest heads off at once; the same
+  spot then says *Bring everyone back*, which brings back exactly who was out.
+- **Starting it twice** doesn't make a second set of pests: the running copy wakes up and opens the Pest Den.
 - **Monitors**: *Roam across all monitors* (the default) lets the pests walk off one screen and onto the next,
   while the crow flies across. *Stay on my main monitor* keeps everyone on your primary display.
   Plugging or unplugging monitors is picked up automatically.

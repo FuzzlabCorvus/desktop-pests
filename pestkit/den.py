@@ -134,7 +134,18 @@ class PestDen:
     # ---------------------------------------------------------------- Pests
     def page_pests(self, parent):
         T, app = self.T, self.app
-        sa = ScrollArea(parent, T)
+        page = tk.Frame(parent, bg=T["bg"])
+        bar = tk.Frame(page, bg=T["bg"])
+        bar.pack(fill="x", padx=6, pady=(0, 8))
+        self.snooze_bar = card(bar, T, padx=14, pady=8, bg=T["soft"])
+        self.snooze_text = label(self.snooze_bar, T, "", 10, "bold", bg=T["soft"])
+        self.snooze_text.pack(side="left")
+        Pill(self.snooze_bar, T, "Wake them up", command=app.unsnooze, kind="primary", small=True,
+             bg=T["soft"]).pack(side="right")
+        self.crew_btn = Pill(bar, T, "Send everyone home", command=self.toggle_everyone, kind="ghost", bg=T["bg"])
+        self.crew_btn.pack(side="right")
+        sa = ScrollArea(page, T)
+        sa.pack(fill="both", expand=True)
         grid = sa.inner
         for c in range(2):
             grid.grid_columnconfigure(c, weight=1, uniform="pests")
@@ -149,7 +160,14 @@ class PestDen:
                       "It gets idle, walk, hop, sleep and drag animations automatically.", 9, muted=True,
               justify="left", wraplength=380, anchor="w").pack(anchor="w", fill="x", pady=(2, 8))
         Pill(add, T, "Choose a picture...", command=self.add_pet, kind="primary", bg=T["bg"]).pack(anchor="w")
-        return sa
+        return page
+
+    def toggle_everyone(self):
+        if self.app.everyone_home():
+            self.app.bring_all_back()
+        else:
+            self.app.send_all_home()
+        self.refresh(once=True)
 
     def make_row(self, parent, pid, i):
         T, app = self.T, self.app
@@ -614,9 +632,22 @@ class PestDen:
         out = [c for c in app.critters.values() if not c.departing]
         inv = app.inventory()
         d = app.stats.today()
-        bits = [f"{len(out)} pest{'s' if len(out) != 1 else ''} out", f"{sum(inv.values())} snacks",
+        bits = ["snoozing" if app.snoozed() else f"{len(out)} pest{'s' if len(out) != 1 else ''} out",
+                f"{sum(inv.values())} snacks",
                 f"{mins(d['active'] / 60)} active today"]
         self.summary.configure(text="  ·  ".join(bits))
+        if self.tab == "pests" and hasattr(self, "crew_btn"):
+            home = app.everyone_home()
+            self.crew_btn.set_text("Bring everyone back" if home else "Send everyone home")
+            self.crew_btn.kind = "primary" if home else "ghost"
+            self.crew_btn.draw()
+            if app.snoozed():
+                left = int((app.snooze_until - time.time()) / 60) + 1
+                self.snooze_text.configure(text=f"zzz  Everyone's snoozing ({left} min left)")
+                if not self.snooze_bar.winfo_ismapped():
+                    self.snooze_bar.pack(side="left", fill="x", expand=True, padx=(0, 10))
+            elif self.snooze_bar.winfo_ismapped():
+                self.snooze_bar.pack_forget()
         if self.tab == "pests":
             for pid, r in self.rows.items():
                 c = app.critters.get(pid)

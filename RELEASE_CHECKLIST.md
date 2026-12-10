@@ -43,6 +43,10 @@
       workflow checks all of this automatically on Windows 11 24H2 and Server 2022.
 - [ ] Pest Den > Weather: every slider and toggle changes the weather within a second or so; wind *My own* at
       full left slants the rain left; *Reset* puts everything back.
+- [ ] Snooze for 15 minutes, then wake them each way: the zzz tag, a left-click on the tray icon, clicking the
+      notification, the Pest Den's *Wake them up*, and starting Desktop Pests again from its shortcut (no second
+      copy appears; the Den opens).
+- [ ] *Send everyone home*, then *Bring everyone back*: the same pests return.
 - [ ] Live weather on a windy day: the rain slants the way the wind is actually blowing.
       Restart Explorer (Task Manager > Windows Explorer > Restart): they come back within a few seconds.
 - [ ] Weather on windows: *Always snowy* -- drifts build on window tops and move when you drag the window; a hard

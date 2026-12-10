@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0-rc19
+
+- **Send everyone home** in one click, from the right-click menu, the tray menu or the Pest Den. The same spot then
+  offers **Bring everyone back**, which brings back exactly the pests who were out.
+- **Waking up from a snooze is easy to find now.** While snoozing there's a small "zzz ... click to wake them" tag at
+  the bottom-right of the main screen; a left-click on the tray icon wakes them; the notification you get when you
+  snooze says how (and clicking it wakes them too); the right-click and tray menus put *Wake the pests up* first;
+  and the Pest Den shows a banner with a *Wake them up* button.
+- **Only one copy runs.** Starting Desktop Pests while it's already running (say, to get the pests back) no longer
+  launches a second set: the running copy ends any snooze, brings everyone back if they'd all gone home, and opens
+  the Pest Den.
+
 ## 1.0.0-rc18
 
 - **The weather now passes behind your desktop icons, wherever they are.** rc17 guessed where the icons were from
