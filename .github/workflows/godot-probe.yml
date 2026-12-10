@@ -3,6 +3,10 @@ name: Godot probe
 # windows, the pest menu and dragging. Prints screenshots into the log (SHOT lines).
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: "Which probe to run (in godot/tools)"
+        default: "probe_godot.py"
 
 env:
   GODOT_VERSION: 4.7.2
@@ -41,4 +45,4 @@ jobs:
         shell: pwsh
         run: |
           $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
-          python godot/tools/probe_godot.py $g
+          python godot/tools/${{ inputs.script || 'probe_godot.py' }} $g

@@ -51,6 +51,7 @@ public sealed class SkyLayer
     sealed class Strip
     {
         public Overlay Ov;
+        public bool OwnWindow = true;
         public Area Area;
         public float W, H, Gx, Gy;
         public readonly List<P> Parts = new();
@@ -100,7 +101,7 @@ public sealed class SkyLayer
 
     int Sc => app.Scale;
     public bool HasStrips => strips.Count > 0;
-    public IEnumerable<IntPtr> Hwnds => strips.Select(s => s.Ov.Hwnd);
+    public IEnumerable<IntPtr> Hwnds => strips.Where(s => s.OwnWindow).Select(s => s.Ov.Hwnd);
 
     List<Area> Areas() => app.MultiMonitor() ? app.Monitors.ToList() : new List<Area> { app.Primary };
 
@@ -114,6 +115,8 @@ public sealed class SkyLayer
     }
 
     public bool OnTop => Near || (Settings.Bool("topmost") && Settings.Bool("weather_front"));
+    /// <summary>Draw into the pests' own overlay (behind the pests) instead of a window of its own.</summary>
+    public bool SharedOverlay => Main.Args.ContainsKey("sky-in-overlay") && !Near;
 
     string Signature()
     {
@@ -134,11 +137,17 @@ public sealed class SkyLayer
         Clear();
         sig = s;
         int i = 0;
+        bool shared = SharedOverlay;
         foreach (var a in Areas())
         {
-            var ov = new Overlay(app.Root, a, 100 + i++ + (Near ? 50 : 0));
-            ov.Win.Title = Near ? "Desktop Pests weather (near)" : "Desktop Pests weather";
-            var st = Build(ov, a);
+            Overlay ov;
+            if (shared) ov = app.Ovs.ForArea(a);
+            else
+            {
+                ov = new Overlay(app.Root, a, 100 + i++ + (Near ? 50 : 0), Near ? "Desktop Pests weather (near)" : "Desktop Pests weather");
+            }
+            if (ov == null) continue;
+            var st = Build(ov, a, shared);
             strips.Add(st);
         }
         Restack();
@@ -149,6 +158,7 @@ public sealed class SkyLayer
     {
         foreach (var st in strips)
         {
+            if (!st.OwnWindow) continue;
             st.Ov.SetTopmost(OnTop);
             if (!OnTop && Win32.IsWindows) Win32.SetWindowPos(st.Ov.Hwnd, Win32.HWND_BOTTOM, 0, 0, 0, 0, Win32.SWP_QUIET);
         }
@@ -158,12 +168,16 @@ public sealed class SkyLayer
     public void Lift()
     {
         if (!OnTop || !Win32.IsWindows) return;
-        foreach (var st in strips) if (st.Shown) Win32.SetWindowPos(st.Ov.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
+        foreach (var st in strips) if (st.Shown && st.OwnWindow) Win32.SetWindowPos(st.Ov.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
     }
 
     public void Clear()
     {
-        foreach (var st in strips) st.Ov.Free();
+        foreach (var st in strips)
+        {
+            if (st.OwnWindow) st.Ov.Free();
+            else st.Root.QueueFree();
+        }
         strips.Clear();
         sig = null;
     }
@@ -189,15 +203,15 @@ public sealed class SkyLayer
         return n;
     }
 
-    Strip Build(Overlay ov, Area area)
+    Strip Build(Overlay ov, Area area, bool shared = false)
     {
         var st = new Strip
         {
-            Ov = ov, Area = area, W = area.W, H = area.H, Gx = area.L, Gy = area.T,
+            Ov = ov, OwnWindow = !shared, Area = area, W = area.W, H = area.H, Gx = area.L, Gy = area.T,
             R = new Random((int)(area.L * 7 + area.T + 11) ^ System.Environment.TickCount),
         };
-        st.Root = new Node2D { Name = "Weather" };
-        ov.World.AddChild(st.Root);
+        st.Root = new Node2D { Name = "Weather", ZIndex = shared ? -8 : 0 };
+        (shared ? ov.Sky : ov.World).AddChild(st.Root);
         st.BFrost = NewBatch(st, "Frost", 0);
         st.BDrift = NewBatch(st, "Drift", 1);
         st.BParts = NewBatch(st, "Parts", 2);
@@ -662,7 +676,7 @@ public sealed class SkyLayer
         }
         foreach (var st in strips)
         {
-            st.Ov.Measure();
+            if (st.OwnWindow) st.Ov.Measure();
             st.Root.Scale = st.Ov.Scale;
             st.Root.Position = (new Vector2(st.Gx, st.Gy) - st.Ov.Origin) * st.Ov.Scale;
             if (!st.Shown) continue;
@@ -705,7 +719,7 @@ public sealed class SkyLayer
     /// region), so rain, snow, fog and clouds pass *behind* the icons.</summary>
     void IconHoles(Strip st)
     {
-        if (Near) return;
+        if (Near || !st.OwnWindow) return;
         var rects0 = Settings.Bool("clear_of_icons") && !OnTop ? app.IconRects : null;
         var local = new List<Area>();
         foreach (var a in rects0 ?? new List<Area>())
@@ -1165,6 +1179,20 @@ public sealed class SkyLayer
         ["shown"] = strips.Count(s => s.Shown),
         ["on_top"] = OnTop,
         ["hwnds"] = strips.Select(s => (long)s.Ov.Hwnd).ToList(),
+        ["win"] = strips.Select(s =>
+        {
+            var d = new Dictionary<string, object> { ["own"] = s.OwnWindow, ["size"] = new[] { s.Ov.Win.Size.X, s.Ov.Win.Size.Y }, ["scale"] = new[] { s.Ov.Scale.X, s.Ov.Scale.Y },
+                ["origin"] = new[] { s.Ov.Origin.X, s.Ov.Origin.Y }, ["root_visible"] = s.Root.IsVisibleInTree(), ["godot_visible"] = s.Ov.Win.Visible, ["mode"] = s.Ov.Win.Mode.ToString() };
+            if (Win32.IsWindows && s.Ov.Hwnd != IntPtr.Zero)
+            {
+                Win32.GetWindowRect(s.Ov.Hwnd, out var r);
+                d["rect"] = new[] { r.Left, r.Top, r.Right, r.Bottom };
+                d["ex"] = Win32.GetExStyle(s.Ov.Hwnd);
+                d["visible"] = Win32.IsWindowVisible(s.Ov.Hwnd);
+                d["iconic"] = Win32.IsIconic(s.Ov.Hwnd);
+            }
+            return d;
+        }).ToList(),
     };
 }
 

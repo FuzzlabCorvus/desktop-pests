@@ -125,6 +125,8 @@ public partial class Main : Node2D
                 ["monitors"] = app.Monitors.Select(a => new[] { a.L, a.T, a.R, a.B }).ToList(),
                 ["overlays"] = app.Ovs.List.Select(ov => new Dictionary<string, object>
                 {
+                    ["size"] = new[] { ov.Win.Size.X, ov.Win.Size.Y },
+                    ["rect"] = Win32.IsWindows && Win32.GetWindowRect(ov.Hwnd, out var rr) ? new[] { rr.Left, rr.Top, rr.Right, rr.Bottom } : null,
                     ["area"] = new[] { ov.Area.L, ov.Area.T, ov.Area.R, ov.Area.B },
                     ["origin"] = new[] { ov.Origin.X, ov.Origin.Y },
                     ["clickable"] = ov.Clickable,

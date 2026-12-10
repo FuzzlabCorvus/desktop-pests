@@ -23,12 +23,12 @@ public sealed class Overlay
     public Vector2 ToScreen(Vector2 local) => local / Scale + Origin;
     public Vector2 SizePx => new(Area.W * Scale.X, Area.H * Scale.Y);
 
-    public Overlay(Node parent, Area a, int index)
+    public Overlay(Node parent, Area a, int index, string title = "Desktop Pests overlay")
     {
         Area = a;
         Win = new Window
         {
-            Title = "Desktop Pests overlay",
+            Title = title,
             Borderless = true, Transparent = true, TransparentBg = true, Unfocusable = true, Unresizable = true,
             AlwaysOnTop = Settings.Bool("topmost"),
             Position = Overlays.GodotPos(new Vector2(a.L, a.T)), Size = new Vector2I((int)a.W, (int)a.H),
