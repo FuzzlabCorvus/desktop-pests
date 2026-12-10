@@ -459,19 +459,26 @@ class Critter:
             self.go("idle", 2)
             return
         self.anim.play("typing", restart=True)
+        self.anim.i = 0                              # resting pose; each keystroke is a quick tap (see do_typing)
         self.go("typing", random.uniform(40, 120))
         self.type_seen = self.app.watcher.key_events
+        self.tap_until = 0.0
         if random.random() < 0.3:
             self.say(random.choice(TYPE_LINES["start"]), 2.2)
 
     def do_typing(self, dt):
         w = self.app.watcher
         now = time.monotonic()
-        if w.key_events != self.type_seen:           # one tap per key press / release, in time with you
+        if w.key_events != self.type_seen:           # a keystroke: one quick tap, in time with you
             self.type_seen = w.key_events
-            self.anim.i = (self.anim.i + 1) % 2
+            if self.anim.i == 0 and now >= self.tap_until + 0.05:      # (a short pause between taps)
+                self.anim.i = 1
+                self.anim.t = 0.0
+                self.tap_until = now + 0.1
+        if self.anim.i == 1 and now >= self.tap_until:
+            self.anim.i = 0
             self.anim.t = 0.0
-        if now - w.last_key > 4.0 or self.t > self.dur:
+        if now - w.last_key > 1.6 or self.t > self.dur:
             self.anim.play("happy" if random.random() < 0.5 else "idle")
             self.go("idle", random.uniform(1.5, 3))
             if random.random() < 0.35:

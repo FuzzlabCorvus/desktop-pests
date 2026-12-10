@@ -1298,7 +1298,7 @@ POSSUM_ANIMS.update({
 
 PESTS = {
     "jimothy": dict(
-        typing={"frames": ["type_0", "type_1"], "laptop": [21, 24]},
+        typing={"frames": ["type_1", "type_0"], "laptop": [21, 24]},
         name="Jimothy", kind="ground", spook="hide", can="dig", nocturnal=True,
         grab=[0.52, 0.12], top_row=4, peek_cols=20, speeds={"walk": 55, "run": 230},
         lines={
@@ -1320,7 +1320,7 @@ PESTS = {
         },
         animations=dict(RACCOON_ANIMS, type={"fps": 1, "frames": ["type_0", "type_1"]})),
     "raccoon": dict(
-        typing={"frames": ["type_0", "type_1"], "laptop": [21, 24]},
+        typing={"frames": ["type_1", "type_0"], "laptop": [21, 24]},
         name="Regular Raccoon", kind="ground", spook="hide", can="dig", nocturnal=True,
         grab=[0.55, 0.1], top_row=3, peek_cols=23, speeds={"walk": 60, "run": 260},
         lines={
@@ -1340,7 +1340,7 @@ PESTS = {
         },
         animations=dict(RACCOON_ANIMS, type={"fps": 1, "frames": ["type_0", "type_1"]})),
     "possum": dict(
-        typing={"frames": ["idle_0", "stand_0"], "laptop": [28, 29]},
+        typing={"frames": ["stand_0", "idle_0"], "laptop": [28, 29]},
         name="Possum", kind="ground", spook="play_dead", can="dig", nocturnal=True,
         grab=[0.5, 0.02], top_row=11, peek_cols=24, speeds={"walk": 40, "run": 150},
         lines={
@@ -1384,7 +1384,7 @@ PESTS = {
         },
         animations=CROW_ANIMS),
     "rat": dict(
-        typing={"frames": ["idle_0", "stand_0"], "laptop": [29, 29]},
+        typing={"frames": ["stand_0", "idle_0"], "laptop": [29, 29]},
         name="Rat", kind="ground", spook="hide", can="dig", nocturnal=True,
         grab=[0.49, 0.02], top_row=16, peek_cols=24, speeds={"walk": 70, "run": 300},
         lines={

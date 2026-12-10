@@ -97,6 +97,7 @@ class App:
             except tk.TclError:
                 self.menu_anchor = None
         self.tray = Tray(self)
+        self.watcher.attach(getattr(self.tray, "hwnd", None))
         self.last_layer = 0.0
         self.told_empty = False
         self.can_bubble = None

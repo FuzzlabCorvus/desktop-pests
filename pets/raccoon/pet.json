@@ -1,9 +1,6 @@
 {
   "typing": {
-    "frames": [
-      "type_0",
-      "type_1"
-    ],
+    "frames": ["type_1", "type_0"],
     "laptop": [
       21,
       24

@@ -167,6 +167,9 @@ class Tray:
                     if act:
                         self.pending.append(act)
                 return 0
+            if msg == 0x00FF:                                 # WM_INPUT: raw mouse input (see InputWatcher)
+                self.app.watcher.mouse_event()
+                return _user32.DefWindowProcW(hwnd, msg, wparam, lparam)
             if msg == self.WAKE:                              # Desktop Pests was started again
                 self.pending.append("outside")
                 return 0

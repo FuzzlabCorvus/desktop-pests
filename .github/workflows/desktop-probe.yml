@@ -18,3 +18,4 @@ jobs:
       - run: python -m pip install pillow
       - run: python tools/probe_desktop.py
       - run: python tools/probe_instance.py
+      - run: python tools/probe_typing.py

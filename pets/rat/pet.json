@@ -1,9 +1,6 @@
 {
   "typing": {
-    "frames": [
-      "idle_0",
-      "stand_0"
-    ],
+    "frames": ["stand_0", "idle_0"],
     "laptop": [
       29,
       29

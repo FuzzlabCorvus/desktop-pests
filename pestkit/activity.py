@@ -6,12 +6,12 @@ GetAsyncKeyState for the three mouse buttons only. No hooks are installed and no
 can't log what you type (and doesn't look like a keylogger to antivirus software).
 """
 
+import ctypes
 import time
 
 from .core import IS_WIN, log_error
 
 if IS_WIN:
-    import ctypes
     from ctypes import wintypes
 
     class LASTINPUTINFO(ctypes.Structure):
@@ -35,8 +35,20 @@ def win_input_source():
     return info.dwTime, down
 
 
+class RAWINPUTDEVICE(ctypes.Structure):
+    _fields_ = [("usUsagePage", ctypes.c_ushort), ("usUsage", ctypes.c_ushort), ("dwFlags", ctypes.c_ulong),
+                ("hwndTarget", ctypes.c_void_p)]
+
+
 class InputWatcher:
-    TYPING_GAP = 1.4          # seconds between keystrokes that still counts as "still typing"
+    """Tells keyboard input from mouse input without ever seeing a key.
+
+    Windows says *when* the last input happened. On top of that we listen to the mouse alone (raw mouse input,
+    which also catches movements too small to move the pointer, and the scroll wheel). Any input the mouse didn't
+    cause was the keyboard. Each input is classified a moment after it happens, once the mouse messages for it
+    have had time to arrive."""
+    TYPING_GAP = 1.2          # seconds without a keystroke that still counts as "still typing"
+    MOUSE_SLACK = 0.08        # a mouse message this close to an input means the mouse caused it
 
     def __init__(self):
         self.source = win_input_source if IS_WIN else None    # tests plug in their own
@@ -44,6 +56,7 @@ class InputWatcher:
         self.ptr = None
         self.down = False
         self.key_events = 0       # each key press and release counts (so about two per keystroke)
+        self.key_times = []
         self.clicks = 0
         self.last_key = -1e9
         self.last_click = -1e9
@@ -51,6 +64,33 @@ class InputWatcher:
         self.typing_since = None
         self.click_times = []
         self.failed = False
+        self.raw_mouse = False    # listening to the mouse directly (see attach)
+        self.mouse_at = -1e9
+        self.pending = None       # (time, pointer moved?, button changed?) of an input not yet classified
+
+    def attach(self, hwnd):
+        """Windows: ask for raw mouse input (mouse only) at hwnd; its window procedure must call mouse_event()
+        for WM_INPUT. Without this, only inputs that move the pointer count as the mouse."""
+        if not IS_WIN or not hwnd:
+            return False
+        try:
+            dev = RAWINPUTDEVICE(0x01, 0x02, 0x00000100, hwnd)       # generic desktop / mouse, RIDEV_INPUTSINK
+            self.raw_mouse = bool(ctypes.windll.user32.RegisterRawInputDevices(
+                ctypes.byref(dev), 1, ctypes.sizeof(RAWINPUTDEVICE)))
+        except Exception as e:
+            log_error(f"raw mouse input: {e!r}")
+            self.raw_mouse = False
+        return self.raw_mouse
+
+    def mouse_event(self):
+        self.mouse_at = time.monotonic()
+
+    def key_event(self, t):
+        if t - self.last_key > self.TYPING_GAP:
+            self.typing_since = t
+        self.key_events += 1
+        self.last_key = t
+        self.key_times = [k for k in self.key_times if t - k < 2.0] + [t]
 
     def poll(self, now, ptr):
         moved = self.ptr is not None and ptr != self.ptr
@@ -71,19 +111,27 @@ class InputWatcher:
             self.last_click = now
             self.click_times = [t for t in self.click_times if now - t < 2.0] + [now]
         self.down = down
+        if self.pending and now - self.pending[0] >= 0.06:          # classify the input we saw last time
+            t, was_moved, was_button = self.pending
+            self.pending = None
+            from_mouse = was_moved or was_button or self.down or (
+                self.raw_mouse and self.mouse_at >= t - self.MOUSE_SLACK)
+            if not from_mouse:
+                self.key_event(t)
         if self.tick is not None and tick != self.tick:
             self.last_any = now
-            if not moved and not down and not changed_button:
-                if now - self.last_key > self.TYPING_GAP:
-                    self.typing_since = now
-                self.key_events += 1
-                self.last_key = now
+            if self.pending:                                          # merge with the one still waiting
+                self.pending = (self.pending[0], self.pending[1] or moved, self.pending[2] or changed_button)
+            else:
+                self.pending = (now, moved, changed_button or down)
         self.tick = tick
 
     def typing(self, now):
-        """Typing for at least a second, with a keystroke in the last ~1.4 s."""
-        return (now - self.last_key < self.TYPING_GAP and self.typing_since is not None
-                and now - self.typing_since > 1.0)
+        """Really typing: at least a few keystrokes in the last two seconds, for at least a second, and one
+        just now."""
+        recent = sum(1 for k in self.key_times if now - k < 2.0)
+        return (now - self.last_key < self.TYPING_GAP and recent >= 4 and self.typing_since is not None
+                and now - self.typing_since > 0.8)
 
     def click_burst(self, now):
         return len([t for t in self.click_times if now - t < 2.0]) >= 6
