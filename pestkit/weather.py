@@ -649,8 +649,8 @@ class Sky(Band):
             self.add_petals(st, wx)
         if s["weather_splashes"] and (wx.wet() or wx.hail):
             self.pool(st, "spray", 60, lambda: c.create_image(0, 0, image=self.img("spray"), state="hidden"))
-        if s["weather_glass"] and wx.wet() and self.img("bead") is not None:
-            self.pool(st, "trail", 60, lambda: c.create_image(0, 0, image=self.img("bead"), state="hidden"))
+        if s["weather_glass"] and wx.wet() and self.img("spray") is not None:
+            self.pool(st, "trail", 60, lambda: c.create_image(0, 0, image=self.img("spray"), state="hidden"))
         self.index_strip(st)
         return st
 
