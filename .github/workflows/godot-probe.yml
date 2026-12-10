@@ -1,0 +1,44 @@
+name: Godot probe
+# Builds the Godot (C#) version and checks it on a real Windows desktop: transparency, click-through, rain on
+# windows, the pest menu and dragging. Prints screenshots into the log (SHOT lines).
+on:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: python -m pip install pillow
+      - name: Get Godot (.NET)
+        shell: pwsh
+        run: |
+          $u = "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION-stable/Godot_v$env:GODOT_VERSION-stable_mono_win64.zip"
+          Invoke-WebRequest $u -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath C:\godot
+          Get-ChildItem C:\godot -Recurse -Filter *.exe | Select-Object FullName
+      - name: Build the C# code
+        run: dotnet build godot/DesktopPests.csproj
+      - name: Import the art
+        shell: pwsh
+        run: |
+          $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
+          & $g --headless --path godot --import 2>&1 | Select-Object -Last 5
+      - name: Probe
+        shell: pwsh
+        run: |
+          $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
+          python godot/tools/probe_godot.py $g

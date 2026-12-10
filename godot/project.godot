@@ -1,0 +1,43 @@
+; Desktop Pests (Godot 4 + C#). One transparent overlay window over the desktop's work area: the pests,
+; the trash can and the weather all draw into it. Clicks pass through it everywhere except on a pest.
+
+config_version=5
+
+[application]
+
+config/name="Desktop Pests"
+config/description="Little critters that live on your taskbar."
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "C#")
+run/max_fps=60
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 0)
+config/use_hidden_project_data_directory=true
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/borderless=true
+window/size/transparent=true
+window/size/always_on_top=true
+window/size/no_focus=true
+window/per_pixel_transparency/allowed=true
+window/subwindows/embed_subwindows=false
+window/stretch/mode="disabled"
+window/energy_saving/keep_screen_on=false
+window/vsync/vsync_mode=1
+
+[dotnet]
+
+project/assembly_name="DesktopPests"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+gl_compatibility/driver.windows="opengl3"
+gl_compatibility/fallback_to_angle=true
+viewport/transparent_background=true
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0, 0, 0, 0)
