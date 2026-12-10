@@ -38,6 +38,11 @@ public partial class Main : Node2D
         if (Tray.AlreadyRunning() && !Args.ContainsKey("status")) { GetTree().Quit(); return; }   // the running copy wakes up instead
         HideAnchor();
         if (Args.ContainsKey("no-intro")) App.StartupShow = false;
+        if (Args.TryGetValue("fake-window", out var fw))
+        {
+            var p = fw.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+            SkyLayer.FakeWindows = new() { ((IntPtr)1, p[0], p[1], p[0] + p[2], p[1] + p[3]) };
+        }
         app = new App(this);
         if (Args.ContainsKey("no-splash") && app.Splash != null) app.Splash.Release();
         if (Args.TryGetValue("weather", out var wx)) { Settings.Set("weather", wx); app.Sky.Rebuild(); }
@@ -75,7 +80,14 @@ public partial class Main : Node2D
         if (shotPath != null && !shotDone && life > 4 && app.Ovs.List.Count > 0)
         {
             shotDone = true;
-            try { app.Ovs.List[0].Win.GetTexture().GetImage().SavePng(shotPath); } catch (Exception e) { GD.PrintErr(e.Message); }
+            try
+            {
+                app.Ovs.List[0].Win.GetTexture().GetImage().SavePng(shotPath);
+                int i = 0;     // the weather windows too (shot.sky0.png, ...)
+                foreach (var w in GetTree().Root.FindChildren("Overlay1*", "Window", true, false).Cast<Window>())
+                    w.GetTexture().GetImage().SavePng(shotPath.Replace(".png", $".sky{i++}.png"));
+            }
+            catch (Exception e) { GD.PrintErr(e.Message); }
         }
         if (statusPath != null && life - statusT > 0.5) { statusT = life; WriteStatus(); }
         if (quitAfter > 0 && life > quitAfter) { WriteStatus(); app.Shutdown(); }

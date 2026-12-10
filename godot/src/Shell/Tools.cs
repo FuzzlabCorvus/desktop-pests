@@ -174,7 +174,7 @@ public sealed class SnoozeTag
     {
         Visible = on;
         last = null;
-        if (on) { Update(); tag.Show(true); app.Sky.RaiseFor(tag); }
+        if (on) { Update(); tag.Show(true); }
         else tag.Show(false);
     }
 }

@@ -5,20 +5,6 @@ using Godot;
 namespace DesktopPests;
 
 // Temporary stand-ins while the port is in progress; each is replaced by the real thing.
-public sealed class WeatherFx
-{
-    public WeatherFx(App app) { }
-    public float? DrySpot(Area a, float ground, int w, int h, float cx) => null;
-    public void Clear() { }
-    public void Step(double dt) { }
-    public void Sync() { }
-    public void Rebuild() { }
-    public void Restack() { }
-    public void Lift() { }
-    public IEnumerable<IntPtr> BackWindows() => Array.Empty<IntPtr>();
-    public void RaiseFor(Thing t) { }
-    public object Status() => null;
-}
 public sealed class PestDen
 {
     public PestDen(App app) { }

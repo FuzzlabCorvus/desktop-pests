@@ -271,6 +271,7 @@ public sealed class App
         Tray.SetTip($"{Name} -- snoozing until {until}. Click to wake them.");
         Tray.Balloon(Name, $"The pests are snoozing until {until}. To wake them early, click here, the little zzz tag on your desktop, or the Desktop Pests tray icon.", "wake");
         SnoozeTag.Show(true);
+        ApplyTopmost();
         Den.Refresh();
         foreach (var c in Critters.Values) { c.Recall(); c.Land(); c.Win.Hide(); c.Bubble.Hush(); }
         Can.Win.Hide();
@@ -282,6 +283,7 @@ public sealed class App
         SnoozeUntil = 0;
         Snoozing = false;
         SnoozeTag.Show(false);
+        ApplyTopmost();
         Tray.SetTip(null);
         Den.Refresh();
         foreach (var c in Critters.Values) if (!c.Hidden) c.Win.Unhide();
@@ -735,9 +737,9 @@ public sealed class App
     }
 
     bool appliedTop;
-    void ApplyTopmost()
+    public void ApplyTopmost()
     {
-        bool on = Settings.Bool("topmost");
+        bool on = Settings.Bool("topmost") || Snoozed();
         if (on == appliedTop && lastLayer > 0) return;
         appliedTop = on;
         foreach (var o in Ovs.List) o.SetTopmost(on);
@@ -817,10 +819,10 @@ public sealed class App
             bool want = Settings.Bool("clear_of_icons") && Settings.Str("weather") != "off" && Settings.Bool("weather_sky");
             IconRects = want ? DesktopIcons.Rects() : null;
         }
-        if (Settings.Bool("topmost"))
+        if (Settings.Bool("topmost") || Snoozed())      // (the snooze tag stays easy to find, even over your windows)
         {
+            Sky.Lift();                                  // the weather first, so the pests stand in front
             foreach (var o in Ovs.List) if (Win32.IsWindows) Win32.SetWindowPos(o.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
-            Sky.Lift();
             return;
         }
         var wins = new List<IntPtr>();
@@ -910,7 +912,8 @@ public sealed class App
         if (Snoozed())
         {
             Snoozing = true;
-            if (now - slowChecked > 0.25) { slowChecked = now; Pomo.Tick(Clock.Wall); SnoozeTag.Update(); }
+            if (now - slowChecked > 0.25) { slowChecked = now; Pomo.Tick(Clock.Wall); SnoozeTag.Update(); Sky.Sync(); }
+            LayerUpkeep(now);
             Music.Tick(dt);
             return;
         }

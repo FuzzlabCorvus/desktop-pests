@@ -1,0 +1,1272 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using Godot;
+
+namespace DesktopPests;
+
+/// <summary>Draws a Node2D's contents with a callback (shapes: settled snow, water sheets, ripples).</summary>
+public partial class ShapeNode : Node2D
+{
+    public Action<ShapeNode> DrawFn;
+    public override void _Draw() => DrawFn?.Invoke(this);
+}
+
+/// <summary>Weather effects over the whole screen (each monitor's work area), click-through, in a window of
+/// their own: behind the pests, and either over your windows too (with "In front of everything" and the
+/// weather in front) or only on the desktop.
+///
+/// Rain falls in up to four depths (far drops short, dim and slow; near ones long and bright), in curtains that
+/// drift across the screen, slanted by the real wind (or yours), with crown splashes and spray where it lands
+/// and drops running down the glass. Snow falls in four depths too, carried by gusts with a bit of inertia, big
+/// flakes tumbling, and piles up on the taskbar and window tops. Hail bounces. Leaves and petals blow past and
+/// settle on window ledges. Fog and clouds drift. Frost creeps in from the corners. Never any lightning.
+/// Calm mode halves everything. Only window positions are ever read, never their titles or contents.</summary>
+public sealed class SkyLayer
+{
+    enum K { Rain, Snow, Hail, Glass, Drift, Frost, Leaf, Petal }
+
+    sealed class P
+    {
+        public K T;
+        public int Layer, V, Fr, Bounced, Stage;
+        public float X, Y, Vx, Vy, R, Ph, Ph2, F, Amp, Spin, Spins, Wait, Run, Ran, Trail, Base, Pw, Phh;
+        public bool Tumble, Fall, HasY;
+        public string Name, BaseName, Corner;
+    }
+
+    sealed class Pool
+    {
+        public double Until, Start;
+        public float X, Y, Vx, Vy, Floor, Bottom;
+        public int Fr;
+        public string Img, Phase;
+        public IntPtr Hw;
+    }
+
+    sealed class Settled { public IntPtr Hw; public float Dx, Dy; public string Name; public double Until; }
+    sealed class Clump { public float X, Y, Vy, R; }
+
+    sealed class Strip
+    {
+        public Overlay Ov;
+        public Area Area;
+        public float W, H, Gx, Gy;
+        public readonly List<P> Parts = new();
+        public readonly Dictionary<string, List<Pool>> Pools = new();
+        public double T;
+        public Random R;
+        public float Kf, Amount, Speed, Wind, Gust;
+        public Dictionary<int, List<(float t, float b, float l, float r, IntPtr hw)>> Cols = new();
+        public readonly List<Clump> Extra = new();
+        public readonly List<Settled> SettledItems = new();
+        public (float[] bumps, float max, float grow, double next, Vector2[] pts)? Pile;
+        public int RainBin = -1;
+        public float[] Curtain;
+        public bool Drizzle, Shown = true;
+        public List<Area> Holes;
+        public Node2D Root;
+        public Batcher BFrost, BDrift, BParts, BPools, BWin;
+        public ShapeNode SPile, SPools, SWin;
+    }
+
+    const int ColW = 24;
+    const float Headroom = 2f;      // Godot draws far more particles than Tk could: twice the rain and snow
+    static readonly Dictionary<string, float[]> RainShares = new() { ["flat"] = new[] { 0f, 0f, 0.7f, 0.3f }, ["normal"] = new[] { 0.38f, 0.3f, 0.22f, 0.1f }, ["deep"] = new[] { 0.5f, 0.27f, 0.15f, 0.08f } };
+    static readonly Dictionary<string, float> DepthTotal = new() { ["flat"] = 0.55f, ["normal"] = 1f, ["deep"] = 1.35f };
+    static readonly float[] RainSpeed = { 0.72f, 0.92f, 1.18f, 1.45f };
+    static readonly Dictionary<string, float[]> SnowShares = new() { ["flat"] = new[] { 0f, 0.25f, 0.5f, 0.25f }, ["normal"] = new[] { 0.4f, 0.3f, 0.2f, 0.1f }, ["deep"] = new[] { 0.5f, 0.27f, 0.15f, 0.08f } };
+    static readonly float[] SnowSpeed = { 0.042f, 0.06f, 0.085f, 0.115f };
+    static readonly string[] LookKeys = { "weather_frost", "weather_rain_look", "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth",
+        "weather_clouds", "weather_splashes", "weather_glass", "weather_pile", "mix_fog", "mix_wind", "mix_leaves", "mix_petals", "style", "weather_windows", "topmost", "weather_front" };
+
+    readonly App app;
+    public readonly bool Near;
+    readonly List<Strip> strips = new();
+    string sig;
+    public bool Battery;
+    double nextPower, nextPoll, nextDecay, nextCover;
+    readonly WeatherArt art = new();
+    // window-aware weather (positions only)
+    public List<(IntPtr hw, float l, float t, float r, float b)> Wins = new();
+    readonly Dictionary<IntPtr, (float l, float t, float r, float b)> rects = new();
+    readonly Dictionary<IntPtr, List<(float x0, float x1)>> exposed = new();
+    readonly Dictionary<IntPtr, float[]> piles = new();
+    readonly Dictionary<IntPtr, float> wet = new();
+    public static List<(IntPtr, float, float, float, float)> FakeWindows;      // tests: windows on a machine without any
+
+    public SkyLayer(App app, bool near) { this.app = app; Near = near; }
+
+    int Sc => app.Scale;
+    public bool HasStrips => strips.Count > 0;
+    public IEnumerable<IntPtr> Hwnds => strips.Select(s => s.Ov.Hwnd);
+
+    List<Area> Areas() => app.MultiMonitor() ? app.Monitors.ToList() : new List<Area> { app.Primary };
+
+    bool Wanted()
+    {
+        if (app.Snoozed() || app.Quitting) return false;
+        var wx = app.Weather.Now();
+        if (wx == null || !Settings.Bool("weather_sky")) return false;
+        if (Near) return Settings.Bool("weather_near");
+        return true;
+    }
+
+    public bool OnTop => Near || (Settings.Bool("topmost") && Settings.Bool("weather_front"));
+
+    string Signature()
+    {
+        var wx = app.Weather.Now();
+        string w = wx == null ? "none" : $"{wx.Kind},{wx.Windy},{Math.Round(wx.Intensity, 1)},{wx.Night},{wx.Hot},{wx.Hail},{wx.Petals},{wx.Cold},{wx.Temp},{wx.WindX:0.0}";
+        string look = string.Join(",", LookKeys.Select(k => Settings.S[k]?.ToJsonString() ?? "null"));
+        return string.Join("|", Areas().Select(a => a.ToString())) + $"|{Sc}|{w}|{Settings.Bool("calm")}|{Battery}|{look}";
+    }
+
+    public void Rebuild() => sig = null;
+
+    /// <summary>Build, rebuild or remove the windows to match the settings, monitors, size and art style.</summary>
+    public void Sync()
+    {
+        if (!Wanted()) { Clear(); return; }
+        string s = Signature();
+        if (s == sig) return;
+        Clear();
+        sig = s;
+        int i = 0;
+        foreach (var a in Areas())
+        {
+            var ov = new Overlay(app.Root, a, 100 + i++ + (Near ? 50 : 0));
+            ov.Win.Title = Near ? "Desktop Pests weather (near)" : "Desktop Pests weather";
+            var st = Build(ov, a);
+            strips.Add(st);
+        }
+        Restack();
+        nextPoll = 0;
+    }
+
+    public void Restack()
+    {
+        foreach (var st in strips)
+        {
+            st.Ov.SetTopmost(OnTop);
+            if (!OnTop && Win32.IsWindows) Win32.SetWindowPos(st.Ov.Hwnd, Win32.HWND_BOTTOM, 0, 0, 0, 0, Win32.SWP_QUIET);
+        }
+        app.ApplyLayer();
+    }
+
+    public void Lift()
+    {
+        if (!OnTop || !Win32.IsWindows) return;
+        foreach (var st in strips) if (st.Shown) Win32.SetWindowPos(st.Ov.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
+    }
+
+    public void Clear()
+    {
+        foreach (var st in strips) st.Ov.Free();
+        strips.Clear();
+        sig = null;
+    }
+
+    // ------------------------------------------------------------ building
+
+    Frame Img(string name) => art.Get(name);
+    int N(Strip st, float baseN, float intensity = 1f) => Math.Max(2, (int)(baseN * st.Kf * Math.Max(0.3f, intensity)));
+    static float U(Random r, double a, double b) => (float)(a + (b - a) * r.NextDouble());
+    string Depth() { var d = Settings.Str("weather_depth", "normal"); return RainShares.ContainsKey(d) ? d : "normal"; }
+
+    Batcher NewBatch(Strip st, string name, int z)
+    {
+        var n = new Node2D { Name = name, ZIndex = z };
+        st.Root.AddChild(n);
+        return new Batcher(n);
+    }
+
+    ShapeNode NewShape(Strip st, string name, int z, Action<ShapeNode> fn)
+    {
+        var n = new ShapeNode { Name = name, ZIndex = z, DrawFn = fn };
+        st.Root.AddChild(n);
+        return n;
+    }
+
+    Strip Build(Overlay ov, Area area)
+    {
+        var st = new Strip
+        {
+            Ov = ov, Area = area, W = area.W, H = area.H, Gx = area.L, Gy = area.T,
+            R = new Random((int)(area.L * 7 + area.T + 11) ^ System.Environment.TickCount),
+        };
+        st.Root = new Node2D { Name = "Weather" };
+        ov.World.AddChild(st.Root);
+        st.BFrost = NewBatch(st, "Frost", 0);
+        st.BDrift = NewBatch(st, "Drift", 1);
+        st.BParts = NewBatch(st, "Parts", 2);
+        st.SPile = NewShape(st, "Pile", 3, n => DrawPile(st, n));
+        st.BPools = NewBatch(st, "Pools", 4);
+        st.SPools = NewShape(st, "Ripples", 4, n => DrawRipples(st, n));
+        st.SWin = NewShape(st, "OnWindows", 5, n => DrawWindows(st, n));
+        st.BWin = NewBatch(st, "OnWindowsSprites", 6);
+        var wx = app.Weather.Now();
+        st.Kf = st.W * st.H / (1920f * 1032f) * (Settings.Bool("calm") ? 0.5f : 1f) * (Battery ? 0.5f : 1f);
+        art.Load(Settings.Str("style", "pixel"), Sc);
+        if (wx.Wet && Img("drip") != null) MakePool(st, "drip", 16);
+        st.Amount = (float)Math.Clamp(Settings.Num("weather_amount", 1), 0.25, 2.0);
+        st.Speed = (float)Math.Clamp(Settings.Num("weather_speed", 1), 0.5, 1.5);
+        bool windy = wx.Windy || Settings.Bool("mix_wind");
+        float baseW;
+        if (Settings.Str("weather_wind_mode") == "manual") baseW = (float)Math.Clamp(Settings.Num("weather_wind", 0.3), -1, 1);
+        else if (wx.WindX is float wxw) baseW = !Settings.Bool("mix_wind") ? wxw : MathF.CopySign(Math.Max(0.7f, Math.Abs(wxw)), wxw == 0 ? 1 : wxw);
+        else baseW = windy ? 0.7f : 0.12f;
+        st.Wind = baseW * 0.6f;                       // in "slant" units: sideways pixels per pixel of fall
+        st.Gust = 0.15f + 0.45f * Math.Abs(baseW);
+        if (Near)
+        {
+            if (wx.Wet) AddRain(st, wx);
+            if (wx.Kind == "snow") AddSnow(st, wx);
+            if ((windy && wx.Kind is "clear" or "cloudy") || Settings.Bool("mix_leaves")) AddLitter(st);
+            if (wx.Petals || Settings.Bool("mix_petals")) AddPetals(st, wx);
+            return st;
+        }
+        if (Settings.Bool("weather_frost") && (wx.Cold || wx.Kind == "snow" || wx.Temp <= 0)) AddFrost(st);
+        if (Settings.Bool("weather_clouds") && (wx.Kind is "cloudy" or "rain" or "storm" or "snow" || wx.Hail)) AddClouds(st, wx);
+        if (wx.Kind == "fog" || Settings.Bool("mix_fog")) AddFog(st, wx, wx.Kind == "fog" ? 1f : 0.55f);
+        if (wx.Wet) AddRain(st, wx);
+        if (wx.Hail) AddHail(st, wx);
+        if (wx.Kind == "snow") AddSnow(st, wx);
+        if ((windy && wx.Kind is "clear" or "cloudy") || Settings.Bool("mix_leaves")) AddLitter(st);
+        if (wx.Petals || Settings.Bool("mix_petals")) AddPetals(st, wx);
+        if (Settings.Bool("weather_splashes") && (wx.Wet || wx.Hail)) MakePool(st, "spray", 60);
+        if (Settings.Bool("weather_glass") && wx.Wet && Img("spray") != null) MakePool(st, "trail", 60);
+        IndexStrip(st);
+        return st;
+    }
+
+    static void MakePool(Strip st, string name, int n)
+    {
+        var l = new List<Pool>(n);
+        for (int i = 0; i < n; i++) l.Add(new Pool());
+        st.Pools[name] = l;
+    }
+
+    int SlantBin(float wind, int current = -1)
+    {
+        var s = art.Slants;
+        int k = 0;
+        for (int i = 1; i < s.Length; i++) if (Math.Abs(s[i] - wind) < Math.Abs(s[k] - wind)) k = i;
+        if (current >= 0 && k != current && Math.Abs(s[current] - wind) < 0.1f) return current;   // hysteresis
+        return k;
+    }
+
+    string SlantAnchor(int k) => art.Slants[k] >= 0 ? "se" : "sw";
+
+    /// <summary>How heavy the rain is at x right now: bands of heavier and lighter rain drift across the screen.</summary>
+    static float CurtainAt(Strip st, float x, double t)
+    {
+        var c = st.Curtain;
+        return Math.Max(0.12f, 0.6f + c[6] * MathF.Sin(x * c[0] + c[2] - (float)t * c[4]) * MathF.Cos(x * c[1] + c[3] + (float)t * c[5]));
+    }
+
+    static float SpawnX(Strip st, double t, float drift)
+    {
+        var R = st.R;
+        float lo = drift > 0 ? -drift : 0, hi = drift > 0 ? st.W : st.W - drift;
+        float x = U(R, lo, hi);
+        if (st.Curtain != null)
+            for (int i = 0; i < 3; i++)
+            {
+                if (R.NextDouble() < CurtainAt(st, x + drift * 0.5f, t)) break;
+                x = U(R, lo, hi);
+            }
+        return x;
+    }
+
+    string RainName(int layer, int k, int v)
+    {
+        string kind = Settings.Str("weather_rain_look", "streaks") == "streaks" ? "streak" : "rain";
+        string n = $"{kind}_{layer}_{k}_{v}";
+        return Img(n) != null ? n : $"rain_{layer}_{k}_{v}";
+    }
+
+    void AddRain(Strip st, WeatherNow wx)
+    {
+        var R = st.R;
+        bool storm = wx.Kind == "storm";
+        bool drizzle = wx.Intensity < 0.4f && !storm;
+        string depth = Depth();
+        var shares = drizzle && depth != "flat" ? new[] { 0.45f, 0.35f, 0.2f, 0f } : RainShares[depth];
+        float total = N(st, storm ? 960 : 760, wx.Intensity) * st.Amount * DepthTotal[depth] * Headroom;
+        if (Near) { shares = new[] { 0f, 0f, 0f, 1f }; total = N(st, 36, wx.Intensity) * st.Amount; }
+        st.RainBin = SlantBin(st.Wind);
+        st.Curtain = new[] { U(R, 0.002, 0.005), U(R, 0.0007, 0.0016), U(R, 0, 6.3), U(R, 0, 6.3), U(R, 0.15, 0.4), U(R, 0.05, 0.15), storm ? 0.5f : 0.38f };
+        st.Drizzle = drizzle;
+        float drift = st.Wind * st.H;
+        for (int layer = 0; layer < 4; layer++)
+        {
+            if (Img(RainName(layer, st.RainBin, 0)) == null) continue;
+            for (int i = 0; i < (int)(total * shares[layer]); i++)
+            {
+                int v = drizzle ? 0 : (R.NextDouble() < 0.45 ? 1 : 0);
+                float spd = RainSpeed[layer] * (storm ? 1.2f : drizzle ? 0.6f : 1f) * st.Speed;
+                st.Parts.Add(new P { T = K.Rain, Layer = layer, V = v, X = SpawnX(st, 0, drift), Y = U(R, -st.H * 0.2, st.H), Vy = st.H * spd * U(R, 0.9, 1.1) });
+            }
+        }
+        if (Near) return;
+        if (Settings.Bool("weather_splashes"))
+        {
+            if (Img("splash_0") != null) MakePool(st, "splash", 36);
+            MakePool(st, "ripple", 18);
+        }
+        if (Settings.Bool("weather_glass"))       // drops on the glass: sit for a moment, then run down, leaving beads
+            for (int i = 0; i < N(st, 18, wx.Intensity); i++)
+            {
+                string name = R.NextDouble() < 0.5 ? "glass_s" : "glass_m";
+                if (Img(name) == null) break;
+                st.Parts.Add(new P { T = K.Glass, Name = name, X = U(R, 0, st.W), Y = U(R, 0, st.H * 0.85), Wait = U(R, 0.5, 5), Run = U(R, 60, 300) * Sc / 3f });
+            }
+    }
+
+    void AddHail(Strip st, WeatherNow wx)
+    {
+        var R = st.R;
+        for (int i = 0; i < (int)(N(st, 140, wx.Intensity) * st.Amount); i++)
+        {
+            string name = R.NextDouble() < 0.33 ? "hail_s" : "hail_m";
+            var im = Img(name);
+            if (im == null) return;
+            st.Parts.Add(new P { T = K.Hail, Name = name, X = U(R, 0, st.W), Y = U(R, -st.H, st.H), Vy = st.H * U(R, 1.1, 1.5) * st.Speed, R = im.H / 2f });
+        }
+    }
+
+    void AddSnow(Strip st, WeatherNow wx)
+    {
+        var R = st.R;
+        string depth = Depth();
+        bool blizzard = wx.Windy || Settings.Bool("mix_wind");
+        float total = N(st, blizzard ? 1400 : 1000, wx.Intensity) * st.Amount * DepthTotal[depth] * Headroom;
+        var shares = SnowShares[depth];
+        if (Near) { shares = new[] { 0f, 0f, 0f, 1f }; total = N(st, 30, wx.Intensity) * st.Amount; }
+        for (int layer = 0; layer < 4; layer++)
+            for (int i = 0; i < (int)(total * shares[layer]); i++)
+            {
+                bool tumble = layer == 3 && R.NextDouble() < 0.4;
+                string name = tumble ? "flake_0" : (layer == 3 ? "snow_4" : $"snow_{layer}");
+                var im = Img(name);
+                if (im == null) continue;
+                float vy = st.H * SnowSpeed[layer] * U(R, 0.85, 1.15) * (blizzard ? 1.7f : 1f) * st.Speed;
+                st.Parts.Add(new P
+                {
+                    T = K.Snow, Layer = layer, Name = name, X = U(R, 0, st.W), Y = U(R, -st.H, st.H), Vy = vy, R = im.W / 2f,
+                    Ph = U(R, 0, 6.3), Ph2 = U(R, 0, 6.3), F = U(R, 0.5, 1.3), Amp = U(R, 8, 26) * Sc / 3f * (0.5f + 0.5f * layer / 3f),
+                    Tumble = tumble, Spin = U(R, 1.5, 4),
+                });
+            }
+        if (Settings.Bool("weather_pile") && !Near)         // snow building up along the taskbar
+        {
+            int cols = Math.Max(8, (int)st.W / 6);
+            var seeds = Enumerable.Range(0, 3).Select(_ => (f: U(R, 0.004, 0.02), ph: U(R, 0, 6.3))).ToArray();
+            var bumps = Enumerable.Range(0, cols + 1).Select(i => seeds.Sum(s => MathF.Sin(i * 6 * s.f + s.ph)) / 3).ToArray();
+            st.Pile = (bumps, 9 * Sc / 3f * (0.6f + wx.Intensity), 150f, 0, null);
+        }
+    }
+
+    bool PixelStyle => art.Style == "pixel";
+    (Color fill, Color outline, float width) SnowStyle() => PixelStyle ? (new Color("#f2f5fc"), new Color("#8fa3c8"), Math.Max(1, Sc / 2)) : (new Color("#f4f7fd"), new Color("#c3d0ea"), 1f);
+    float Snap(float v) => PixelStyle ? MathF.Round(v / Sc) * Sc : v;
+
+    void AddFog(Strip st, WeatherNow wx, float strength)
+    {
+        var R = st.R;
+        for (int i = 0; i < N(st, 16 * strength, wx.Kind == "fog" ? wx.Intensity : 0.6f); i++)
+        {
+            string name = $"fog_{R.Next(3)}";
+            var im = Img(name);
+            if (im == null) return;
+            float y = st.H * (0.12f + 0.88f * MathF.Pow((float)R.NextDouble(), 0.6f)) - im.H * 0.5f;    // thicker towards the bottom
+            st.Parts.Add(new P { T = K.Drift, Name = name, X = U(R, -im.W, st.W), Y = y, Pw = im.W, Phh = im.H, Vx = U(R, 8, 26) * (R.Next(2) == 0 ? -1 : 1) });
+        }
+    }
+
+    void AddClouds(Strip st, WeatherNow wx)
+    {
+        var R = st.R;
+        string shade = wx.Wet || wx.Hail ? "dark" : "light";
+        // a few, hugging the top of the screen (mostly above it), so they don't sit over your icons
+        for (int i = 0; i < N(st, wx.Kind == "cloudy" ? 7 : 4, Math.Max(0.5f, wx.Intensity)); i++)
+        {
+            string name = $"cloud_{shade}_{R.Next(3)}";
+            var im = Img(name);
+            if (im == null) return;
+            st.Parts.Add(new P { T = K.Drift, Name = name, X = U(R, -im.W, st.W), Y = -im.H * U(R, 0.35, 0.65), Pw = im.W, Phh = im.H, Vx = U(R, 5, 14) * (wx.Windy ? 2.5f : 1f) * (st.Wind >= 0 ? 1 : -1) });
+        }
+    }
+
+    /// <summary>Ice ferns creep in from the corners over a minute or two.</summary>
+    void AddFrost(Strip st)
+    {
+        if (Img("frost_tl_0") == null) return;
+        foreach (var c in new[] { "tl", "tr", "bl", "br" }) st.Parts.Add(new P { T = K.Frost, Corner = c });
+    }
+
+    void AddLitter(Strip st)
+    {
+        var R = st.R;
+        for (int i = 0; i < N(st, Near ? 6 : 35); i++)
+        {
+            string b = R.NextDouble() < 0.75 ? $"leaf_{R.Next(4)}_" : $"paper_{R.Next(2)}_";
+            st.Parts.Add(new P
+            {
+                T = K.Leaf, BaseName = b, Fall = R.NextDouble() < 0.35, Vy = st.H * U(R, 0.04, 0.08), X = U(R, -st.W * 0.3, st.W), Base = U(R, 0.1, 0.95) * st.H,
+                Vx = U(R, 180, 420) * Sc / 3f, Ph = U(R, 0, 6.3), F = U(R, 1, 2.6), Amp = U(R, 10, 50) * Sc / 3f, Spin = U(R, 0, 6.3), Spins = U(R, 3, 8),
+            });
+        }
+    }
+
+    void AddPetals(Strip st, WeatherNow wx)
+    {
+        var R = st.R;
+        for (int i = 0; i < (int)(N(st, Near ? 10 : 170) * (wx.Petals ? 1f : 0.5f)); i++)
+            st.Parts.Add(new P
+            {
+                T = K.Petal, BaseName = $"petal_{R.Next(2)}_", X = U(R, -st.W * 0.2, st.W), Y = U(R, -st.H, st.H), HasY = true, Vy = st.H * U(R, 0.05, 0.1),
+                Vx = U(R, 25, 70) * Sc / 3f, Ph = U(R, 0, 6.3), F = U(R, 0.8, 2), Amp = U(R, 10, 30) * Sc / 3f, Spin = U(R, 0, 6.3), Spins = U(R, 1.5, 4),
+            });
+    }
+
+    // ------------------------------------------------------------ windows: what the weather lands on
+
+    void PollWindows()
+    {
+        List<(IntPtr, float, float, float, float)> list;
+        if (Near || !Settings.Bool("weather_windows")) list = new();
+        else if (FakeWindows != null) list = FakeWindows;
+        else list = Win32.VisibleWindows(app.OwnPid).Select(w => (w.h, (float)w.r.Left, (float)w.r.Top, (float)w.r.Right, (float)w.r.Bottom)).ToList();
+        var prev = new Dictionary<IntPtr, (float l, float t, float r, float b)>(rects);
+        Wins = list;
+        rects.Clear();
+        foreach (var w in list) rects[w.Item1] = (w.Item2, w.Item3, w.Item4, w.Item5);
+        exposed.Clear();
+        for (int i = 0; i < list.Count; i++)
+        {
+            var (hw, l, t, r, b) = list[i];
+            var segs = new List<(float, float)> { (l, r) };
+            for (int j = 0; j < i; j++)               // windows above it that cover its top edge
+            {
+                var (_, l2, t2, r2, b2) = list[j];
+                if (!(t2 <= t && t < b2)) continue;
+                var cut = new List<(float, float)>();
+                foreach (var (x0, x1) in segs)
+                {
+                    if (r2 <= x0 || l2 >= x1) cut.Add((x0, x1));
+                    else
+                    {
+                        if (l2 > x0) cut.Add((x0, l2));
+                        if (r2 < x1) cut.Add((r2, x1));
+                    }
+                }
+                segs = cut;
+            }
+            exposed[hw] = segs.Where(s => s.Item2 - s.Item1 >= 12).ToList();
+        }
+        var moved = new Dictionary<IntPtr, (float dx, float dy)>();
+        foreach (var (hw, rr) in rects)
+        {
+            if (!prev.TryGetValue(hw, out var p)) continue;
+            if (rr.l != p.l || rr.t != p.t) moved[hw] = (rr.l - p.l, rr.t - p.t);
+            if (rr.r - rr.l != p.r - p.l && piles.TryGetValue(hw, out var old))      // resized: keep the snow that still fits
+            {
+                int n = (int)((rr.r - rr.l) / 8) + 1;
+                var nw = new float[n];
+                Array.Copy(old, nw, Math.Min(n, old.Length));
+                piles[hw] = nw;
+            }
+        }
+        foreach (var hw in piles.Keys.Where(h => !rects.ContainsKey(h)).ToList()) piles.Remove(hw);
+        foreach (var hw in wet.Keys.Where(h => !rects.ContainsKey(h)).ToList()) wet.Remove(hw);
+        foreach (var st in strips)
+        {
+            IndexStrip(st);
+            st.SettledItems.RemoveAll(it => it.Hw != IntPtr.Zero && !rects.ContainsKey(it.Hw));
+        }
+        foreach (var (hw, (dx, dy)) in moved)            // a big shove knocks some snow off
+            if (Math.Abs(dx) + Math.Abs(dy) > 120 && piles.TryGetValue(hw, out var pl) && pl.Max() > 1) ShakeOff(hw);
+    }
+
+    /// <summary>Per 24-px column of this monitor: the windows there, top edge first, in strip coordinates.</summary>
+    void IndexStrip(Strip st)
+    {
+        var cols = new Dictionary<int, List<(float, float, float, float, IntPtr)>>();
+        foreach (var (hw, l0, t0, r0, b0) in Wins)
+        {
+            float l = l0 - st.Gx, t = t0 - st.Gy, r = r0 - st.Gx, b = b0 - st.Gy;
+            if (r < 0 || l > st.W || b < 0 || t > st.H) continue;
+            for (int col = Math.Max(0, (int)l) / ColW; col <= (int)Math.Min(st.W, r) / ColW; col++)
+            {
+                if (!cols.TryGetValue(col, out var lst)) cols[col] = lst = new();
+                lst.Add((t, b, l, r, hw));
+            }
+        }
+        foreach (var v in cols.Values) v.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+        st.Cols = cols;
+    }
+
+    /// <summary>Did something falling from y0 to y1 at x land on a window top ('L'), or is it inside one ('I')?</summary>
+    static (char kind, float top, IntPtr hw)? Hit(Strip st, float x, float y0, float y1)
+    {
+        if (st.Cols.Count == 0 || !st.Cols.TryGetValue((int)x / ColW, out var lst) || x < 0) return null;
+        foreach (var (t, b, l, r, hw) in lst)
+        {
+            if (l <= x && x <= r)
+            {
+                if (y0 < t && t <= y1) return ('L', t, hw);
+                if (t < y1 && y1 < b) return ('I', t, hw);
+            }
+        }
+        return null;
+    }
+
+    void AddSnowTo(IntPtr hw, float xScreen, float amount)
+    {
+        if (!rects.TryGetValue(hw, out var rc)) return;
+        int n = (int)((rc.r - rc.l) / 8) + 1;
+        if (!piles.TryGetValue(hw, out var pile)) piles[hw] = pile = new float[n];
+        int i = (int)((xScreen - rc.l) / 8);
+        float cap = 18 * Sc / 3f;
+        foreach (var (j, f) in new[] { (i, 1f), (i - 1, 0.5f), (i + 1, 0.5f) })
+            if (j >= 0 && j < pile.Length) pile[j] = Math.Min(cap, pile[j] + amount * f);
+    }
+
+    void ShakeOff(IntPtr hw)
+    {
+        var pile = piles[hw];
+        var (l, t, r, b) = rects[hw];
+        foreach (var st in strips)
+            for (int i = 0; i < Math.Min(14, (int)(pile.Sum() / 6) + 3); i++)
+            {
+                float x = U(st.R, l, r) - st.Gx;
+                if (x < 0 || x > st.W) continue;
+                float rr = U(st.R, 1.5, 2.6) * Sc / 3f * 1.4f;
+                st.Extra.Add(new Clump { X = x, Y = t - st.Gy - rr, R = rr });
+            }
+        for (int i = 0; i < pile.Length; i++) pile[i] *= 0.35f;
+    }
+
+    /// <summary>A leaf or petal comes to rest on a window ledge (it moves with the window) or on the taskbar.</summary>
+    void Settle(Strip st, P p, float x, float y, IntPtr hw)
+    {
+        float dx = x, dy = y + Sc;
+        if (hw != IntPtr.Zero && rects.TryGetValue(hw, out var rc)) { dx = x + st.Gx - rc.l; dy = y + st.Gy + Sc - rc.t; }
+        st.SettledItems.Add(new Settled { Hw = hw, Dx = dx, Dy = dy, Name = p.BaseName + "0", Until = st.T + U(st.R, 30, 90) });
+        var mine = st.SettledItems.Where(it => it.Hw == hw).ToList();
+        if (mine.Count > (hw == IntPtr.Zero ? 60 : 28)) st.SettledItems.Remove(mine[0]);
+    }
+
+    /// <summary>Every frame: re-read where the windows with rain, snow or leaves on them are, so everything on
+    /// them moves along at once and nothing floats behind a window you're dragging.</summary>
+    void TrackWindows()
+    {
+        if (!Win32.IsWindows || FakeWindows != null) return;
+        var tracked = new HashSet<IntPtr>(piles.Keys.Concat(wet.Keys));
+        foreach (var st in strips)
+        {
+            foreach (var it in st.SettledItems) if (it.Hw != IntPtr.Zero) tracked.Add(it.Hw);
+            if (st.Pools.TryGetValue("drip", out var dp)) foreach (var it in dp) if (it.Until > 0 && it.Hw != IntPtr.Zero) tracked.Add(it.Hw);
+        }
+        bool changed = false;
+        var moved = new Dictionary<IntPtr, (float, float)>();
+        foreach (var hw in tracked)
+        {
+            if (!rects.TryGetValue(hw, out var old)) continue;
+            if (!Win32.IsWindow(hw) || !Win32.IsWindowVisible(hw) || Win32.IsIconic(hw)) { nextPoll = 0; continue; }
+            var fr = Win32.FrameOf(hw);
+            var nr = ((float)fr.Left, (float)fr.Top, (float)fr.Right, (float)fr.Bottom);
+            if (nr == old) continue;
+            if (nr.Item3 - nr.Item1 != old.r - old.l || nr.Item4 - nr.Item2 != old.b - old.t) nextPoll = 0;
+            float dx = nr.Item1 - old.l, dy = nr.Item2 - old.t;
+            rects[hw] = nr;
+            if (exposed.TryGetValue(hw, out var ex)) exposed[hw] = ex.Select(s => (s.x0 + dx, s.x1 + dx)).ToList();
+            for (int i = 0; i < Wins.Count; i++) if (Wins[i].hw == hw) Wins[i] = (hw, nr.Item1, nr.Item2, nr.Item3, nr.Item4);
+            if (dx != 0 || dy != 0) moved[hw] = (dx, dy);
+            changed = true;
+        }
+        if (!changed) return;
+        foreach (var st in strips)
+        {
+            if (st.Pools.TryGetValue("drip", out var dp))
+                foreach (var it in dp)
+                    if (it.Until > 0 && moved.TryGetValue(it.Hw, out var d)) { it.X += d.Item1; it.Y += d.Item2; it.Bottom += d.Item2; }
+            IndexStrip(st);
+        }
+    }
+
+    /// <summary>Water runs off the corners of wet windows, down their sides, and drops off the bottom.</summary>
+    void Drips(Strip st, float dt, bool wetWeather)
+    {
+        if (!st.Pools.ContainsKey("drip")) return;
+        foreach (var hw in wet.Keys.ToList())
+        {
+            float w = wet[hw];
+            if (w < 3 || !rects.TryGetValue(hw, out var rc)) continue;
+            var ex = exposed.GetValueOrDefault(hw) ?? new();
+            foreach (var (x, ok) in new[] { (rc.l - 2, ex.Any(s => s.x0 <= rc.l + 1)), (rc.r + 1, ex.Any(s => s.x1 >= rc.r - 1)) })
+            {
+                if (ok && st.R.NextDouble() < Math.Min(1, w / 25) * 0.7 * dt * (wetWeather ? 1 : 0.3))
+                {
+                    var it = Free(st, "drip");
+                    if (it == null) continue;
+                    it.X = x - st.Gx; it.Y = rc.t - st.Gy + 6; it.Vy = 0; it.Bottom = rc.b - st.Gy; it.Phase = "slide"; it.Until = 1e9; it.Hw = hw;
+                    wet[hw] = w - 1;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ animating
+
+    public void Step(double dt0)
+    {
+        double now = Clock.Now;
+        if (now > nextPower)
+        {
+            nextPower = now + 20;
+            Battery = Settings.Bool("weather_battery") && Win32.OnBattery();
+        }
+        if (strips.Count == 0) return;
+        float dt = (float)Math.Min(dt0, 0.1);
+        if (now > nextPoll) { nextPoll = now + 0.15; PollWindows(); }
+        else TrackWindows();
+        var wx = app.Weather.Now();
+        if (now > nextDecay)                 // snow melts and windows dry when the weather moves on
+        {
+            nextDecay = now + 1;
+            bool snowing = wx != null && wx.Kind == "snow";
+            foreach (var hw in piles.Keys.ToList())
+            {
+                var pl = piles[hw];
+                if (!snowing) for (int i = 0; i < pl.Length; i++) pl[i] *= 0.97f;
+                if (pl.Length == 0 || pl.Max() < 0.3f) piles.Remove(hw);
+            }
+            foreach (var hw in wet.Keys.ToList())
+            {
+                wet[hw] *= wx != null && wx.Wet ? 0.985f : 0.9f;
+                if (wet[hw] < 0.5f) wet.Remove(hw);
+            }
+        }
+        if (now > nextCover)                 // duck out on a monitor showing a full-screen app (the near layer also
+        {                                    // while the window you're using is maximised over it)
+            nextCover = now + 0.4;
+            foreach (var st in strips)
+            {
+                bool show = !app.Covered(st.Area.Cx, st.Area.B - 2) && !(Near && Win32.ForegroundCovers(st.Area, app.OwnPid));
+                if (show != st.Shown) { st.Shown = show; st.Root.Visible = show; }
+            }
+        }
+        foreach (var st in strips)
+        {
+            st.Ov.Measure();
+            st.Root.Scale = st.Ov.Scale;
+            st.Root.Position = (new Vector2(st.Gx, st.Gy) - st.Ov.Origin) * st.Ov.Scale;
+            if (!st.Shown) continue;
+            StepStrip(st, dt);
+            Drips(st, dt, wx != null && wx.Wet);
+            IconHoles(st);
+            Render(st);
+        }
+    }
+
+    /// <summary>Where a pest standing on the taskbar edge would be out of the rain: under a window that hovers
+    /// above that spot (rain and snow stop on window tops). Returns the x to stand at (its centre), cx itself if
+    /// it's already sheltered, or null.</summary>
+    public float? DrySpot(Area area, float ground, int pw, int ph, float cx)
+    {
+        if (!(Settings.Bool("weather_windows") && Settings.Bool("weather_sky") && Settings.Bool("weather_shelter") && strips.Count > 0)) return null;
+        var spans = new List<(float a, float b)>();
+        foreach (var (hw, l0, t, r0, b) in Wins)
+        {
+            float l = Math.Max(l0, area.L), r = Math.Min(r0, area.R);
+            if (r - l < pw + 16 || t >= ground - ph || b > ground - ph - 4) continue;    // too narrow, or reaching down past the pest
+            spans.Add((l + pw / 2f + 6, r - pw / 2f - 6));
+        }
+        if (spans.Count == 0) return null;
+        foreach (var (a, b) in spans) if (a <= cx && cx <= b) return cx;
+        var (sa, sb) = spans.OrderBy(sp => Math.Abs(Math.Max(sp.a, Math.Min(sp.b, cx)) - cx)).First();     // the nearest shelter
+        var taken = app.Critters.Values.Where(c => c.Departing == null && sa - pw <= c.X + c.W / 2f && c.X + c.W / 2f <= sb + pw).Select(c => c.X + c.W / 2f).ToList();
+        var spots = Enumerable.Range(0, 9).Select(i => sa + (sb - sa) * i / 8f).ToList();
+        var free = spots.Where(x => taken.All(o => Math.Abs(x - o) > pw * 0.8f)).ToList();
+        if (free.Count == 0) free = spots;
+        return free.OrderBy(x => Math.Abs(x - cx) + Rng.U(0, pw)).First();       // near, but not all in one spot
+    }
+
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] static extern int CombineRgn(IntPtr dst, IntPtr a, IntPtr b, int mode);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+
+    /// <summary>Keep the weather off the desktop icons: the weather window gets holes over each icon (a window
+    /// region), so rain, snow, fog and clouds pass *behind* the icons.</summary>
+    void IconHoles(Strip st)
+    {
+        if (Near) return;
+        var rects0 = Settings.Bool("clear_of_icons") && !OnTop ? app.IconRects : null;
+        var local = new List<Area>();
+        foreach (var a in rects0 ?? new List<Area>())
+        {
+            var l = new Area(a.L - st.Ov.Origin.X, a.T - st.Ov.Origin.Y, a.R - st.Ov.Origin.X, a.B - st.Ov.Origin.Y);
+            if (l.R > 0 && l.B > 0 && l.L < st.W && l.T < st.H) local.Add(l);
+        }
+        if (st.Holes != null && st.Holes.SequenceEqual(local)) return;
+        st.Holes = local;
+        if (!Win32.IsWindows || st.Ov.Hwnd == IntPtr.Zero) return;
+        if (local.Count == 0) { SetWindowRgn(st.Ov.Hwnd, IntPtr.Zero, true); return; }
+        var rgn = CreateRectRgn(0, 0, (int)st.W + 1, (int)st.H + 1);
+        foreach (var a in local)
+        {
+            var hole = CreateRectRgn((int)a.L, (int)a.T, (int)a.R, (int)a.B);
+            CombineRgn(rgn, rgn, hole, 4);          // RGN_DIFF
+            DeleteObject(hole);
+        }
+        if (SetWindowRgn(st.Ov.Hwnd, rgn, true) == 0) DeleteObject(rgn);     // on success the window owns it
+    }
+
+    static Pool Free(Strip st, string name)
+    {
+        if (!st.Pools.TryGetValue(name, out var l)) return null;
+        foreach (var it in l) if (it.Until == 0) return it;
+        return null;
+    }
+
+    void StepStrip(Strip st, float dt)
+    {
+        float w = st.W, h = st.H;
+        var R = st.R;
+        st.T += dt;
+        double t = st.T;
+        float tf = (float)t;
+        float gust = 1f + st.Gust * (0.5f + 0.5f * MathF.Sin(tf * 0.35f)) * MathF.Sin(tf * 0.9f + 1.3f);
+        float wind = st.Wind * gust;
+        float ground = h - Sc;
+        if (st.RainBin >= 0) st.RainBin = SlantBin(wind, st.RainBin);     // gusts change the angle of the rain
+        bool splashes = st.Pools.ContainsKey("splash");
+        Vector2? ptr = null;
+        var cur = app.Cursor - new Vector2(st.Gx, st.Gy);
+        if (cur.X > -50 && cur.X < w + 50 && cur.Y > -50 && cur.Y < h + 50) ptr = cur;
+        float swirl = 70 * Sc / 3f, swirl2 = swirl * swirl;
+        foreach (var p in st.Parts)
+        {
+            switch (p.T)
+            {
+                case K.Rain:
+                {
+                    float y0 = p.Y;
+                    p.Y += p.Vy * dt;
+                    p.X += p.Vy * wind * dt;
+                    var hit = Hit(st, p.X, y0, p.Y);
+                    float? landed = null;
+                    if (hit is { } hh)
+                    {
+                        if (hh.kind == 'L') { landed = hh.top; wet[hh.hw] = Math.Min(60f, wet.GetValueOrDefault(hh.hw) + 0.5f); }
+                    }
+                    else if (p.Y > ground) landed = ground;
+                    if (hit != null || landed != null)
+                    {
+                        if (landed is float ly && splashes && p.Layer >= 2 - (st.Drizzle ? 0 : 1) && (p.Layer >= 2 || R.NextDouble() < 0.35))
+                            Splash(st, p.X, ly, t, ripple: hit == null && R.NextDouble() < 0.3, big: p.Layer == 3, spray: p.Layer >= 2);
+                        p.Y = U(R, -h * 0.15, 0);
+                        p.X = SpawnX(st, t, wind * h);
+                    }
+                    break;
+                }
+                case K.Snow:
+                {
+                    float y0 = p.Y;
+                    float depthK = 0.55f + 0.45f * p.Layer / 3f;          // near flakes feel the gusts more
+                    float target = p.Vy * wind * 5f * depthK;
+                    p.Vx += (target - p.Vx) * Math.Min(1f, dt * 1.2f);   // a little inertia: gusts build and fade
+                    float flutter = 1f + 0.3f * MathF.Sin(tf * p.F * 1.7f + p.Ph2);
+                    p.Y += p.Vy * flutter * dt;
+                    p.X += p.Vx * dt;
+                    float x = Mod(p.X + (MathF.Sin(tf * p.F + p.Ph) + 0.45f * MathF.Sin(tf * p.F * 2.3f + p.Ph2)) * p.Amp, w + 40) - 20;
+                    if (ptr is { } pp)                                    // flakes swirl away from the mouse pointer
+                    {
+                        float ddx = x - pp.X, ddy = p.Y - pp.Y, d2 = ddx * ddx + ddy * ddy;
+                        if (d2 < swirl2 && d2 > 1)
+                        {
+                            float d = MathF.Sqrt(d2), push = (1 - d / swirl) * 320 * dt;
+                            p.X += ddx / d * push;
+                            p.Y += ddy / d * push * 0.6f;
+                        }
+                    }
+                    if (p.Tumble)
+                    {
+                        int fr = (int)(tf * p.Spin + p.Ph) % 3;
+                        if (fr != p.Fr) { p.Fr = fr; p.Name = $"flake_{fr}"; }
+                    }
+                    var hit = Hit(st, x, y0, p.Y);
+                    if (hit is { } hh)
+                    {
+                        if (hh.kind == 'L') AddSnowTo(hh.hw, x + st.Gx, p.R * 0.45f);
+                        p.Y = U(R, -h * 0.15, 0); p.X = U(R, 0, w);
+                    }
+                    else if (p.Y > ground - p.R) { p.Y = U(R, -h * 0.15, 0); p.X = U(R, 0, w); }
+                    else if (p.Y < -h * 0.3f) p.Y = -h * 0.1f;             // a strong updraught: back in from the top later
+                    p.Base = x;                                            // where it's drawn this frame
+                    break;
+                }
+                case K.Hail:
+                {
+                    p.Vy += p.Bounced > 0 ? h * 1.4f * dt : 0;
+                    float y0 = p.Y + p.R;
+                    p.Y += p.Vy * dt;
+                    p.X += (p.Vx + (p.Bounced > 0 ? 0 : p.Vy * wind * 0.5f)) * dt;
+                    var hit = p.Vy > 0 ? Hit(st, p.X, y0, p.Y + p.R) : null;
+                    float floor = hit is { kind: 'L' } hl ? hl.top : ground;
+                    if (hit is { kind: 'I' })
+                    {
+                        p.Bounced = 0; p.Vy = h * U(R, 1.1, 1.5) * st.Speed; p.Vx = 0; p.Y = U(R, -h * 0.3, 0); p.X = U(R, 0, w);
+                    }
+                    else if (p.Y + p.R > floor)
+                    {
+                        if (p.Bounced < 2)                                 // bounces twice, a bit lower each time
+                        {
+                            if (p.Bounced == 0 && st.Pools.ContainsKey("spray"))
+                                for (int i = 0, n = R.Next(1, 3); i < n; i++) Spray(st, p.X, floor, t, "ice");
+                            p.Bounced++;
+                            p.Vy = -Math.Abs(p.Vy) * U(R, 0.18, 0.3) * (p.Bounced == 2 ? 0.5f : 1f);
+                            p.Vx = U(R, -80, 80) * Sc / 3f;
+                            p.Y = floor - p.R;
+                        }
+                        else { p.Bounced = 0; p.Vy = h * U(R, 1.1, 1.5) * st.Speed; p.Vx = 0; p.Y = U(R, -h * 0.3, 0); p.X = U(R, 0, w); }
+                    }
+                    break;
+                }
+                case K.Glass:
+                    if (p.Wait > 0) p.Wait -= dt;
+                    else
+                    {
+                        p.Vy = Math.Min(p.Vy + 160 * dt, 220);
+                        float step = p.Vy * dt;
+                        p.Y += step; p.Ran += step; p.Trail += step;
+                        p.X += MathF.Sin(p.Ran * 0.05f) * 6 * dt;        // wanders a little as it runs
+                        if (p.Trail > 12 * Sc / 3f && st.Pools.ContainsKey("trail"))
+                        {
+                            p.Trail = 0;
+                            var it = Free(st, "trail");
+                            if (it != null && R.NextDouble() < 0.7) { it.Until = t + U(R, 0.8, 2.0); it.X = p.X; it.Y = p.Y - 4 * Sc / 3f; it.Img = "spray"; }
+                        }
+                        if (p.Ran > p.Run || p.Y > ground)
+                        {
+                            p.X = U(R, 0, w); p.Y = U(R, 0, h * 0.85); p.Vy = 0; p.Ran = 0; p.Trail = 0; p.Wait = U(R, 1, 6); p.Run = U(R, 60, 300) * Sc / 3f;
+                        }
+                    }
+                    break;
+                case K.Drift:
+                    p.X += p.Vx * dt * (st.Gust > 0.3f ? gust : 1f);
+                    if (p.X > w + 20) p.X = -p.Pw - 20;
+                    else if (p.X < -p.Pw - 40) p.X = w + 10;
+                    break;
+                case K.Frost:
+                {
+                    int stage = Math.Min(3, (int)(t / 25));              // grows a stage every 25 seconds
+                    p.Stage = stage;
+                    break;
+                }
+                case K.Leaf:
+                case K.Petal:
+                {
+                    bool leaf = p.T == K.Leaf;
+                    float y;
+                    if (leaf && !p.Fall)
+                    {
+                        p.X += p.Vx * gust * dt;
+                        y = p.Base + MathF.Sin(tf * p.F + p.Ph) * p.Amp;
+                        if (p.X > w + 30) { p.X = -30 - U(R, 0, w * 0.3); p.Base = U(R, 0.1, 0.95) * h; }
+                    }
+                    else
+                    {
+                        if (leaf && !p.HasY) { p.Y = U(R, -h, h * 0.6); p.HasY = true; }
+                        float y0 = p.Y;
+                        p.Y += p.Vy * dt;
+                        p.X += p.Vx * gust * dt * (leaf ? 0.35f : 1f);
+                        y = p.Y;
+                        float xx = p.X + (!leaf ? MathF.Sin(tf * p.F + p.Ph) * p.Amp : 0);
+                        if (!leaf && ptr is { } pp)
+                        {
+                            float ddx = xx - pp.X, ddy = y - pp.Y;
+                            if (ddx * ddx + ddy * ddy < swirl2) p.X += (ddx > 0 ? 1 : -1) * 200 * dt;
+                        }
+                        var hit = Hit(st, xx, y0, y);
+                        (float, IntPtr)? landed = null;
+                        if (hit is { kind: 'L' } hl) landed = (hl.top, hl.hw);
+                        else if (hit == null && y > ground) landed = (ground, IntPtr.Zero);
+                        if (landed is { } ld && R.NextDouble() < (leaf ? 0.8 : 0.55)) Settle(st, p, xx, ld.Item1, ld.Item2);
+                        if (hit != null || landed != null || p.X > w + 30)
+                        {
+                            p.Y = U(R, -h * 0.2, 0); p.X = U(R, -w * 0.3, w);
+                            y = p.Y;
+                        }
+                    }
+                    p.Base = leaf && !p.Fall ? p.Base : p.Base;
+                    p.Pw = p.X + (!leaf ? MathF.Sin(tf * p.F + p.Ph) * p.Amp : 0);   // drawn x
+                    p.Phh = y;                                                       // drawn y
+                    int f2 = (int)((tf * p.Spins + p.Spin) / (MathF.PI / 4)) % 4;
+                    p.Fr = f2;
+                    break;
+                }
+            }
+        }
+        // snow knocked off a window, falling
+        foreach (var e in st.Extra.ToList())
+        {
+            float y0 = e.Y + e.R;
+            e.Vy += 700 * dt;
+            e.Y += e.Vy * dt;
+            var hit = Hit(st, e.X, y0, e.Y + e.R);
+            if (hit is { kind: 'L' } || e.Y + e.R > ground)
+            {
+                if (hit is { } hh) AddSnowTo(hh.hw, e.X + st.Gx, e.R * 1.2f);
+                st.Extra.Remove(e);
+            }
+        }
+        // drips running down window sides, then dropping
+        if (st.Pools.TryGetValue("drip", out var drips))
+            foreach (var it in drips)
+            {
+                if (it.Until == 0) continue;
+                if (it.Phase == "slide")
+                {
+                    it.Vy = Math.Min(it.Vy + 110 * dt, 170);
+                    it.Y += it.Vy * dt;
+                    if (it.Y >= it.Bottom) it.Phase = "fall";
+                }
+                else
+                {
+                    float y0 = it.Y;
+                    it.Vy += 900 * dt;
+                    it.Y += it.Vy * dt;
+                    var hit = Hit(st, it.X, y0, it.Y);
+                    if (hit is { kind: 'L' } || it.Y > ground)
+                    {
+                        Splash(st, it.X, hit?.top ?? ground, t);
+                        it.Until = 0;
+                    }
+                }
+            }
+        // settled leaves and petals fade away in time, and a strong gust can lift them off
+        st.SettledItems.RemoveAll(it => t > it.Until || (gust > 1.45f && R.NextDouble() < 0.6 * dt));
+        // pools: splashes, spray, trails, ripples
+        if (st.Pools.TryGetValue("splash", out var sp))
+            foreach (var it in sp)
+                if (it.Until > 0)
+                {
+                    if (t > it.Until) it.Until = 0;
+                    else it.Fr = Math.Min(3, (int)((t - it.Start) / 0.055));
+                }
+        if (st.Pools.TryGetValue("spray", out var spr))       // droplets thrown up by splashes, and hail shards
+            foreach (var it in spr)
+                if (it.Until > 0)
+                {
+                    it.Vy += 900 * Sc / 3f * dt;
+                    it.X += it.Vx * dt;
+                    it.Y += it.Vy * dt;
+                    if (t > it.Until || (it.Vy > 0 && it.Y > it.Floor)) it.Until = 0;
+                }
+        if (st.Pools.TryGetValue("trail", out var tr)) foreach (var it in tr) if (it.Until > 0 && t > it.Until) it.Until = 0;
+        if (st.Pools.TryGetValue("ripple", out var rp)) foreach (var it in rp) if (it.Until > 0 && t > it.Until) it.Until = 0;
+        if (st.Pile is { } pile && t > pile.next)            // snow building up, re-shaped about once a second
+        {
+            float hgt = pile.max * Math.Min(1f, tf / pile.grow);
+            int n = pile.bumps.Length - 1;
+            var pts = new Vector2[pile.bumps.Length + 2];
+            pts[0] = new Vector2(0, h);
+            for (int i = 0; i <= n; i++) pts[i + 1] = new Vector2(w * i / n, Snap(ground - hgt * (0.75f + 0.25f * pile.bumps[i]) + Sc));
+            pts[^1] = new Vector2(w, h);
+            st.Pile = (pile.bumps, pile.max, pile.grow, t + 1, pts);
+            st.SPile.QueueRedraw();
+        }
+    }
+
+    static float Mod(float a, float m) { float r = a % m; return r < 0 ? r + m : r; }
+
+    void Splash(Strip st, float x, float y, double t, bool ripple = false, bool big = false, bool spray = false)
+    {
+        var it = Free(st, "splash");
+        if (it != null) { it.X = x; it.Y = y; it.Until = t + 0.22; it.Start = t; it.Fr = 0; }
+        if (spray && st.Pools.ContainsKey("spray")) for (int i = 0; i < (big ? 2 : 1); i++) Spray(st, x, y, t);
+        if (ripple)
+        {
+            var r = Free(st, "ripple");
+            if (r != null) { r.X = x; r.Y = y + Sc * 0.3f; r.Until = t + 0.6; }
+        }
+    }
+
+    void Spray(Strip st, float x, float y, double t, string image = "spray")
+    {
+        var it = Free(st, "spray");
+        if (it == null) return;
+        var R = st.R;
+        it.X = x; it.Y = y - Sc; it.Vx = U(R, 30, 110) * (R.Next(2) == 0 ? -1 : 1) * Sc / 3f; it.Vy = -U(R, 90, 200) * Sc / 3f;
+        it.Floor = y + Sc; it.Until = t + 0.7; it.Img = image;
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    void Render(Strip st)
+    {
+        st.BFrost.Begin(); st.BDrift.Begin(); st.BParts.Begin(); st.BPools.Begin(); st.BWin.Begin();
+        int bin = st.RainBin;
+        string rainAnchor = bin >= 0 ? SlantAnchor(bin) : "se";
+        var rainImgs = new Frame[8];
+        if (bin >= 0) for (int l = 0; l < 4; l++) for (int v = 0; v < 2; v++) rainImgs[l * 2 + v] = Img(RainName(l, bin, v));
+        float tf = (float)st.T;
+        foreach (var p in st.Parts)
+        {
+            switch (p.T)
+            {
+                case K.Rain: st.BParts.Add(rainImgs[p.Layer * 2 + p.V], p.X, p.Y, rainAnchor); break;
+                case K.Snow: st.BParts.Add(Img(p.Name), p.Base, p.Y); break;
+                case K.Hail: case K.Glass: st.BParts.Add(Img(p.Name), p.X, p.Y); break;
+                case K.Drift: st.BDrift.Add(Img(p.Name), p.X, p.Y, "nw"); break;
+                case K.Frost:
+                {
+                    var f = Img($"frost_{p.Corner}_{p.Stage}");
+                    float x = p.Corner[1] == 'l' ? 0 : st.W, y = p.Corner[0] == 't' ? 0 : st.H;
+                    st.BFrost.Add(f, x, y, (p.Corner[0] == 't' ? "n" : "s") + (p.Corner[1] == 'l' ? "w" : "e"));
+                    break;
+                }
+                case K.Leaf: case K.Petal: st.BParts.Add(Img(p.BaseName + p.Fr), p.Pw, p.Phh); break;
+            }
+        }
+        foreach (var e in st.Extra) st.BParts.Add(Img("snow_2"), e.X, e.Y);
+        foreach (var (name, list) in st.Pools)
+            foreach (var it in list)
+            {
+                if (it.Until == 0) continue;
+                switch (name)
+                {
+                    case "splash": st.BPools.Add(Img($"splash_{it.Fr}"), it.X, it.Y, "s"); break;
+                    case "spray": case "trail": st.BPools.Add(Img(it.Img ?? "spray"), it.X, it.Y); break;
+                    case "drip": st.BPools.Add(Img("drip"), it.X, it.Y); break;
+                }
+            }
+        foreach (var it in st.SettledItems)
+        {
+            float x = it.Dx, y = it.Dy;
+            if (it.Hw != IntPtr.Zero)
+            {
+                if (!rects.TryGetValue(it.Hw, out var rc)) continue;
+                x = rc.l + it.Dx - st.Gx; y = rc.t + it.Dy - st.Gy;
+            }
+            st.BWin.Add(Img(it.Name), x, y, "s");
+        }
+        // beads along wet window tops (always in the same places for a window)
+        var bead = Img("bead");
+        int beads = 0;
+        foreach (var (hw, w) in wet)
+        {
+            if (w < 2 || bead == null || !rects.TryGetValue(hw, out var rc)) continue;
+            var rng = new Random(hw.GetHashCode());
+            foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
+            {
+                float x = x0 + U(rng, 6, 30);
+                while (x < x1 - 6 && beads < 120)
+                {
+                    if (rng.NextDouble() < Math.Min(0.85, w / 30)) { st.BWin.Add(bead, x - st.Gx, rc.t - st.Gy + Sc / 2, "s"); beads++; }
+                    x += U(rng, 18, 60);
+                }
+            }
+        }
+        st.BFrost.End(); st.BDrift.End(); st.BParts.End(); st.BPools.End(); st.BWin.End();
+        st.SWin.QueueRedraw();
+        if (st.Pools.ContainsKey("ripple")) st.SPools.QueueRedraw();
+    }
+
+    static Vector2[] Clean(List<Vector2> pts)
+    {
+        var o = new List<Vector2>();
+        foreach (var p in pts) if (o.Count == 0 || o[^1].DistanceSquaredTo(p) > 0.01f) o.Add(p);
+        if (o.Count > 1 && o[0].DistanceSquaredTo(o[^1]) < 0.01f) o.RemoveAt(o.Count - 1);
+        return o.ToArray();
+    }
+
+    void FillOutline(ShapeNode n, Vector2[] pts, Color fill, Color line, float width)
+    {
+        if (pts.Length < 3) return;
+        if (Geometry2D.TriangulatePolygon(pts).Length > 0) n.DrawColoredPolygon(pts, fill);
+        var loop = new Vector2[pts.Length + 1];
+        Array.Copy(pts, loop, pts.Length);
+        loop[^1] = pts[0];
+        n.DrawPolyline(loop, line, width, !PixelStyle);
+    }
+
+    void DrawPile(Strip st, ShapeNode n)
+    {
+        if (st.Pile is not { pts: { } pts }) return;
+        var (fill, line, width) = SnowStyle();
+        // just the top edge gets the outline (the rest is off the bottom of the screen)
+        if (Geometry2D.TriangulatePolygon(pts).Length > 0) n.DrawColoredPolygon(pts, fill);
+        n.DrawPolyline(pts[1..^1], line, width, !PixelStyle);
+    }
+
+    void DrawRipples(Strip st, ShapeNode n)
+    {
+        if (!st.Pools.TryGetValue("ripple", out var rp)) return;
+        var col = PixelStyle ? new Color("#9fb6dc") : new Color("#b4c8e6");
+        float width = PixelStyle ? Math.Max(1, Sc / 3) : 1;
+        foreach (var it in rp)
+        {
+            if (it.Until == 0) continue;
+            float age = 1 - (float)((it.Until - st.T) / 0.6);
+            float rx = (1.5f + age * 7) * Sc, ry = rx * 0.28f;
+            var pts = new Vector2[25];
+            for (int i = 0; i <= 24; i++)
+            {
+                float a = i / 24f * MathF.Tau;
+                pts[i] = new Vector2(it.X + MathF.Cos(a) * rx, it.Y + MathF.Sin(a) * ry);
+            }
+            n.DrawPolyline(pts, col, width, !PixelStyle);
+        }
+    }
+
+    /// <summary>Snow drifts, and a sheet of water, along the exposed tops of windows.</summary>
+    void DrawWindows(Strip st, ShapeNode n)
+    {
+        var (fill, line, width) = SnowStyle();
+        foreach (var (hw, pile) in piles)
+        {
+            if (!rects.TryGetValue(hw, out var rc) || pile.Length == 0 || pile.Max() < 0.8f) continue;
+            foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
+            {
+                int i0 = (int)((x0 - rc.l) / 8), i1 = (int)((x1 - rc.l) / 8);
+                var pts = new List<Vector2> { new(x0 - st.Gx, rc.t - st.Gy) };
+                for (int i = i0; i <= Math.Min(i1, pile.Length - 1); i++)
+                    pts.Add(new Vector2(Math.Clamp(rc.l + i * 8, x0, x1) - st.Gx, Snap(rc.t - st.Gy - pile[i])));
+                pts.Add(new Vector2(x1 - st.Gx, rc.t - st.Gy));
+                if (pts.Count >= 4) FillOutline(n, Clean(pts), fill, line, width);
+            }
+        }
+        var sheet = PixelStyle ? new Color("#9db8de") : new Color("#b9cdea");
+        float sw = PixelStyle ? Math.Max(1, Sc / 3) : Math.Max(1, MathF.Round(Sc / 2f));
+        foreach (var (hw, w) in wet)
+        {
+            if (w < 6 || !rects.TryGetValue(hw, out var rc)) continue;     // a thin sheet of water clinging to the top edge
+            foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
+                n.DrawLine(new Vector2(x0 - st.Gx + 2, rc.t - st.Gy), new Vector2(x1 - st.Gx - 2, rc.t - st.Gy), sheet, sw);
+        }
+    }
+
+    public Dictionary<string, object> Status() => new()
+    {
+        ["strips"] = strips.Count,
+        ["parts"] = strips.Sum(s => s.Parts.Count),
+        ["drawn"] = strips.Sum(s => s.BParts.Count + s.BPools.Count + s.BWin.Count + s.BDrift.Count + s.BFrost.Count),
+        ["wins"] = Wins.Count,
+        ["piles"] = piles.Count,
+        ["wet"] = wet.Count,
+        ["settled"] = strips.Sum(s => s.SettledItems.Count),
+        ["shown"] = strips.Count(s => s.Shown),
+        ["on_top"] = OnTop,
+        ["hwnds"] = strips.Select(s => (long)s.Ov.Hwnd).ToList(),
+    };
+}
+
+/// <summary>Everything weather on screen: the sky layer, the near-camera layer, and the mossy taskbar.</summary>
+public sealed class WeatherFx
+{
+    readonly App app;
+    public readonly SkyLayer Sky, Near;
+    readonly List<Sprite2D> moss = new();
+    string mossSig;
+
+    public WeatherFx(App app)
+    {
+        this.app = app;
+        Sky = new SkyLayer(app, false);
+        Near = new SkyLayer(app, true);
+    }
+
+    public float? DrySpot(Area a, float ground, int w, int h, float cx) => Sky.DrySpot(a, ground, w, h, cx);
+    public void Clear() { Sky.Clear(); Near.Clear(); ClearMoss(); }
+    public void Rebuild() { Sky.Rebuild(); Near.Rebuild(); mossSig = null; }
+    public void Restack() { Sky.Restack(); Near.Restack(); }
+    public void Lift() { Sky.Lift(); Near.Lift(); }
+    public IEnumerable<IntPtr> BackWindows() => Sky.OnTop ? Array.Empty<IntPtr>() : Sky.Hwnds;
+    public object Status() => new Dictionary<string, object> { ["sky"] = Sky.Status(), ["near"] = Near.Status(), ["moss"] = moss.Count };
+
+    public void Sync()
+    {
+        Sky.Sync();
+        Near.Sync();
+        SyncMoss();
+    }
+
+    public void Step(double dt)
+    {
+        Sky.Step(dt);
+        Near.Step(dt);
+        foreach (var m in moss)                // duck out on a monitor showing a full-screen app
+        {
+            var v = m.GetMeta("area").AsVector4();
+            var a = new Area(v.X, v.Y, v.Z, v.W);
+            bool show = !app.Covered(a.Cx, a.B - 2);
+            if (m.Visible != show) m.Visible = show;
+            var ov = app.Ovs.ForArea(a);
+            if (ov != null) PlaceMoss(m, ov, a);
+        }
+    }
+
+    // ---- the mossy taskbar: moss, grass, toadstools, glowing mushrooms along the top edge of the taskbar.
+    // With weather on it turns wet, snowy, leafy or night-glowy to match.
+    string Variant()
+    {
+        var wx = app.Weather.Now();
+        if (wx == null) return "moss";
+        if (wx.Kind == "snow") return "snow";
+        if (wx.Wet) return "wet";
+        if (wx.Windy) return "leaves";
+        return wx.Night ? "night" : "moss";
+    }
+
+    void ClearMoss()
+    {
+        foreach (var m in moss) m.QueueFree();
+        moss.Clear();
+        mossSig = null;
+    }
+
+    void SyncMoss()
+    {
+        if (!Settings.Bool("ground") || app.Snoozed() || app.Quitting) { if (moss.Count > 0) ClearMoss(); return; }
+        string sig = string.Join("|", app.Ovs.List.Select(o => o.Area.ToString())) + app.Scale + Settings.Str("style") + Variant();
+        if (sig == mossSig) return;
+        ClearMoss();
+        mossSig = sig;
+        var sp = new Sprites("_ground", app.Scale, Settings.Str("style", "pixel"));
+        string v = Variant();
+        string name = v == "moss" ? "moss" : $"moss_{v}";
+        var tile = sp.Has(name) ? sp.Get(name, 'r') : sp.Get("moss", 'r');
+        if (tile == null) return;
+        foreach (var ov in app.Ovs.List)
+        {
+            var a = ov.Area;
+            var s = new Sprite2D
+            {
+                Texture = tile.Tex, Centered = false, RegionEnabled = true, TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled,
+                RegionRect = new Rect2(0, 0, a.W / tile.Draw, tile.Tex.GetHeight()), ZIndex = -5,
+            };
+            s.SetMeta("area", new Vector4(a.L, a.T, a.R, a.B));
+            s.SetMeta("draw", tile.Draw);
+            s.SetMeta("h", tile.H);
+            s.SetMeta("sc", sp.Scale);
+            ov.Sky.AddChild(s);
+            PlaceMoss(s, ov, a);
+            moss.Add(s);
+        }
+    }
+
+    static void PlaceMoss(Sprite2D s, Overlay ov, Area a)
+    {
+        float draw = (float)s.GetMeta("draw"), h = (int)s.GetMeta("h"), sc = (int)s.GetMeta("sc");
+        // bottom row sits on the taskbar's top edge, exactly like the pests' and the can's
+        s.Position = ov.ToLocal(new Vector2(a.L, a.B - h + sc));
+        s.Scale = ov.Scale * draw;
+    }
+}
