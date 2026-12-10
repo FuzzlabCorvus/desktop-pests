@@ -614,7 +614,7 @@ public sealed class PestDen
         {
             var b = new Button { Text = lab, ToggleMode = true, ButtonGroup = group, ButtonPressed = id == current, FocusMode = Control.FocusModeEnum.None };
             b.AddThemeFontSizeOverride("font_size", Look.Pt(9));
-            b.AddThemeStyleboxOverride("pressed", UiTheme.Box(Look.T.Accent, Kit.Px(14), null, 0, Kit.Px(6)));
+            b.AddThemeStyleboxOverride("pressed", UiTheme.Chosen());
             b.AddThemeColorOverride("font_pressed_color", Look.T.AccentInk);
             b.AddThemeColorOverride("font_hover_pressed_color", Look.T.AccentInk);
             string i2 = id;

@@ -152,6 +152,10 @@ public static class UiTheme
         th.SetColor("font_disabled_color", type, Look.T.Muted);
     }
 
+    /// <summary>The look of a chosen segment (an accent pill), padded like an ordinary button so a segment keeps
+    /// its width whether it's chosen or not (a narrower pressed style clipped the label once it was deselected).</summary>
+    public static StyleBoxFlat Chosen() => Pad(Box(Look.T.Accent, Kit.Px(14), null, 0, 0), Kit.Px(16), Kit.Px(7));
+
     static StyleBoxFlat Pad(StyleBoxFlat s, float h, float v)
     {
         s.ContentMarginLeft = s.ContentMarginRight = h;

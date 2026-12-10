@@ -432,6 +432,21 @@ public sealed class Music
         return set.Select(kv => $"set {kv.Key} {kv.Value}").ToList();
     }
 
+    readonly Dictionary<int, (double echo, double chorus)> paletteSpace = new();
+
+    /// <summary>A palette's own echo and chorus amounts (AMELIA's defaults where it doesn't say).</summary>
+    (double echo, double chorus) PaletteSpace(int idx)
+    {
+        if (paletteSpace.TryGetValue(idx, out var v)) return v;
+        double e = AmeliaLib.ParamInfo("echo.lvl")?.def ?? 0.45, c = AmeliaLib.ParamInfo("chorus.lvl")?.def ?? 0.35;
+        foreach (var (k, val) in AmeliaLib.PaletteSettings(idx))
+        {
+            if (k == "echo.lvl") e = double.Parse(val, System.Globalization.CultureInfo.InvariantCulture);
+            if (k == "chorus.lvl") c = double.Parse(val, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return paletteSpace[idx] = (e, c);
+    }
+
     int CurrentPaletteIndex(string style) =>
         style == "weather" ? PaletteIndex((appliedStyle ?? "w:Kalimba")[2..]) : int.TryParse(style, out var n) ? n : 0;
 
@@ -470,8 +485,10 @@ public sealed class Music
         Exec($"set auto.on {(Settings.Bool("music_autoplay") ? 1 : 0)}");
         double k = Math.Clamp(Settings.Num("music_space", 0.5), 0, 1) * 2;      // 0 dry .. 1 as designed .. 2 a wash
         Exec($"route 4 in2 rev.lvl {F(Math.Min(1, 0.25 * k))} {F(Math.Min(1, 0.9 * k))}");
-        Exec($"set echo.lvl {F(Math.Min(1, 0.45 * k))}");
-        Exec($"set chorus.lvl {F(Math.Min(1, 0.35 * k))}");
+        // echo and chorus: the palette's own amounts (Industrial has no chorus, Adventure little echo), scaled by Space
+        var (echo, chorus) = PaletteSpace(CurrentPaletteIndex(style));
+        Exec($"set echo.lvl {F(Math.Min(1, echo * k))}");
+        Exec($"set chorus.lvl {F(Math.Min(1, chorus * k))}");
         // the Sound page's extras: brightness and bass (EQ), how many notes, swing, how often chords change, key and scale
         double bright = Math.Clamp(Settings.Num("music_bright", 0), -1, 1), bass = Math.Clamp(Settings.Num("music_bass", 0), -1, 1);
         Exec($"set eq.hi {F(8 * bright)}");
@@ -917,7 +934,8 @@ public sealed class Music
         ["playing"] = player.Playing, ["engine"] = EngineName, ["piece"] = NowPlaying(), ["style"] = appliedStyle,
         ["compose"] = appliedCompose, ["muted"] = Muted, ["reason"] = Reason, ["sleep_left"] = SleepMinutesLeft,
         ["eq"] = new[] { AmeliaLib.Available && amelia ? AmeliaLib.amelia_param("eq.lo") : 0, AmeliaLib.Available && amelia ? AmeliaLib.amelia_param("eq.hi") : 0 },
-        ["key"] = state.key, ["mode"] = state.mode, ["transition"] = tail != null ? transKind : null,
+        ["key"] = state.key, ["mode"] = state.mode,
+        ["echo_chorus"] = amelia ? new[] { AmeliaLib.amelia_param("echo.lvl"), AmeliaLib.amelia_param("chorus.lvl") } : null, ["transition"] = tail != null ? transKind : null,
         ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
     };
 }

@@ -79,6 +79,28 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "segment-test":        // tests: press "Changes" on the Music tab, then measure "Sound" (it used to clip)
+                    {
+                        app.Den.Open("music");
+                        app.After(2, () =>
+                        {
+                            var btns = GetTree().Root.FindChildren("*", "Button", true, false).Cast<Button>().ToList();
+                            var changes = btns.FirstOrDefault(b => b.Text == "Changes" && b.ToggleMode);
+                            var sound = btns.FirstOrDefault(b => b.Text == "Sound" && b.ToggleMode);
+                            if (changes == null || sound == null) { Event("segment-test: buttons not found"); return; }
+                            float before = sound.Size.X;
+                            changes.ButtonPressed = true;
+                            changes.EmitSignal(BaseButton.SignalName.Pressed);
+                            app.After(1, () =>
+                            {
+                                var font = sound.GetThemeFont("font"); int fs = sound.GetThemeFontSize("font_size");
+                                var sb = sound.GetThemeStylebox("normal");
+                                float need = font.GetStringSize(sound.Text, HorizontalAlignment.Left, -1, fs).X + sb.ContentMarginLeft + sb.ContentMarginRight;
+                                Event($"segment-test: Sound pressed={sound.ButtonPressed} width {before:0} -> {sound.Size.X:0}, needs {need:0}");
+                            });
+                        });
+                        break;
+                    }
                     case "chat-test":           // tests: chat commands as if from Twitch (no network), cooldowns included
                     {
                         app.After(2, () => app.Stream.OnChat("viewer1", "!pet"));

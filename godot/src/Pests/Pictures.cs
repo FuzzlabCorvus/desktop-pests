@@ -363,7 +363,7 @@ public static class PictureWizard
         foreach (var (id, lab) in new[] { ("ground", "Walks"), ("bird", "Flies") })
         {
             var btn = new Button { Text = lab, ToggleMode = true, ButtonGroup = g1, ButtonPressed = id == kind, FocusMode = Control.FocusModeEnum.None };
-            btn.AddThemeStyleboxOverride("pressed", UiTheme.Box(Look.T.Accent, Kit.Px(14), null, 0, Kit.Px(6)));
+            btn.AddThemeStyleboxOverride("pressed", UiTheme.Chosen());
             btn.AddThemeColorOverride("font_pressed_color", Look.T.AccentInk);
             string i2 = id; btn.Pressed += () => kind = i2;
             kr.AddChild(btn);
@@ -374,7 +374,7 @@ public static class PictureWizard
         foreach (var (id, lab) in new[] { ("left", "Left"), ("right", "Right") })
         {
             var btn = new Button { Text = lab, ToggleMode = true, ButtonGroup = g2, ButtonPressed = id == faces, FocusMode = Control.FocusModeEnum.None };
-            btn.AddThemeStyleboxOverride("pressed", UiTheme.Box(Look.T.Accent, Kit.Px(14), null, 0, Kit.Px(6)));
+            btn.AddThemeStyleboxOverride("pressed", UiTheme.Chosen());
             btn.AddThemeColorOverride("font_pressed_color", Look.T.AccentInk);
             string i2 = id; btn.Pressed += () => faces = i2;
             fr.AddChild(btn);
