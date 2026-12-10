@@ -822,9 +822,9 @@ class SettingsPage:
 
 
 WEATHER_LOOK_DEFAULTS = {k: DEFAULTS[k] for k in (
-    "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth", "weather_clouds",
-    "weather_splashes", "weather_glass", "weather_pile", "weather_rays", "weather_rainbow", "weather_night",
-    "mix_fog", "mix_wind", "mix_leaves", "mix_petals")}
+    "weather_rain_look", "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth",
+    "weather_clouds", "weather_splashes", "weather_glass", "weather_pile", "weather_rays", "weather_rainbow", "weather_night",
+    "mix_fog", "mix_wind", "mix_leaves", "mix_petals", "weather_frost", "weather_near", "weather_shelter")}
 
 
 class WeatherPage:
@@ -873,6 +873,10 @@ class WeatherPage:
 
         # how it looks
         sec = self.section(left, "How it looks")
+        label(sec, T, "Rain looks like", 10).pack(anchor="w", pady=(0, 2))
+        self.v["weather_rain_look"] = tk.StringVar(value=s["weather_rain_look"])
+        Segmented(sec, T, [("streaks", "Soft streaks"), ("drops", "Drops")], self.v["weather_rain_look"],
+                  lambda v: self.set("weather_rain_look", v)).pack(anchor="w", pady=(0, 6))
         self.slider(sec, "weather_amount", "Amount", 0.25, 2.0, lambda v: f"{v * 100:.0f}%", 0.05,
                     ("a sprinkle", "a downpour"))
         self.slider(sec, "weather_speed", "Falling speed", 0.5, 1.5, lambda v: f"{v * 100:.0f}%", 0.05,
@@ -907,13 +911,21 @@ class WeatherPage:
         self.toggle(sec, "weather_glass", "Drops running down the screen")
         self.toggle(sec, "weather_pile", "Snow piles up on the taskbar")
         self.toggle(sec, "weather_windows", "Lands on my windows", "Rain drips, snow settles, leaves gather.")
+        self.toggle(sec, "weather_shelter", "Pests take shelter under open windows",
+                    "When it rains or snows, they go and stand under a window that hovers above the taskbar.")
         self.toggle(sec, "weather_front", "Over my windows", "Only when pests live in front of everything.")
+
+        self.toggle(sec, "weather_frost", "Frost on freezing days", "Ice ferns creep in from the screen corners.")
 
         sec = self.section(right, "Extras")
         label(sec, T, "Off unless you want them.", 8, muted=True).pack(anchor="w", pady=(0, 4))
+        self.toggle(sec, "weather_near", "Near-camera particles",
+                    "A few big drops, flakes or leaves drift past in front of your windows -- never over a "
+                    "maximised or full-screen app.")
         self.toggle(sec, "weather_rays", "Sun rays on clear days")
         self.toggle(sec, "weather_rainbow", "A rainbow after the rain")
-        self.toggle(sec, "weather_night", "Fireflies and shooting stars at night")
+        self.toggle(sec, "weather_night", "Night sky", "Twinkling stars, the moon in its real phase, shooting stars "
+                    "and fireflies.")
 
         sec = self.section(right, "Performance")
         self.toggle(sec, "weather_battery", "Lighter on battery or Energy Saver")

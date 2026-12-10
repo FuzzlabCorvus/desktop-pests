@@ -13,7 +13,7 @@ from .core import (all_work_areas, APP_NAME, DEFAULTS, available_pests, availabl
     PREFS, resource_dir, save_settings, SIZES, stack_on_desktop, TICK_MS, TrashIntel)
 from .sprites import (Bubble, Sprites)
 from .can import (TrashCan)
-from .weather import (Ground, Sky, WEATHER_MODES, Weather, WeatherPlaceWindow)
+from .weather import (Ground, NearSky, Sky, WEATHER_MODES, Weather, WeatherPlaceWindow)
 from .needs import (DEFAULT_PERSONALITY, HUNGER_RATE, PERSONALITIES, PERS_MULT, REST_RATE,
     SNACK_CAP, STARTER_SNACKS, Snack, THIRST_RATE, TIRE_RATE)
 from .activity import (ActivityStats, InputWatcher)
@@ -49,6 +49,7 @@ class App:
         self.weather = Weather(self)
         self.place_win = WeatherPlaceWindow(self)
         self.sky = Sky(self)
+        self.near = NearSky(self)
         self.ground = Ground(self)
         self.can = TrashCan(self)
         self.can.place_default(self.settings.get("can_x"))
@@ -186,6 +187,7 @@ class App:
         self.can.win.hide()
         self.ground.clear()
         self.sky.clear()
+        self.near.clear()
 
     def unsnooze(self):
         self.snooze_until = 0.0
@@ -606,6 +608,8 @@ class App:
                 self.can_bubble.follow(self.can.cx(), self.can.y + 4 * self.can.s.scale, self.can.area)
             self.sky.update()
             self.sky.step(dt)
+            self.near.update()
+            self.near.step(dt)
             self.ground.update()
             if PREFS["topmost"] and now - self.last_lift > 4:   # stay above other always-on-top windows
                 self.last_lift = now
@@ -634,6 +638,7 @@ class App:
                     self.earn_snack(reason="active")         # another active half hour
                 self.stats_at = now
                 self.sky.sync()                         # cheap unless something changed
+                self.near.sync()
                 self.ground.sync()
             if now - self.mon_checked > 5:      # monitors plugged in / unplugged / taskbar moved
                 self.mon_checked = now
@@ -1154,6 +1159,7 @@ class App:
         self.quitting = True
         self.ground.clear()
         self.sky.clear()
+        self.near.clear()
         self.tray.remove()
         self.pomo.badge.show(False)
         self.disperse_murder()

@@ -128,20 +128,25 @@ fullscreen app waits until you're back.
   sunny, cloudy, drizzly, rainy, stormy, hailing, snowy, a blizzard, foggy, windy, a heatwave, cherry blossom
   season or a starry night. Rain sends ground pests into the trash and keeps birds grounded; snow and heat slow
   everyone down; they all have opinions about it. The effects fill the whole screen, click-through and behind the
-  pests. Rain falls in up to four depths (far drops short and dim, near ones long and bright) in curtains that
+  pests. Rain falls as soft, thin streaks (or chunkier drops, if you prefer) in up to four depths in curtains that
   drift across the screen, slanted by the real wind, with crown splashes, spray and ripples where it lands and
   drops running down the glass. Snow falls in four depths too, carried by gusts, big flakes tumbling, and piles
   up along the taskbar. Hail bounces and shatters. No lightning flashes, ever. Calm mode halves everything, and
   it lightens itself automatically on slower PCs and on battery. The weather also lands on your windows: rain
-  beads and drips down their sides, snow settles on their tops and moves with them, and leaves and petals gather
-  on ledges (it only looks at where windows are, never at their titles or contents). The mossy taskbar turns
+  beads and drips down their sides, a sheet of water sits along their tops, snow settles on them and everything
+  stays stuck to a window while you drag it, and leaves and petals gather on ledges (it only looks at where
+  windows are, never at their titles or contents). Under a window is a dry spot, so the rain stops there -- and
+  pests caught out in the rain or snow go and shelter under it. On freezing days frost creeps in from the screen
+  corners. The mossy taskbar turns
   wet, snowy, leafy or glows at night to match. The weather passes behind your desktop icons, wherever you've
   put them (it asks the desktop where each icon sits -- positions only, never names).
 
   **Pest Den > Weather** has the controls: the amount (a sprinkle to a downpour), falling speed, depth (flat,
   normal or deep), wind (follow the forecast, or set your own direction and strength), things to mix in (fog,
-  wind, blowing leaves, blossom petals), and which effects to show. Sun rays, a rainbow after the rain, and
-  fireflies and shooting stars at night are extras you can turn on.
+  wind, blowing leaves, blossom petals), and which effects to show. Extras you can turn on: sun rays, a rainbow
+  after the rain, a night sky (twinkling stars, the moon in its real phase crossing the sky, shooting stars and
+  fireflies), and near-camera particles -- a few big drops, flakes or leaves drifting past *in front of* your
+  windows, which hide whenever the window you're using is maximised or full-screen.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).

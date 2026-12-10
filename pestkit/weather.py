@@ -11,9 +11,9 @@ import tkinter as tk
 import urllib.parse
 import urllib.request
 
-from .core import (HWND_BOTTOM, HWND_TOPMOST, IS_WIN, KEY, PREFS, SWP_QUIET, TICK_MS, VERSION,
-    app_window_rects, click_through, log_error, make_overlay,
-    on_battery, overlay_hide, overlay_hwnd, overlay_show, pets_dir, save_settings)
+from .core import (app_window_rects, click_through, foreground_covers, HWND_BOTTOM, HWND_TOPMOST, IS_WIN,
+    KEY, log_error, make_overlay, on_battery, overlay_hide, overlay_hwnd, overlay_show, pets_dir, PREFS,
+    save_settings, SWP_QUIET, TICK_MS, VERSION, window_frame)
 from .theme import (Pill, center, dialog, entry, font, label)
 from .sprites import (Sprites)
 if IS_WIN:
@@ -21,7 +21,7 @@ if IS_WIN:
 
 
 # settings that change how the weather looks (a change rebuilds the effects)
-LOOK_KEYS = ("weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth", "weather_clouds",
+LOOK_KEYS = ("weather_frost", "weather_rain_look", "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth", "weather_clouds",
              "weather_splashes", "weather_glass", "weather_pile", "weather_rays", "weather_rainbow", "weather_night",
              "mix_fog", "mix_wind", "mix_leaves", "mix_petals", "style")
 
@@ -551,6 +551,7 @@ class Sky(Band):
     ones are off by default. Never any lightning flashes. Calm mode halves everything."""
     FPS = 25
     RAINBOW_SECS = 90
+    near = False               # the near-camera layer (NearSky) is a Sky that only draws a few big particles
 
     def __init__(self, app):
         super().__init__(app)
@@ -562,6 +563,7 @@ class Sky(Band):
         self.next_power = 0.0
         # window-aware weather (reads window positions only)
         self.window_source = app_window_rects
+        self.frame_source = window_frame if IS_WIN else None     # one window's frame, for tracking (tests swap)
         self.art = WeatherArt()
         self.wins = []             # [(hwnd, l, t, r, b)], top of the stack first
         self.rects = {}            # hwnd -> (l, t, r, b)
@@ -611,7 +613,7 @@ class Sky(Band):
         # how much of everything: by screen area, weather intensity, calm mode
         st["k"] = (w * h) / (1920 * 1032) * (0.5 if self.app.settings["calm"] else 1.0) * \
             (0.5 if (self.lite or self.battery) else 1.0)
-        st.update(cols={}, pile_ids=[], bead_ids=[], settled=[], extra=[])
+        st.update(cols={}, pile_ids=[], bead_ids=[], settled=[], extra=[], win_items={})
         self.art.load(self.app.settings["style"], sc)
         if wx.wet() and self.img("drip") is not None:
             self.pool(st, "drip", 16, lambda: c.create_image(0, 0, image=self.img("drip"), state="hidden"))
@@ -627,6 +629,18 @@ class Sky(Band):
             base = 0.7 if windy else 0.12
         st["wind"] = base * 0.6                       # in "slant" units: sideways pixels per pixel of fall
         st["gust"] = 0.15 + 0.45 * abs(base)
+        if self.near:
+            if wx.wet():
+                self.add_rain(st, wx)
+            if wx.kind == "snow":
+                self.add_snow(st, wx)
+            if (windy and wx.kind in ("clear", "cloudy")) or s["mix_leaves"]:
+                self.add_litter(st, wx)
+            if wx.petals or s["mix_petals"]:
+                self.add_petals(st, wx)
+            return st
+        if s["weather_frost"] and (wx.cold or wx.kind == "snow" or (wx.temp is not None and wx.temp <= 0)):
+            self.add_frost(st)
         if self.rainbow_on() and s["weather_rainbow"]:
             self.add_rainbow(st)
         if s["weather_clouds"] and (wx.kind in ("cloudy", "rain", "storm", "snow") or wx.hail):
@@ -702,7 +716,8 @@ class Sky(Band):
         return x
 
     def rain_image(self, layer, k, v):
-        return self.img(f"rain_{layer}_{k}_{v}")
+        kind = "streak" if self.app.settings["weather_rain_look"] == "streaks" else "rain"
+        return self.img(f"{kind}_{layer}_{k}_{v}") or self.img(f"rain_{layer}_{k}_{v}")
 
     def add_rain(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
@@ -711,6 +726,8 @@ class Sky(Band):
         depth = self.depth()
         shares = (0.45, 0.35, 0.2, 0.0) if drizzle and depth != "flat" else self.RAIN_SHARES[depth]
         total = self.n(st, 960 if storm else 760, wx.intensity) * st["amount"] * self.DEPTH_TOTAL[depth]
+        if self.near:                                 # just a few big ones, close to your face
+            shares, total = (0.0, 0.0, 0.0, 1.0), self.n(st, 36, wx.intensity) * st["amount"]
         st["rain_bin"] = self.slant_bin(st["wind"])
         st["curtain"] = (R.uniform(0.002, 0.005), R.uniform(0.0007, 0.0016), R.uniform(0, 6.3), R.uniform(0, 6.3),
                          R.uniform(0.15, 0.4), R.uniform(0.05, 0.15), 0.5 if storm else 0.38)
@@ -727,6 +744,8 @@ class Sky(Band):
                 p["id"] = c.create_image(p["x"], p["y"], image=self.rain_image(layer, st["rain_bin"], v),
                                          anchor="se" if self.art.slants[st["rain_bin"]] >= 0 else "sw")
                 st["parts"].append(p)
+        if self.near:
+            return
         if self.app.settings["weather_splashes"]:
             sp = self.img("splash_0")
             if sp is not None:
@@ -762,7 +781,10 @@ class Sky(Band):
         depth = self.depth()
         blizzard = wx.windy or self.app.settings["mix_wind"]
         total = self.n(st, 1400 if blizzard else 1000, wx.intensity) * st["amount"] * self.DEPTH_TOTAL[depth]
-        for layer, share in enumerate(self.SNOW_SHARES[depth]):
+        shares = self.SNOW_SHARES[depth]
+        if self.near:
+            shares, total = (0.0, 0.0, 0.0, 1.0), self.n(st, 30, wx.intensity) * st["amount"]
+        for layer, share in enumerate(shares):
             for _ in range(int(total * share)):
                 tumble = layer == 3 and R.random() < 0.4
                 name = "flake_0" if tumble else ("snow_4" if layer == 3 else f"snow_{layer}")
@@ -777,7 +799,7 @@ class Sky(Band):
                 p["id"] = c.create_image(p["x"], p["y"], image=im)
                 st["parts"].append(p)
         # snow building up along the taskbar
-        if self.app.settings["weather_pile"]:
+        if self.app.settings["weather_pile"] and not self.near:
             cols = max(8, w // 6)
             seeds = [(R.uniform(0.004, 0.02), R.uniform(0, 6.3)) for _ in range(3)]
             bumps = [sum(math.sin(i * 6 * f + ph) for f, ph in seeds) / 3 for i in range(cols + 1)]
@@ -840,11 +862,33 @@ class Sky(Band):
             p["id"] = c.create_image(p["x"], p["y"], image=self.img("firefly_off"))
             st["parts"].append(p)
         st["star_every"] = (5, 12) if self.app.settings["weather"] == "starry" else (15, 45)
+        if wx.kind == "clear":
+            for _ in range(self.n(st, 40)):                # a scatter of stars that twinkle
+                p = {"t": "twinkle", "x": R.uniform(0, w), "y": R.uniform(0.02, 0.45) * h, "next": R.uniform(0, 3),
+                     "on": True}
+                p["id"] = c.create_image(p["x"], p["y"], image=self.img("snow_1" if R.random() < 0.35 else "snow_0"))
+                st["parts"].append(p)
+            phase = moon_phase()
+            if phase and self.img(f"moon_{phase}") is not None:      # no moon to see at new moon
+                p = {"t": "moon", "next": 0.0}
+                p["id"] = c.create_image(0, 0, image=self.img(f"moon_{phase}"))
+                st["parts"].append(p)
         self.pool(st, "star", 2, lambda: c.create_image(0, 0, image=self.img("star_r"), state="hidden"))
+
+    def add_frost(self, st):
+        """Ice ferns creep in from the corners over a minute or two (Weatherglow-style frost on cold days)."""
+        c, w, h = st["canvas"], st["w"], st["h"]
+        if self.img("frost_tl_0") is None:
+            return
+        for corner, x, y, anchor in (("tl", 0, 0, "nw"), ("tr", w, 0, "ne"), ("bl", 0, h, "sw"), ("br", w, h, "se")):
+            p = {"t": "frost", "corner": corner, "stage": 0}
+            p["id"] = c.create_image(x, y, image=self.img(f"frost_{corner}_0"), anchor=anchor)
+            c.tag_lower(p["id"])
+            st["parts"].append(p)
 
     def add_litter(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
-        for _ in range(self.n(st, 35)):
+        for _ in range(self.n(st, 6 if self.near else 35)):
             base = f"leaf_{R.randrange(4)}_" if R.random() < 0.75 else f"paper_{R.randrange(2)}_"
             p = {"t": "leaf", "base_name": base, "fr": 0, "fall": R.random() < 0.35, "vy": h * R.uniform(0.04, 0.08),
                  "x": R.uniform(-w * 0.3, w), "base": R.uniform(0.1, 0.95) * h,
@@ -855,7 +899,7 @@ class Sky(Band):
 
     def add_petals(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
-        for _ in range(int(self.n(st, 170) * (1.0 if wx.petals else 0.5))):
+        for _ in range(int(self.n(st, 10 if self.near else 170) * (1.0 if wx.petals else 0.5))):
             base = f"petal_{R.randrange(2)}_"
             p = {"t": "petal", "base_name": base, "fr": 0, "x": R.uniform(-w * 0.2, w), "y": R.uniform(-h, h),
                  "vy": h * R.uniform(0.05, 0.1), "vx": R.uniform(25, 70) * sc / 3, "ph": R.uniform(0, 6.3),
@@ -992,11 +1036,12 @@ class Sky(Band):
             st["settled"].remove(old)
 
     def draw_windows(self, st):
-        """Snow drifts and rain beads along the exposed tops of windows."""
+        """Snow drifts, and a sheet of water with beads, along the exposed tops of windows. Each window's items are
+        remembered (st["win_items"]) so they can be slid along with it when it moves (see track_windows)."""
         c, sc = st["canvas"], self.app.scale
         for i in st["pile_ids"] + st["bead_ids"]:
             c.delete(i)
-        st["pile_ids"], st["bead_ids"] = [], []
+        st["pile_ids"], st["bead_ids"], st["win_items"] = [], [], {}
         ox, oy = st["gx"], st["gy"]
         for hw, pile in self.piles.items():
             if hw not in self.rects or max(pile) < 0.8:
@@ -1009,19 +1054,77 @@ class Sky(Band):
                     pts += [min(max(l + i * 8, x0), x1) - ox, self.snap(t - oy - pile[i])]
                 pts += [x1 - ox, t - oy]
                 if len(pts) >= 8:
-                    st["pile_ids"].append(c.create_polygon(*pts, **self.snow_style()))
+                    i = c.create_polygon(*pts, **self.snow_style())
+                    st["pile_ids"].append(i)
+                    st["win_items"].setdefault(hw, []).append(i)
         bead = self.img("bead")
+        pixel = self.art.style == "pixel"
+        sheet_w = max(1, sc // 3) if pixel else max(1, round(sc / 2))
         for hw, wet in self.wet.items():
             if wet < 2 or hw not in self.rects:
                 continue
             l, t, r, b = self.rects[hw]
             rng = random.Random(hw)
             for x0, x1 in self.exposed.get(hw, []):
+                if wet >= 6:                               # a thin sheet of water clinging to the top edge
+                    i = c.create_line(x0 - ox + 2, t - oy, x1 - ox - 2, t - oy, width=sheet_w,
+                                      fill="#9db8de" if pixel else "#b9cdea")
+                    st["bead_ids"].append(i)
+                    st["win_items"].setdefault(hw, []).append(i)
                 x = x0 + rng.uniform(6, 30)
-                while x < x1 - 6 and len(st["bead_ids"]) < 90:
+                while x < x1 - 6 and len(st["bead_ids"]) < 120:
                     if rng.random() < min(0.85, wet / 30) and bead is not None:
-                        st["bead_ids"].append(c.create_image(x - ox, t - oy + sc // 2, image=bead, anchor="s"))
+                        i = c.create_image(x - ox, t - oy + sc // 2, image=bead, anchor="s")
+                        st["bead_ids"].append(i)
+                        st["win_items"].setdefault(hw, []).append(i)
                     x += rng.uniform(18, 60)
+
+    def track_windows(self):
+        """Every frame: re-read where the windows with rain, snow or leaves on them are, and slide everything on
+        them along at once, so nothing floats behind a window you're dragging."""
+        if self.frame_source is None:
+            return
+        tracked = set(self.piles) | set(self.wet)
+        for st in self.strips:
+            tracked |= {it["hw"] for it in st["settled"] if it["hw"] is not None}
+            tracked |= {it.get("hw") for it in st["pools"].get("drip", []) if it.get("until") and it.get("hw")}
+        moved, resized = {}, False
+        for hw in tracked:
+            if hw not in self.rects:
+                continue
+            fr = self.frame_source(hw)
+            old = self.rects[hw]
+            if fr is None:
+                resized = True                            # gone or minimised: let the full poll sort it out
+                continue
+            if fr != tuple(old):
+                if (fr[2] - fr[0], fr[3] - fr[1]) != (old[2] - old[0], old[3] - old[1]):
+                    resized = True
+                dx, dy = fr[0] - old[0], fr[1] - old[1]
+                self.rects[hw] = fr
+                self.exposed[hw] = [(x0 + dx, x1 + dx) for x0, x1 in self.exposed.get(hw, [])]
+                self.wins = [(hw, *fr) if w[0] == hw else w for w in self.wins]
+                if dx or dy:
+                    moved[hw] = (dx, dy)
+        if moved:
+            for st in self.strips:
+                c = st["canvas"]
+                for hw, (dx, dy) in moved.items():
+                    for i in st["win_items"].get(hw, []):
+                        c.move(i, dx, dy)
+                for it in st["settled"]:
+                    if it["hw"] in moved:
+                        c.move(it["id"], *moved[it["hw"]])
+                for it in st["pools"].get("drip", []):
+                    if it.get("until") and it.get("hw") in moved:
+                        dx, dy = moved[it["hw"]]
+                        it["x"] += dx
+                        it["y"] += dy
+                        it["bottom"] += dy
+                self.index_strip(st)
+        if resized:
+            self.next_poll = 0.0
+            self.next_draw = 0.0
 
     def drips(self, st, dt, wet_weather):
         """Water runs off the corners of wet windows, down their sides, and drops off the bottom."""
@@ -1039,7 +1142,7 @@ class Sky(Band):
                     it = self.free(st, "drip")
                     if it:
                         it.update(x=x - st["gx"], y=t - st["gy"] + 6, vy=0.0, bottom=b - st["gy"], phase="slide",
-                                  until=1e9)
+                                  until=1e9, hw=hw)
                         st["canvas"].itemconfigure(it["id"], state="normal")
                         self.wet[hw] = wet - 1
 
@@ -1065,6 +1168,8 @@ class Sky(Band):
         if now > self.next_poll:
             self.next_poll = now + 0.15
             self.poll_windows()
+        else:
+            self.track_windows()
         wx = self.app.weather.now()
         if now > self.next_decay:                    # snow melts and windows dry when the weather moves on
             self.next_decay = now + 1.0
@@ -1089,6 +1194,31 @@ class Sky(Band):
                     self.draw_windows(st)
                     self.icon_holes(st)
                 self.drips(st, dt, bool(wx and wx.wet()))
+
+    def dry_spot(self, area, ground, pw, ph, cx):
+        """Where a pest standing on the taskbar edge (ground, in screen pixels) would be out of the rain: under a
+        window that hovers above that spot -- rain and snow stop on window tops. Windows that end above the
+        pest's head come first (you can still see it there). Returns the x to stand at (its centre), cx itself if
+        it's already sheltered, or None."""
+        s = self.app.settings
+        if not (s["weather_windows"] and s["weather_sky"] and s["weather_shelter"] and self.strips):
+            return None
+        spans = []
+        for hw, l, t, r, b in self.wins:
+            l, r = max(l, area[0]), min(r, area[2])
+            if r - l < pw + 16 or t >= ground - ph or b > ground - ph - 4:
+                continue                         # off this screen, too narrow, or reaching down past the pest
+            spans.append((l + pw / 2 + 6, r - pw / 2 - 6))
+        if not spans:
+            return None
+        for a, b in spans:
+            if a <= cx <= b:
+                return cx
+        a, b = min(spans, key=lambda sp: abs(max(sp[0], min(sp[1], cx)) - cx))      # the nearest shelter
+        taken = [c.x + c.w / 2 for c in self.app.critters.values() if not c.departing and a - pw <= c.x + c.w / 2 <= b + pw]
+        spots = [a + (b - a) * i / 8 for i in range(9)]
+        free = [x for x in spots if all(abs(x - o) > pw * 0.8 for o in taken)] or spots
+        return min(free, key=lambda x: abs(x - cx) + random.uniform(0, pw))   # near, but not all in one spot
 
     def icon_holes(self, st):
         """Keep the weather off the desktop icons: see-through rectangles (the magenta key colour) over each icon,
@@ -1254,6 +1384,23 @@ class Sky(Band):
                 ln = p["len"]
                 c.coords(p["id"], p["sx"], p["sy"], p["sx"] + math.cos(a - sp) * ln, p["sy"] + math.sin(a - sp) * ln,
                          p["sx"] + math.cos(a + sp) * ln, p["sy"] + math.sin(a + sp) * ln)
+            elif kind == "frost":
+                stage = min(3, int(t / 25))           # grows a stage every 25 seconds
+                if stage != p["stage"]:
+                    p["stage"] = stage
+                    c.itemconfigure(p["id"], image=self.img(f"frost_{p['corner']}_{stage}"))
+            elif kind == "twinkle":
+                if t > p["next"]:
+                    p["on"] = not p["on"] or R.random() < 0.3
+                    p["next"] = t + (R.uniform(1.5, 5) if p["on"] else R.uniform(0.15, 0.5))
+                    c.itemconfigure(p["id"], state="normal" if p["on"] else "hidden")
+            elif kind == "moon":
+                if t > p["next"]:                     # crosses the sky over the night (re-placed every minute)
+                    p["next"] = t + 60
+                    lt = time.localtime()
+                    f = ((lt.tm_hour + lt.tm_min / 60 - 18) % 24) / 12
+                    f = min(1.0, max(0.0, f))
+                    c.coords(p["id"], w * (0.06 + 0.88 * f), h * (0.2 - 0.12 * math.sin(math.pi * f)))
             elif kind == "firefly":
                 p["dx"] += R.uniform(-1, 1) * dt * 2
                 p["dy"] += R.uniform(-1, 1) * dt * 2
@@ -1428,3 +1575,48 @@ class Sky(Band):
                   vy=-R.uniform(90, 200) * sc / 3, floor=y + sc, until=t + 0.7)
         st["canvas"].itemconfigure(it["id"], image=self.img(image), state="normal")
         st["canvas"].coords(it["id"], it["x"], it["y"])
+
+
+def moon_phase(t=None):
+    """The moon's phase right now, 0-7 (0 new, 2 first quarter, 4 full, 6 last quarter), from a known new moon."""
+    days = ((t or time.time()) - 947182440) / 86400          # 2000-01-06 18:14 UTC was a new moon
+    return int((days % 29.530588853) / 29.530588853 * 8 + 0.5) % 8
+
+
+class NearSky(Sky):
+    """The near-camera layer: a sparse handful of big drops, flakes or leaves drifting past *in front* of your
+    windows, as if close to your face. Never over a maximised or full-screen window. Off unless you turn it on."""
+    near = True
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.window_source = lambda: []
+        self.frame_source = None
+        self.next_cover = 0.0
+
+    def wanted(self):
+        return bool(self.app.settings["weather_near"]) and super().wanted()
+
+    def on_top(self):
+        return True
+
+    def icon_holes(self, st):
+        pass
+
+    def update(self):
+        """Hide on a monitor with a full-screen app (like everything else) and also while the window you're using
+        is maximised over it."""
+        now = time.monotonic()
+        if now < self.next_cover:
+            return
+        self.next_cover = now + 0.4
+        for st in self.strips:
+            a = st["area"]
+            show = not self.app.covered((a[0] + a[2]) / 2, a[3] - 2) and not foreground_covers(a)
+            if show != st["shown"]:
+                st["shown"] = show
+                if show:
+                    overlay_show(st["win"])
+                    self.restack()
+                else:
+                    overlay_hide(st["win"])

@@ -48,6 +48,12 @@
       copy appears; the Den opens).
 - [ ] *Send everyone home*, then *Bring everyone back*: the same pests return.
 - [ ] Live weather on a windy day: the rain slants the way the wind is actually blowing.
+- [ ] Rain on, then drag a window around quickly: the water along its top, the beads and the drips stay stuck to it
+      (no floating or lag); nothing falls through the window. Pests out in the rain wander under the window.
+- [ ] Snowy or freezing mood: frost grows in from all four corners over a minute or so.
+- [ ] Night sky extra on a clear night: stars twinkle; the moon is the right phase (check a moon-phase site).
+- [ ] Near-camera particles on: a few big drops pass over a normal window, and vanish the moment you maximise it
+      or go full-screen.
       Restart Explorer (Task Manager > Windows Explorer > Restart): they come back within a few seconds.
 - [ ] Weather on windows: *Always snowy* -- drifts build on window tops and move when you drag the window; a hard
       shove knocks some off. *Always rainy* -- beads on the tops, drips down the sides. *Always cherry blossom

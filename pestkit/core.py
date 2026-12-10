@@ -13,7 +13,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc20"
+VERSION = "1.0.0-rc21"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -109,6 +109,10 @@ DEFAULTS = {
     "weather_windows": True,
     # needs and snacks (the Pest Den)
     # weather look (the Pest Den's Weather tab)
+    "weather_frost": True,            # frost creeps in from the screen corners on freezing days
+    "weather_near": False,            # a few big drops/flakes/leaves drift past in front of your windows
+    "weather_rain_look": "streaks",
+    "weather_shelter": True,          # pests take shelter under open windows when it rains or snows   # "streaks" (long, thin, faint) or "drops" (shorter, brighter)
     "weather_amount": 1.0, "weather_speed": 1.0, "weather_wind_mode": "auto", "weather_wind": 0.3,
     "weather_depth": "normal", "weather_clouds": True, "weather_splashes": True, "weather_glass": True,
     "weather_pile": True, "weather_rays": False, "weather_rainbow": False, "weather_night": False,
@@ -273,6 +277,37 @@ def app_window_rects():
     except OSError:
         return []
     return out
+
+
+def window_frame(hwnd):
+    """One window's visible frame (l, t, r, b), or None if it's gone, hidden or minimised. Cheap enough to call
+    every frame for the few windows that have rain or snow on them."""
+    if not IS_WIN:
+        return None
+    try:
+        if not _user32.IsWindow(hwnd) or not _user32.IsWindowVisible(hwnd) or _user32.IsIconic(hwnd):
+            return None
+        r = wintypes.RECT()
+        if _dwmapi is None or _dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
+            _user32.GetWindowRect(hwnd, ctypes.byref(r))
+        return (r.left, r.top, r.right, r.bottom)
+    except OSError:
+        return None
+
+
+def foreground_covers(area):
+    """Is the window you're using maximised or full-screen over this work area? (Then nothing should drift over
+    it.)"""
+    if not IS_WIN:
+        return False
+    try:
+        fr = window_frame(_user32.GetForegroundWindow())
+    except OSError:
+        return False
+    if not fr:
+        return False
+    l, t, r, b = fr
+    return l <= area[0] + 8 and t <= area[1] + 8 and r >= area[2] - 8 and b >= area[3] - 8
 
 
 def on_battery():

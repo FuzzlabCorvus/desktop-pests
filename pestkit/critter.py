@@ -17,6 +17,8 @@ TYPE_LINES = {
                "is this a spreadsheet?", "I don't know what I'm typing either"],
     "done": ["*closes laptop*", "good work, team", "*stretches*", "phew", "saved it. probably."],
 }
+SHELTER_LINES = ["dry under here!", "this window makes a nice roof", "*shakes off the rain*", "ahh, shelter",
+                 "I'll wait it out here", "nobody close this window"]
 CLICK_LINES = ["click click click!", "whatcha clicking?", "are you winning?", "so much clicking", "*watches the clicks*",
                "you got it, click it", "ooh, a clicking contest"]
 WELCOME_LINES = ["welcome back!", "oh hi! you're back!", "there you are!", "we missed you (a little)",
@@ -326,6 +328,19 @@ class Critter:
             self.anim.play("stand" if self.kind == "bird" else "idle")
             self.go("look", random.uniform(2.5, 4))
             self.say(self.need_line(), 3.0)
+        elif choice == "shelter_window":             # rain or snow: go and stand under an open window
+            x = self.dry_spot()
+            if x is None:
+                self.anim.play("idle")
+                self.go("idle", 1)
+            else:
+                tx = x - self.w / 2
+                arrive = lambda: (self.anim.play("idle"), self.go("idle", random.uniform(6, 12)),
+                                  self.say(random.choice(SHELTER_LINES), 2.5) if random.random() < 0.5 else None)
+                if self.kind == "bird":
+                    self.fly_to(tx, self.ground_y(), then=arrive)
+                else:
+                    self.walk_to(tx, run=True, then=arrive)
         elif choice == "shelter":                    # rain: duck into the trash until it eases off
             self.say(self.weather_line(), 2.5)
             self.hide()
@@ -336,6 +351,12 @@ class Critter:
         else:
             self.anim.play("idle")
             self.go("idle", random.uniform(2, 5))
+
+    def dry_spot(self):
+        """The x (screen pixels, centre) of the nearest dry spot under an open window, or None."""
+        if self.temp or self.hidden or self.departing:
+            return None
+        return self.app.sky.dry_spot(self.area, self.area[3], self.w, self.h, self.x + self.w / 2)
 
     def weather_options(self, options, can_ok):
         """Weather nudges what a pest feels like doing next."""
@@ -351,6 +372,20 @@ class Critter:
 
         def add(k, v):
             o[k] = o.get(k, 0) + v
+        dry = self.dry_spot() if (wx.wet() or wx.kind == "snow" or wx.hail) else None
+        if dry is not None:                          # an open window to stand under
+            if abs(dry - (self.x + self.w / 2)) < 2:      # already there: stay put and watch it come down
+                mul("wander", 0.1)
+                mul("flit", 0.1)
+                mul("travel", 0.1)
+                add("idle", 20)
+                add("look", 12)
+                add("sleep", 8)
+            else:
+                add("shelter_window", 70 * (0.6 + wx.intensity))
+            if self.app.settings["chatty"]:
+                add("weather_talk", 3)
+            return list(o.items())
         if wx.wet():
             if bird:
                 mul("flit", 0.25)

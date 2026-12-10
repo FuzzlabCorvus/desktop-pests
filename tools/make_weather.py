@@ -199,6 +199,52 @@ def rain_streak(d, sl, L, style, scale, seed=0):
     return finish(rgb2, cov2, np.maximum(0.35, ign(*cov2.shape, seed)))
 
 
+# "soft streaks": long, hair-thin, faint rain (like a photo with a slow shutter). Far streaks are shorter and
+# fainter. Faintness is faked by breaking the streak up (we only have fully opaque or fully clear pixels).
+STREAK_LEN = [(8.0, 11.0), (12.0, 16.0), (17.0, 22.0), (24.0, 30.0)]
+STREAK_DENSITY = [0.38, 0.5, 0.64, 0.78]
+STREAK_COL = [(150, 166, 190), (172, 188, 210), (196, 210, 228), (216, 226, 240)]
+
+
+def streak_sprite(d, k, v, style, scale):
+    sl = SLANTS[k]
+    im = soft_streak(d, abs(sl), STREAK_LEN[d][v], style, scale, seed=100 + d * 7 + k * 3 + v)
+    return im.transpose(Image.FLIP_LEFT_RIGHT) if sl < 0 else im
+
+
+def soft_streak(d, sl, L, style, scale, seed=0):
+    lw, lh = math.ceil(L * sl) + 2, L + 1.0
+    hx, hy = lw - 1.0, lh - 0.5
+    tx, ty = hx - sl * L, hy - L
+    col = np.array(STREAK_COL[d], float)
+    rng = np.random.default_rng(seed)
+    if style == "pixel":
+        img = np.zeros((int(math.ceil(lh)), int(lw), 4), np.uint8)
+        r0, r1 = int(math.floor(ty)), int(math.floor(hy))
+        keep = 2 if d <= 1 else 1                         # far: every other pixel; near: a solid thin line
+        for i, row in enumerate(range(r0, r1 + 1)):
+            if i % keep and row < r1:
+                continue
+            u = (row + 0.5 - ty) / max(hy - ty, 1e-6)
+            px = min(img.shape[1] - 1, int(math.floor(tx + (hx - tx) * min(1.0, max(0.0, u)))))
+            if 0 <= row < img.shape[0]:
+                c = np.clip(np.round(col * (0.8 + 0.2 * u) / 16) * 16, 0, 255)
+                img[row, px] = (*c, 255)
+        return Image.fromarray(img, "RGBA")
+    W, H = int(math.ceil(lw * scale)), int(math.ceil(lh * scale))
+    img = np.zeros((H, W, 4), np.uint8)
+    steps = int(L * scale * 1.5)
+    for i in range(steps):                                 # walk down the streak, one screen pixel wide
+        u = i / max(1, steps - 1)
+        x = (tx + (hx - tx) * u) * scale
+        y = (ty + (hy - ty) * u) * scale
+        fade = min(1.0, u * 3) * min(1.0, (1 - u) * 6 + 0.3)    # thinner at the tail, soft at the head
+        if rng.random() < STREAK_DENSITY[d] * fade:
+            xi, yi = min(W - 1, int(x)), min(H - 1, int(y))
+            img[yi, xi] = (*np.clip(col * (0.85 + 0.15 * u), 0, 255).astype(int), 255)
+    return Image.fromarray(img, "RGBA")
+
+
 # ---------------------------------------------------------------- small solid things
 
 def disc_shade(x, y, cx, cy, r, base, light=(-0.5, -0.7), amb=0.55, spec=0.5, edge=0.0):
@@ -542,6 +588,88 @@ def rainbow(style, scale):
     return render(fn, lw, lh, style, scale, soft=True, seed=29)
 
 
+def moon(phase, style, scale):
+    """The moon in one of eight phases (0 new, 2 first quarter, 4 full, 6 last quarter): only the lit part is
+    drawn (pale gold, with a couple of soft maria), so it reads cleanly on any wallpaper."""
+    phi = phase / 8 * 2 * math.pi
+    k = math.cos(phi)
+
+    def fn(x, y, st):
+        cx = cy = 7.0
+        r = 5.6
+        dx, dy = x - cx, y - cy
+        d = np.hypot(dx, dy)
+        disc = smooth(r + 0.25, r - 0.25, d)
+        half = np.sqrt(np.clip(r * r - dy * dy, 0, None))
+        if phase == 4:
+            lit = np.ones_like(dx)
+        elif phase < 4:
+            lit = smooth(k * half - 0.2, k * half + 0.2, dx)
+        else:
+            lit = smooth(-k * half + 0.2, -k * half - 0.2, dx)
+        maria = (smooth(1.6, 0.6, np.hypot(dx + 1.6, dy + 1.2)) * 0.5 +
+                 smooth(1.3, 0.4, np.hypot(dx - 1.4, dy - 1.8)) * 0.4)
+        rgb = mix((252, 244, 210), (206, 200, 176), maria)
+        return rgb, disc * lit
+    return render(fn, 14, 14, style, scale, seed=41 + phase)
+
+
+def frost(corner, stage, style, scale):
+    """Feathery ice ferns growing in from a corner of the screen: stage 0 (a touch) to 3 (well in)."""
+    lw, lh = 96, 72
+    rng = np.random.default_rng(7)
+    segs = []                       # (x0, y0, x1, y1, dist-from-corner, width)
+
+    def fern(x, y, ang, length, width, depth, dist):
+        side = 1
+        while length > 0.8:
+            step = rng.uniform(1.2, 2.0)
+            nx, ny = x + math.cos(ang) * step, y + math.sin(ang) * step
+            segs.append((x, y, nx, ny, dist, width))
+            # feather needles off both sides, shorter towards the tip
+            for sgn in (side, -side):
+                if rng.random() < 0.85:
+                    nl = min(3.2, length * 0.35) * rng.uniform(0.6, 1.0)
+                    na = ang + sgn * rng.uniform(0.9, 1.15)
+                    segs.append((nx, ny, nx + math.cos(na) * nl, ny + math.sin(na) * nl, dist, width * 0.55))
+            side = -side
+            if depth < 2 and rng.random() < 0.12:
+                fern(nx, ny, ang + rng.choice((-1, 1)) * rng.uniform(0.8, 1.1), length * 0.45, width * 0.8,
+                     depth + 1, dist)
+            dist += step
+            x, y = nx, ny
+            length -= step
+            ang += rng.normal(0, 0.12)
+    for _ in range(22):                          # stems start along the two edges of the corner
+        if rng.random() < 0.5:
+            x0, y0, ang = rng.uniform(0, lw * 0.7), 0.0, rng.uniform(0.5, 1.3)
+        else:
+            x0, y0, ang = 0.0, rng.uniform(0, lh * 0.7), rng.uniform(0.3, 1.1)
+        fern(x0, y0, ang, rng.uniform(12, 34) * (1.0 - 0.5 * max(x0 / lw, y0 / lh)), 0.38, 0,
+             math.hypot(x0, y0))
+    reach = [0.28, 0.48, 0.7, 1.0][stage] * math.hypot(lw, lh) * 0.62
+
+    def fn(x, y, st):
+        cov = np.zeros_like(x)
+        for x0, y0, x1, y1, dist, wdt in segs:
+            if dist > reach:
+                continue
+            if max(x0, x1) + 2 < x.min() or min(x0, x1) - 2 > x.max():
+                continue
+            d, _ = seg_dist(x, y, x0, y0, x1, y1)
+            cov = np.maximum(cov, smooth(wdt + 0.2, wdt - 0.1, d))
+        r = np.hypot(x, y)
+        film = smooth(reach * 0.45, reach * 0.1, r) * 0.45          # a frosted film right in the corner
+        rgb = mix((208, 226, 246), (250, 252, 255), smooth(0.3, 1.0, cov))
+        return rgb, np.clip(np.maximum(cov, film), 0, 1)
+    im = render(fn, lw, lh, style, scale, soft=True, seed=50 + stage)
+    if "r" in corner:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    if "b" in corner:
+        im = im.transpose(Image.FLIP_TOP_BOTTOM)
+    return im
+
+
 # ---------------------------------------------------------------- catalogue
 
 def catalogue():
@@ -551,6 +679,7 @@ def catalogue():
         for k in range(len(SLANTS)):
             for v in range(2):
                 cat[f"rain_{d}_{k}_{v}"] = (False, lambda st, sc, d=d, k=k, v=v: rain_sprite(d, k, v, st, sc))
+                cat[f"streak_{d}_{k}_{v}"] = (False, lambda st, sc, d=d, k=k, v=v: streak_sprite(d, k, v, st, sc))
     for f in range(4):
         cat[f"splash_{f}"] = (False, lambda st, sc, f=f: splash_sprite(f, st, sc))
     for name, (lw, lh, fn) in SMALL.items():
@@ -579,6 +708,8 @@ def catalogue():
     for f in range(4):
         cat[f"glint_{f}"] = (True, lambda st, sc, f=f: glint(f, st, sc))
     cat["star_r"] = (True, lambda st, sc: shooting_star("r", st, sc))
+    for ph in range(8):
+        cat[f"moon_{ph}"] = (False, lambda st, sc, ph=ph: moon(ph, st, sc))
     cat["star_l"] = (True, lambda st, sc: shooting_star("l", st, sc))
     return cat
 
@@ -589,6 +720,9 @@ def big_catalogue():
         cat[f"cloud_light_{i}"] = lambda st, sc, i=i: cloud(i, False, st, sc)
         cat[f"cloud_dark_{i}"] = lambda st, sc, i=i: cloud(i + 10, True, st, sc)
         cat[f"fog_{i}"] = lambda st, sc, i=i: fog(i, st, sc)
+    for corner in ("tl", "tr", "bl", "br"):
+        for stage in range(4):
+            cat[f"frost_{corner}_{stage}"] = lambda st, sc, c=corner, g=stage: frost(c, g, st, sc)
     cat["rays_l"] = lambda st, sc: sun_shafts(False, st, sc)
     cat["rays_r"] = lambda st, sc: sun_shafts(False, st, sc).transpose(Image.FLIP_LEFT_RIGHT)
     cat["rays_hot_l"] = lambda st, sc: sun_shafts(True, st, sc)

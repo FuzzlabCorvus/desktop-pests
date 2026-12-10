@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0-rc21
+
+- **Softer rain.** Rain now falls as long, thin, faint streaks by default, closer to a real downpour seen through
+  glass. The chunkier drops are still there: Pest Den > Weather > *Rain looks like*.
+- **Weather sticks to your windows.** Rain beads, drips, settled snow and the new sheet of water along a window's top
+  edge now follow a window every frame while you drag it, instead of floating behind and catching up. Rain still stops
+  at a window -- nothing drips through it.
+- **Pests take shelter.** When it's raining, hailing or snowing, pests out in the open head for the dry spot under an
+  open window (spread out, not piled at one edge) and wait it out there, grumbling. Turn it off in Pest Den >
+  Weather.
+- **Frost** creeps in from the screen corners on freezing days, growing over a minute or so.
+- **The night sky** extra now has twinkling stars and the moon, drawn in tonight's real phase, crossing the sky
+  through the night (no moon at new moon).
+- **Near-camera particles** (an extra, off by default): a few big drops, flakes or leaves drift past *in front of*
+  your windows. They hide whenever the window you're using is maximised or full-screen.
+
 ## 1.0.0-rc20
 
 - **Typing along is tidier.** Each keystroke is now one quick tap (paw or beak down, then back up) instead of a
