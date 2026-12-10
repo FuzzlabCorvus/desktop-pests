@@ -78,6 +78,18 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "chat-test":           // tests: chat commands as if from Twitch (no network), cooldowns included
+                    {
+                        app.After(2, () => app.Stream.OnChat("viewer1", "!pet"));
+                        app.After(2.5, () => app.Stream.OnChat("viewer1", "!pet"));          // same viewer again: cooldown
+                        app.After(3, () => app.Stream.OnChat("viewer2", "!feed"));
+                        app.After(3.5, () => app.Stream.OnChat("viewer3", "!vibe"));
+                        app.After(4, () => app.Stream.OnChat("viewer4", "!crows"));
+                        app.After(4.5, () => app.Stream.OnChat("viewer5", "!vibe"));         // too soon after the last !vibe
+                        app.After(5, () => app.Stream.OnChat("viewer6", "hello there"));     // not a command
+                        app.After(5.5, () => { Settings.Obj("twitch_commands")["pet"] = false; app.Stream.OnChat("viewer7", "!pet"); });   // switched off
+                        break;
+                    }
                     case "vibes-test":          // tests: the shuffle, a time rule, taking over by hand, a focus rule, a preset's settings put back
                     {
                         string Snap() => $"style={Settings.Str("music_style")} playing={app.Music.ShortName()} reason={app.Music.Reason} pad.cut={Music.VoiceValue("pad", "cut")}";
@@ -284,6 +296,7 @@ public partial class Main : Node2D
                 ["topmost"] = Settings.Bool("topmost"),
                 ["windows"] = GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>().Where(w => w.Visible).Select(w => w.Title).ToList(),
                 ["music"] = app.Music.Status(),
+                ["streaming"] = app.Stream.Status(),
                 ["dock"] = app.Dock.Visible ? new[] { app.Dock.X, app.Dock.Y, app.Dock.W, app.Dock.H } : null,
                 ["events"] = events.TakeLast(30).ToList(),
             };

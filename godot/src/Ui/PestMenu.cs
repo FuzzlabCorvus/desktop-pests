@@ -220,6 +220,8 @@ public sealed class PestMenu
         lf.Check("Calm mode (less moving and talking)", Settings.Bool("calm"), on => app.SetFeature("calm", on));
         lf.Check("Ambient music", Settings.Bool("music"), on => app.SetFeature("music", on));
         lf.Check("Sound effects", Settings.Bool("sfx"), on => app.SetFeature("sfx", on));
+        lf.Check("Streamer mode", Settings.Bool("streamer_mode"), on => app.SetFeature("streamer_mode", on));
+        lf.Check("Hide everything from screen sharing", Settings.Str("capture_hide", "none") == "all", on => { Settings.Set("capture_hide", on ? "all" : "none"); app.SettingsChanged(); });
         lf.Cmd("Music and sounds...", () => app.Den.Open("music"));
 
         // -- where they live

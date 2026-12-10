@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -185,6 +186,77 @@ public static class Win32
             return true;
         }, IntPtr.Zero);
         return list;
+    }
+
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr h, out uint affinity);
+
+    /// <summary>Leave a window out of screen captures (OBS display capture, screen sharing, screenshots) while it
+    /// stays on screen for you (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004 and later), or put it back.</summary>
+    public static void SetExcludedFromCapture(IntPtr h, bool hide)
+    {
+        if (!IsWindows || h == IntPtr.Zero) return;
+        uint want = hide ? 0x11u : 0u;
+        if (GetWindowDisplayAffinity(h, out var cur) && cur == want) return;
+        SetWindowDisplayAffinity(h, want);
+    }
+
+    public static bool ExcludedFromCapture(IntPtr h) => IsWindows && GetWindowDisplayAffinity(h, out var cur) && cur == 0x11;
+
+    /// <summary>Every top-level window of ours.</summary>
+    public static List<IntPtr> OwnTopWindows(uint ownPid)
+    {
+        var list = new List<IntPtr>();
+        if (!IsWindows) return list;
+        EnumWindows((h, _) => { GetWindowThreadProcessId(h, out uint pid); if (pid == ownPid) list.Add(h); return true; }, IntPtr.Zero);
+        return list;
+    }
+
+    static readonly string[] NotACall = { "obs64.exe", "obs32.exe", "obs-studio", "streamlabs", "xsplit", "voicemeeter", "nvidia broadcast", "elgato", "desktoppests" };
+
+    /// <summary>Is the camera or a microphone in use right now (a call or meeting)? Windows keeps, per app, when it
+    /// last started and stopped using them; a stop time of 0 means "now". Only that is read. Streaming apps
+    /// (OBS and the like keep the mic open all the time) don't count.</summary>
+    public static bool CameraOrMicInUse()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            foreach (var cap in new[] { "webcam", "microphone" })
+            {
+                using var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{cap}");
+                if (root == null) continue;
+                foreach (var name in root.GetSubKeyNames())
+                {
+                    using var k = root.OpenSubKey(name);
+                    if (k == null) continue;
+                    if (name == "NonPackaged")
+                    {
+                        foreach (var n2 in k.GetSubKeyNames())
+                        {
+                            using var k2 = k.OpenSubKey(n2);
+                            if (k2 != null && InUse(n2, k2)) return true;
+                        }
+                    }
+                    else if (InUse(name, k)) return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    static bool InUse(string app, Microsoft.Win32.RegistryKey k)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        string lower = app.ToLowerInvariant();
+        if (NotACall.Any(lower.Contains)) return false;
+        try
+        {
+            long start = Convert.ToInt64(k.GetValue("LastUsedTimeStart") ?? 0L), stop = Convert.ToInt64(k.GetValue("LastUsedTimeStop") ?? -1L);
+            return start > 0 && stop == 0;
+        }
+        catch { return false; }
     }
 
     /// <summary>The program name of the window in front (e.g. "Code" for code.exe), for the music's per-app vibes.

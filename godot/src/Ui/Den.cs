@@ -1012,6 +1012,39 @@ public sealed class PestDen
     }
 
     // ---------------------------------------------------------------- Settings
+    /// <summary>Streaming and sharing your screen: streamer mode, what captures leave out, calls, Twitch chat.</summary>
+    void StreamingSection(Control col)
+    {
+        var sec = Section(col, "Streaming and screen sharing");
+        Toggle(sec, "streamer_mode", "Streamer mode", "Your to-do list stays out of the speech bubbles, and the Den and other settings windows are left out of the stream (you still see them).");
+        Kit.Text(sec, "Hide from screen sharing and recording", 9, muted: true);
+        Kit.Choice(sec, new List<(string, string)> { ("none", "Nothing"), ("private", "The Den and settings windows"), ("all", "Everything (only you see the pests)") },
+            Streaming.CapturePolicy, v => Set("capture_hide", v));          // streamer mode hides the private windows at least
+        Kit.Text(sec, "Left out of OBS's display capture, Zoom, Teams and Meet screen sharing, and screenshots, while it stays on your screen. \"Everything\" is for sharing your screen at work.", 8, muted: true, wrap: 340);
+        Kit.Text(sec, "During calls (camera or mic in use)", 9, muted: true);
+        Kit.Choice(sec, new List<(string, string)> { ("off", "Carry on as usual"), ("sound", "Fade the music and sounds"), ("all", "Quiet everything (music, sounds, bubbles)") },
+            Settings.Str("calls_calm", "sound"), v => Set("calls_calm", v));
+        Kit.Text(sec, "Windows notes which apps are using the camera or mic; only \"in use now or not\" is read. OBS and other streaming apps don't count as a call.", 8, muted: true, wrap: 340);
+        var status = Kit.Text(sec, "", 8, true, color: Look.T.Accent);
+        refreshers.Add(() => status.Text = app.Stream.InCall ? "In a call now." : "");
+
+        Kit.Text(sec, "Twitch chat", 10, true);
+        var tr = Kit.Row(sec, 6);
+        var ch = Kit.Entry(tr, Settings.Str("twitch_channel", ""), "your channel name", 200);
+        ch.TextSubmitted += t => { Settings.Set("twitch_channel", t.Trim()); Settings.Save(); };
+        ch.FocusExited += () => { if (ch.Text.Trim() != Settings.Str("twitch_channel", "")) { Settings.Set("twitch_channel", ch.Text.Trim()); Settings.Save(); } };
+        Kit.Toggle(sec, "Let chat play", Settings.Bool("twitch_on"), on => { Settings.Set("twitch_channel", ch.Text.Trim()); Set("twitch_on", on); },
+            "Viewers type a command and the pests react. Chat is only read (no sign-in, nothing is posted), with cooldowns so a busy chat can't take over.", 300);
+        foreach (var (cmd, text) in new[] { ("pet", "Pets a pest."), ("feed", "Drops a snack (a gift, not from your stash)."), ("crows", "Calls a murder of crows, every 5 minutes at most."), ("vibe", "Moves the music on, once a minute at most.") })
+        {
+            var cmds = Settings.Obj("twitch_commands");
+            Kit.Toggle(sec, "!" + cmd, cmds[cmd]?.GetValue<bool>() ?? true, on => { Settings.Obj("twitch_commands")[cmd] = on; Settings.Save(); }, text, 300);
+        }
+        var chat = Kit.Text(sec, "", 8, muted: true, wrap: 340);
+        refreshers.Add(() => chat.Text = app.Stream.Chat is { } c ? $"#{c.Channel}: {c.State}" + (c.Seen > 0 ? $", {c.Seen} messages seen, {c.Commands} commands" : "") : "");
+        Kit.Text(sec, "To put the pests on stream as their own layer: in OBS, add a Game Capture of \"Desktop Pests overlay\" with Allow Transparency on (and choose \"Everything\" above so the display capture doesn't show them twice). The music is made live on your PC, not recorded songs.", 8, muted: true, wrap: 340);
+    }
+
     Control PageSettings()
     {
         var sc = Scroll(out var inner);
@@ -1021,6 +1054,7 @@ public sealed class PestDen
             v => Callable.From(() => app.SetAppearance(v)).CallDeferred());
         Segmented(sec, "Art style (the whole app follows it)", ArtFiles.Styles, Settings.Str("style"), v => Callable.From(() => app.SetStyle(v)).CallDeferred());
         Segmented(sec, "Size", new[] { ("small", "Small"), ("medium", "Medium"), ("large", "Large") }, Settings.Str("size"), v => app.SetSize(v));
+        StreamingSection(right);
         sec = Section(left, "Your pests");
         Toggle(sec, "chatty", "Speech bubbles");
         Toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.");

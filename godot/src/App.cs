@@ -31,6 +31,7 @@ public sealed class App
     public readonly List<Snack> Snacks = new();
     public TrashCan Can;
     public MusicDock Dock;
+    public Streaming Stream;
     public Forecast Weather;
     public WeatherFx Sky;
     public readonly InputWatcher Watcher = new();
@@ -86,6 +87,7 @@ public sealed class App
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
         Dock = new MusicDock(this);
+        Stream = new Streaming(this);
         Can.PlaceDefault(Settings.IsNull("can_x") ? null : Settings.Num("can_x"));
         SnoozeTag = new SnoozeTag(this);
         CatchUpNeeds();
@@ -111,7 +113,7 @@ public sealed class App
     public List<Critter> AvailableCritters() => Critters.Values.Where(c => c.ShySince == null && !c.Dragging && c.Departing == null).ToList();
     public Critter NearestToPointer(List<Critter> cands) => cands.OrderBy(c => c.Center().DistanceTo(ptr ?? Vector2.Zero)).First();
 
-    public bool Quiet() => Settings.Bool("calm") || (Settings.Bool("pomodoro_enabled") && Settings.Bool("pomo_quiet") && Pomo.Focusing());
+    public bool Quiet() => Settings.Bool("calm") || (Stream?.CallQuietAll ?? false) || (Settings.Bool("pomodoro_enabled") && Settings.Bool("pomo_quiet") && Pomo.Focusing());
 
     // ---- monitors
     void ReadMonitors()
@@ -478,10 +480,13 @@ public sealed class App
         return got;
     }
 
-    public Snack DropSnack(string item, float x, float y)
+    public Snack DropSnack(string item, float x, float y, bool gift = false)
     {
-        if (InvCount(item) <= 0) return null;
-        Inventory()[item] = InvCount(item) - 1;
+        if (!gift)                                   // a viewer's gift doesn't come out of your stash
+        {
+            if (InvCount(item) <= 0) return null;
+            Inventory()[item] = InvCount(item) - 1;
+        }
         Settings.Save();
         var sn = new Snack(this, item, x, y);
         Snacks.Add(sn);
@@ -865,6 +870,7 @@ public sealed class App
         Guard("quit: badge", () => Pomo.Badge.Show(false));
         Guard("quit: music", Music.Stop);
         Guard("quit: sounds", Sfx.Stop);
+        Guard("quit: chat", Stream.Stop);
         Guard("quit: crows", () => DisperseMurder());
         var leaving = Critters.Values.Where(c => !(c.Hidden && c.State == "offscreen") && c.ShySince == null).ToList();
         int left = leaving.Count;
@@ -935,6 +941,7 @@ public sealed class App
             Guard("music", () => Music.Tick(dt));
             Guard("sounds", Sfx.Tick);
             Guard("music dock", Dock.Update);
+            Guard("streaming", () => Stream.Tick(now));
             return;
         }
         if (Snoozing) Unsnooze();
@@ -972,6 +979,7 @@ public sealed class App
         Guard("input", () => InputReactions(now, px, py));
         Guard("can", () => Can.Update(dt));
         Guard("music dock", Dock.Update);
+        Guard("streaming", () => Stream.Tick(now));
         Guard("snacks", () => { foreach (var sn in Snacks.ToList()) sn.Update(dt); });
         Guard("layers", () => LayerUpkeep(now));
         if (canBubble != null && canBubble.Until > 0) canBubble.Follow(Can.Cx, Can.Y + 4 * Can.S.Scale, Can.Area);

@@ -822,7 +822,8 @@ public sealed class Music
             if (got > 0)
             {
                 MixTransition(buf, got);
-                float target = Muted ? 0 : 1, step = 1f / (0.25f * Rate);
+                bool call = app.Stream?.CallQuietSound ?? false;
+                float target = Muted ? 0 : call ? 0 : 1, step = 1f / ((call ? 1.5f : 0.25f) * Rate);     // a call: a slower fade
                 float pk = 0;
                 for (int i = 0; i < got; i++)
                 {

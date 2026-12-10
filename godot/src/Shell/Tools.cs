@@ -66,7 +66,7 @@ public sealed class Reminders
             if (open.Count > 0 && !app.Pomo.Focusing())
             {
                 string task = Todo.Short(Rng.Pick(open));
-                Queue("todo_nag", Nag, s => s.Replace("{task}", task));
+                Queue("todo_nag", Nag, s => s.Replace("{task}", Streaming.Task(task)));
             }
         }
         foreach (var item in pending.ToList())
@@ -366,7 +366,7 @@ public sealed class Todo
         {
             app.EarnSnack(reason: "todo");
             string task = Short(Items[idx].Text);
-            app.Cheer(Rng.Pick(DoneLines).Replace("{task}", task));
+            app.Cheer(Rng.Pick(DoneLines).Replace("{task}", Streaming.Task(task)));
         }
     }
 

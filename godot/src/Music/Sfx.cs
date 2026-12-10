@@ -40,7 +40,7 @@ public sealed class Sfx
     /// <summary>Play a sound coming from screen x (null: the middle).</summary>
     public void Play(string kind, float? x = null)
     {
-        if (!Kinds.TryGetValue(kind, out var k) || !On(k.group) || app.Snoozed() || app.Quitting) return;
+        if (!Kinds.TryGetValue(kind, out var k) || !On(k.group) || app.Snoozed() || app.Quitting || (app.Stream?.CallQuietSound ?? false)) return;
         double now = Clock.Now;
         if (lastPlayed.TryGetValue(kind, out var t) && now - t < k.gap) return;
         lastPlayed[kind] = now;
@@ -120,7 +120,7 @@ public sealed class Sfx
         if (now - airChecked < 0.1) return;
         airChecked = now;
         rainT = windT = 0;
-        if (!Settings.Bool("sfx") || !Settings.Bool("sfx_weather") || app.Snoozed() || app.Quitting) return;
+        if (!Settings.Bool("sfx") || !Settings.Bool("sfx_weather") || app.Snoozed() || app.Quitting || (app.Stream?.CallQuietSound ?? false)) return;
         var wx = app.Weather.Now();
         var air = app.Sky.Sky.Air();
         if (wx == null || air is not var (amount, w, g)) return;
