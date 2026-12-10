@@ -50,8 +50,11 @@ public sealed class Overlay
             Win32.SetLayeredWindowAttributes(Hwnd, 0, 255, Win32.LWA_ALPHA);
             Place();
             SetTopmost(Settings.Bool("topmost"));
+            if (TouchCatcher.Wanted()) Touch = new TouchCatcher(this);
         }
     }
+
+    public TouchCatcher Touch;
 
     Node2D Layer(string name, int z)
     {
@@ -111,7 +114,7 @@ public sealed class Overlay
             Win32.SetWindowPos(Hwnd, on ? Win32.HWND_TOPMOST : Win32.HWND_NOTOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
     }
 
-    public void Free() => Win.QueueFree();
+    public void Free() { Touch?.Free(); Touch = null; Win.QueueFree(); }
 }
 
 /// <summary>Clicks on an overlay go to whatever of ours is under the pointer.</summary>
@@ -301,6 +304,7 @@ public sealed class Overlays
         Thing hover = menuOpen ? null : TopAt(cursor);
         foreach (var o in List)
             o.SetClickable(Pressed != null ? o == Pressed.Ov || o.Area.Contains(cursor.X, cursor.Y) : hover != null && hover.Ov == o);
+        foreach (var o in List) o.Touch?.Update(Things, menuOpen);
         if (Pressed != null)
         {
             if (cursor.DistanceTo(lastMotion) > 0.5f)

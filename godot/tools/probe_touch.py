@@ -70,7 +70,9 @@ def away():
     time.sleep(0.4)
 
 app, st, env, appdata = launch("touch", {"pests": ["jimothy"], "topmost": True, "weather": "off", "sfx": False}, user=list(sys.argv[2:]))
-info = {"step": "touch", "alive": app.poll() is None, "digitizer": u.GetSystemMetrics(94), "injection": bool(inited)}
+info = {"step": "touch", "alive": app.poll() is None, "digitizer": u.GetSystemMetrics(94), "injection": bool(inited),
+        "overlays": status(st).get("overlays")}
+print("overlays", json.dumps(info["overlays"]), flush=True)
 
 def trial(name, fn):
     away()
@@ -95,7 +97,16 @@ trial("tap_2_right_after", lambda x, y: tap(x, y))
 trial("tap_3", lambda x, y: tap(x, y))
 trial("press_and_hold", lambda x, y: tap(x, y, hold=1.6))
 trial("touch_drag_up", lambda x, y: touch_drag(x, y, x, y - 250))
+trial("mouse_click_after", lambda x, y: click(x, y))
+trial("mouse_drag_after", lambda x, y: drag(x, y, x, y - 250))
 shot("touch-end", ImageGrab.grab().convert("RGB"))
+# the touch layer must leave everything else clickable: a tap and a click on the probe's own window
+x, y, w, h = TW
+for name, fn in (("tap_on_target_window", lambda: tap(x + w // 2, y + h // 2)), ("click_on_target_window", lambda: click(x + w // 2, y + h // 2))):
+    if os.path.exists(clicks): os.remove(clicks)
+    away(); fn(); time.sleep(0.8)
+    info[name] = os.path.exists(clicks)
+    print(name, info[name], flush=True)
 info["log"] = tail("touch")[-600:]
 report(info)
 app.kill()

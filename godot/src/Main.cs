@@ -174,7 +174,7 @@ public partial class Main : Node2D
                     ["rect"] = Win32.IsWindows && Win32.GetWindowRect(ov.Hwnd, out var rr) ? new[] { rr.Left, rr.Top, rr.Right, rr.Bottom } : null,
                     ["area"] = new[] { ov.Area.L, ov.Area.T, ov.Area.R, ov.Area.B },
                     ["origin"] = new[] { ov.Origin.X, ov.Origin.Y },
-                    ["clickable"] = ov.Clickable,
+                    ["clickable"] = ov.Clickable, ["touch"] = ov.Touch == null ? null : ov.Touch.HasShape,
                     ["exstyle"] = Win32.IsWindows ? Win32.GetExStyle(ov.Hwnd) : 0,
                     ["hwnd"] = (long)ov.Hwnd,
                 }).ToList(),
