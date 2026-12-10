@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-rc20
+
+- **Typing along is tidier.** Each keystroke is now one quick tap (paw or beak down, then back up) instead of a
+  flicker on every key press *and* release, and pests put the laptop away about a second and a half after you stop.
+- **No more typing along with your mouse.** Tiny mouse movements (a hand resting on it), scrolling, and moving the
+  mouse against the edge of the screen were being mistaken for typing, which kept pests typing long after you'd
+  stopped. Desktop Pests now also listens to the mouse directly (mouse only), so anything the mouse did never counts
+  as a keystroke. Still no keyboard hooks, and it still never knows which keys you press. Checked on real Windows
+  desktops with simulated mouse jiggling, scrolling and typing.
+
 ## 1.0.0-rc19
 
 - **Send everyone home** in one click, from the right-click menu, the tray menu or the Pest Den. The same spot then

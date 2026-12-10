@@ -150,7 +150,7 @@ fullscreen app waits until you're back.
 
 Desktop Pests collects nothing. To type along with you and count active time, it notices *that* you
 pressed a key or clicked (Windows' "time of last input" and whether a mouse button is down) -- never which key,
-and it installs no keyboard hooks. Activity stats are counts only and stay on your computer. For the weather to land on your windows it looks at where windows are on the
+and it installs no keyboard hooks. (To tell typing from mouse use it also listens to the mouse itself.) Activity stats are counts only and stay on your computer. For the weather to land on your windows it looks at where windows are on the
 screen -- never their titles, contents or screenshots. It only goes online if you set **Weather** to *My location*: then it asks
 [Open-Meteo](https://open-meteo.com) for the current weather at the town you picked, about every 30 minutes.
 Only that town's rough coordinates are sent (rounded to about 1 km). The fixed weather moods (*Always rainy*
