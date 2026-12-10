@@ -8,16 +8,36 @@ particles, and C# for both the Windows calls the app needs and the music engine.
 
 ## How it works
 
-- One borderless, transparent window covers the main monitor's work area (everything but the taskbar). Pests,
-  the can and the weather all draw into it.
-- Clicks pass through it to your windows (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), except while the cursor is on a
-  pest's visible pixels or one is being carried: then the overlay takes the click. That switch happens every frame.
-  (Godot's own "mouse passthrough" can't do this on Windows: it only passes clicks within the app, or clips drawing.)
-- The rain is simulated in C# and drawn as one instanced mesh, so 10,000 drops cost well under a millisecond.
-  Every frame the app reads where the windows are (positions only, never titles or contents) and builds a "roof
-  map", so rain lands on a window's top edge, even while you drag it.
-- Default renderer: Compatibility (OpenGL, falling back to ANGLE/Direct3D). It's the lightest for an always-on
-  app. D3D12 (Mobile / Forward+) also works.
+- **One overlay window per monitor**, covering its work area (everything but the taskbar): pests, the can, snacks,
+  speech bubbles, the timer badge and the mossy taskbar draw into it. The main Godot window is only an anchor
+  (1x1, off screen, out of the taskbar).
+- Clicks pass through the overlays to your windows (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), except while the cursor
+  is on something of ours (a pest's visible pixels, the can, a bubble, the badge) or a drag is under way. That
+  switch happens every frame. (Godot's own "mouse passthrough" can't do this on Windows.)
+- **Weather has windows of its own** (one per monitor, always click-through), so it can sit over your windows
+  ("In front of everything" with the weather in front) or only on the desktop, behind the pests, with holes
+  over the desktop icons (a window region). The optional near-camera layer is a third, always-on-top window.
+  Particles are simulated in C# and drawn with one instanced mesh per texture. Rain, snow, leaves and petals
+  land on window tops (positions are read every frame, never titles or contents).
+- Everything works in Windows' own screen coordinates, like the Python version (Godot measures its window
+  positions from a different corner, which is only used to place our own windows).
+- **Settings** live in the same `%APPDATA%\DesktopPests\settings.json` (and `todo.json`, and picture pets in
+  `pets\`) as the Python version, so switching keeps your pests, snacks, notes and preferences. Both versions use
+  the same single-instance lock and tray window class: starting one while the other runs wakes the running one.
+- Default renderer: Compatibility (OpenGL via ANGLE/Direct3D), the lightest for an always-on app. D3D12 works too.
+
+## Code map
+
+| Folder | What's there |
+| --- | --- |
+| `src/App.cs` | the main loop, monitors, snooze, snacks and needs, murder, layering, toggles, quitting |
+| `src/Core` | settings (shared JSON), Windows calls |
+| `src/Gfx` | art loading (pixel and painted), overlays and click routing, speech bubbles, palettes |
+| `src/Pests` | a pest's whole behaviour (`Critter`), the can, needs and snacks, pets from a picture |
+| `src/Weather` | the forecast (Open-Meteo), the weather effects, the sprite batcher |
+| `src/Shell` | tray icon and single instance, input watcher and stats, Recycle Bin names, desktop icon positions, reminders, focus timer, to-do |
+| `src/Ui` | the right-click menu, the Pest Den, splash, setup, about, location, the UI kit |
+| `src/Music` | the Ambient Machine engine (a line-for-line port, bit-exact with the JS original) and how the desktop drives it |
 
 ## Open it in the Godot editor
 
@@ -30,33 +50,35 @@ particles, and C# for both the Windows calls the app needs and the music engine.
 
 ## Build and run
 
+    python godot/tools/sync_art.py                                  # copy the art from pets/ (pixel + painted)
     dotnet build godot/DesktopPests.csproj
     Godot_v4.7.2-stable_mono_win64.exe --path godot                 # run
-    Godot_v4.7.2-stable_mono_win64.exe --path godot -- --rain=2     # a downpour
 
-Test switches (after `--`): `--status=file.json` (writes state twice a second), `--quit-after=SECONDS`,
-`--fake-window=x,y,w,h` (a pretend window for runs without Windows), `--shot=file.png`, `--pest-x=X`,
-`--no-layered`.
+Test switches (after `--`): `--status=file.json` (a JSON report twice a second), `--quit-after=SECONDS`,
+`--no-splash`, `--no-intro`, `--weather=rain|snow|blizzard|fog|...`, `--pests=jimothy,crow`,
+`--fake-window=x,y,w,h` (a pretend window for the weather, on machines without real ones),
+`--open=den:TAB|menu|about|place`, `--shot=file.png` with `--shot-at=SECONDS` (saves every window).
+Point `APPDATA` somewhere else to run with a separate settings folder.
 
-Art comes from the shared `pets/` folder: `python godot/tools/sync_art.py`.
-
-The **Godot probe** workflow builds it and checks it on Windows 11 / Server 2025 and Server 2022 under four
-renderers: transparency, click-through, rain on windows, the pest menu, dragging.
+The **Godot probe** workflow checks it on a real Windows desktop: click-through, rain stopping on a window, the
+pest menu, dragging, the tray icon, music, a second copy waking the first, behind-windows snow with the Den open,
+and the D3D12 renderer. **Godot build** exports `DesktopPests.exe` and uploads a zip.
 
 ## Porting plan
 
-- [x] **1. Foundation:** transparent click-through overlay, Jimothy walking/dragging/falling, GPU rain on windows,
-  Windows CI with screenshots.
-- [ ] **2. Pests and the can:** all pests and art styles, the full behaviour set (dig, hide, nap, peek, birds
-  flying and perching, typing along, needs, snacks), speech bubbles, the trash can and containers, multi-monitor,
-  behind-windows mode, full-screen ducking.
-- [ ] **3. Shell:** tray icon (Godot `StatusIndicator`), single instance, start with Windows, splash, the
-  right-click menu, settings storage (reads the Python version's settings.json so nothing is lost).
-- [ ] **4. Pest Den:** the window with Pests, Snacks, Tools, Weather, Stats and Settings, in Godot UI with the same
-  light and dark themes.
-- [ ] **5. Weather:** live forecast, all moods, snow, fog, wind, frost, night sky, near-camera layer, window water,
-  shelter, now with real transparency and shaders.
-- [ ] **6. Music:** the Ambient Machine engine ported to C# (`AudioStreamGenerator`), driven by weather, time of day
-  and activity, checked sample-for-sample against the JavaScript engine.
-- [ ] **7. Ship:** export to a single .exe in CI, MSIX package for the Microsoft Store, migration from the Python
-  version.
+- [x] **1. Foundation:** transparent click-through overlay, GPU particles, Windows CI with screenshots.
+- [x] **2. Pests and the can:** all eight pests in pixel and painted art, the full behaviour set (dig, hide, nap,
+  peek, play dead, hunt, birds flying and perching, typing along, needs, snacks, shelter from the rain, fire),
+  speech bubbles, the can / dumpster / wheelie bin, Commit Murder, multi-monitor travel, behind-windows mode,
+  full-screen ducking, pets from a picture.
+- [x] **3. Shell:** tray icon with notifications, single instance, start with Windows, splash, first-run setup,
+  the right-click menu, snooze, reminders, focus timer and badge, to-do, sticky note, activity stats, shared
+  settings.
+- [x] **4. Pest Den:** Pests, Snacks (drag one onto the desktop), Tools, Weather, Stats and Settings, in Cozy /
+  Warm palettes, light and dark.
+- [x] **5. Weather:** live forecast and every mood; rain (streaks or drops, four depths, curtains, splashes,
+  ripples, drops on the glass), hail, snow (piles on the taskbar and windows, shaken off when you move one), fog,
+  clouds, wind, leaves, petals, frost, the near-camera layer, water and drips on windows, pests sheltering under
+  windows, the mossy taskbar. (Sky extras such as rainbows, stars and the moon are left out for now.)
+- [x] **6. Music:** the Ambient Machine engine in C#, driven by weather, time of day and activity.
+- [ ] **7. Ship:** Cyberpunk art (being redesigned), MSIX package for the Microsoft Store.
