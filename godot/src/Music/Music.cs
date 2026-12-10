@@ -46,7 +46,7 @@ public sealed class Music
     /// <summary>The choices for the Style menu: follow the weather, or one of AMELIA's palettes.</summary>
     public List<(string id, string label)> StyleChoices()
     {
-        var o = new List<(string, string)> { ("weather", "Follow the weather") };
+        var o = new List<(string, string)>();              // "Follow the weather" is its own switch (Feel), not a style
         if (AmeliaLib.Available)
             for (int i = 0; i < AmeliaLib.amelia_palette_count(); i++) o.Add((i.ToString(), AmeliaLib.PaletteName(i)));
         else
@@ -123,6 +123,37 @@ public sealed class Music
             else if (cur > i) { Settings.Set("music_style", "u:" + (cur - 1)); appliedPreset = "u:" + (cur - 1); }
         }
         Settings.Save();
+    }
+
+    /// <summary>Is the weather choosing the palette (and shaping the sound)? The one "Follow the weather" switch.</summary>
+    public bool FollowsWeather => BaseStyle() == "weather";
+
+    /// <summary>The "Follow the weather" switch: on hands the palette to the sky; off goes back to the last palette
+    /// you picked yourself.</summary>
+    public void SetFollowWeather(bool on)
+    {
+        if (on) Settings.Set("music_style", "weather");
+        else Settings.Set("music_style", Settings.Str("music_last_style", "4") is var s && s != "weather" ? s : "4");
+        Settings.Save();
+        Apply();
+    }
+
+    /// <summary>A palette or preset chosen from the Style menu (this stops following the weather).</summary>
+    public void SetStyle(string id)
+    {
+        Settings.Set("music_style", id);
+        if (id != "weather") Settings.Set("music_last_style", id);
+        Settings.Save();
+        Apply();
+    }
+
+    /// <summary>What the Style menu should show as chosen: the style, or while following the weather, its pick.</summary>
+    public string StyleShown()
+    {
+        string st = Settings.Str("music_style", "weather");
+        if (st != "weather") return st;
+        if (appliedStyle is { } a && a.StartsWith("w:") && AmeliaLib.Available) return PaletteIndex(a[2..]).ToString();
+        return "";
     }
 
     /// <summary>The compositions (AMELIA's STYLE button), to play over any palette's sounds.</summary>
@@ -272,7 +303,7 @@ public sealed class Music
         Exec($"set echo.lvl {F(Math.Min(1, 0.45 * k))}");
         Exec($"set chorus.lvl {F(Math.Min(1, 0.35 * k))}");
         // the beat styles get busier while you work (instead of drifting by themselves)
-        if (Settings.Bool("music_follows")) Exec("route 8 in4 energy 0.2 0.9");
+        if (Settings.Bool("music_typing")) Exec("route 8 in4 energy 0.2 0.9");
         else Exec("route 8 driftB energy 0.25 0.85");
         ApplyVoices(afterPalette: false);
         AmeliaLib.Output();
@@ -364,14 +395,14 @@ public sealed class Music
         nextRoom = now + 2;
         float t = 20, rh = 50;
         var wx = app.Weather.Now();
-        if (Settings.Bool("music_follows") && wx != null)
+        if (FollowsWeather && wx != null)
         {
             t = (float)(wx.Temp ?? (wx.Kind == "snow" ? -2 : wx.Hot ? 32 : wx.Wet ? 13 : wx.Kind == "fog" ? 10 : 20));
             rh = wx.Wet ? 90 : wx.Kind == "fog" ? 95 : wx.Kind == "snow" ? 80 : wx.Kind == "cloudy" ? 65 : wx.Hot ? 30 : 45;
             if (wx.Night) t -= 2;
         }
         AmeliaLib.amelia_room(t, rh);
-        if (Settings.Bool("music_follows"))
+        if (Settings.Bool("music_typing"))
         {
             var w = app.Watcher;
             double idle = w.Idle(now);
@@ -419,7 +450,7 @@ public sealed class Music
     void DriveClassic(AmbientEngine.Env e)
     {
         var wx = app.Weather.Now();
-        bool follows = Settings.Bool("music_follows");
+        bool follows = FollowsWeather;
         var now = DateTime.Now;
         double hour = now.Hour + now.Minute / 60.0;
         double day = follows ? Math.Clamp(Math.Sin((hour - 6) / 14 * Math.PI), 0, 1) : 0.55;
@@ -431,7 +462,7 @@ public sealed class Music
         e.Air = follows && wx != null && (wx.Wet || wx.Kind == "fog") ? 0.75 : 0.4;
         var w = app.Watcher;
         double t = Clock.Now, idle = w.Idle(t);
-        e.Motion = follows ? (w.Typing(t) ? 0.85 : idle < 5 ? 0.55 : idle < 60 ? 0.35 : 0.12) : 0.3;
+        e.Motion = Settings.Bool("music_typing") ? (w.Typing(t) ? 0.85 : idle < 5 ? 0.55 : idle < 60 ? 0.35 : 0.12) : 0.3;
         e.Orient = follows && wx != null ? (wx.Wet || wx.Kind == "snow" ? 1 : wx.Windy ? 2 : 0) : 0;
     }
 
@@ -569,11 +600,9 @@ public sealed class Music
     public string StepStyle(int dir)
     {
         var ch = StyleChoices();
-        int i = ch.FindIndex(c => c.id == Settings.Str("music_style", "weather"));
-        i = ((i < 0 ? 0 : i) + dir + ch.Count) % ch.Count;
-        Settings.Set("music_style", ch[i].id);
-        Settings.Save();
-        Apply();
+        int i = ch.FindIndex(c => c.id == StyleShown());
+        i = i < 0 ? (dir > 0 ? 0 : ch.Count - 1) : (i + dir + ch.Count) % ch.Count;
+        SetStyle(ch[i].id);
         return ch[i].label;
     }
 

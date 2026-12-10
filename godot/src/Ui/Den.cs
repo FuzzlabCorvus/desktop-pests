@@ -744,7 +744,7 @@ public sealed class PestDen
         styleBox = new VBoxContainer();
         sec.AddChild(styleBox);
         RebuildStyle();
-        Kit.Text(sec, "Follow the weather picks a palette for the sky (rain, snow, fog, heat, night). The others are AMELIA's own: five ambient palettes and six beat styles (Groove, Adventure, Industrial, Epic, Glitch Hop, Lo-Fi).", 8, muted: true, wrap: 340);
+        Kit.Text(sec, "AMELIA's own palettes: five ambient ones and six beat styles (Groove, Adventure, Industrial, Epic, Glitch Hop, Lo-Fi), then your presets.", 8, muted: true, wrap: 340);
         var row = Kit.Row(sec, 6);
         Kit.Pill(row, "New piece", () => { app.Music.NewPiece(); Refresh(true); }, "primary", small: true);
         Kit.Pill(row, "Ring a bell", app.Music.Pet, "ghost", small: true);
@@ -759,7 +759,9 @@ public sealed class PestDen
         Kit.Slider(sec, "Tempo", 0.5, 1.5, 0.05, Settings.Num("music_tempo", 1), v => MusicSet("music_tempo", Math.Round(v, 2)), v => $"{v * 100:0}%");
         Kit.Slider(sec, "Space", 0, 1, 0.05, Settings.Num("music_space", 0.5), v => MusicSet("music_space", Math.Round(v, 2)),
             v => v < 0.05 ? "dry" : v > 0.95 ? "a wash" : Math.Abs(v - 0.5) < 0.03 ? "as designed" : $"{v * 100:0}%");
-        MusicToggle(sec, "music_follows", "Follow the weather and what you're doing", "Warmer weather is brighter and a little quicker, damp weather brings more reverb and rain or wind in the air, a change in the weather rings the bells, and the beats get busier while you type.");
+        Kit.Toggle(sec, "Follow the weather", app.Music.FollowsWeather, on => { app.Music.SetFollowWeather(on); RebuildStyle(); noteSaveAt = Clock.Now + 1; },
+            "The sky picks the palette (rain, snow, fog, heat, night), warmer weather is brighter and a little quicker, damp weather brings more reverb and rain or wind in the air, and a change in the weather rings the bells. Picking a style yourself turns this off.", 300);
+        MusicToggle(sec, "music_typing", "Busier while you type", "The beat styles pick up while you work and settle down when you stop.");
         MusicToggle(sec, "music_autoplay", "Let it change by itself", "Every minute or two: a new chord colour, a key change, a part resting.");
 
         sec = Section(right, "Sound effects");
@@ -790,9 +792,13 @@ public sealed class PestDen
     {
         if (styleBox == null || !GodotObject.IsInstanceValid(styleBox)) return;
         foreach (var c in styleBox.GetChildren()) c.QueueFree();
-        Kit.Choice(styleBox, app.Music.StyleChoices(), Settings.Str("music_style", "weather"), v =>
+        if (app.Music.FollowsWeather)
+            Kit.Text(styleBox, "The weather is choosing for now (Follow the weather, under Feel). Pick one to choose yourself.", 8, muted: true, wrap: 340);
+        Kit.Choice(styleBox, app.Music.StyleChoices(), app.Music.StyleShown(), v =>
         {
-            MusicSet("music_style", v);
+            app.Music.SetStyle(v);
+            noteSaveAt = Clock.Now + 1;
+            Callable.From(() => ShowTab("music")).CallDeferred();      // the Follow the weather switch and the hint change too
             if (voiceBox != null && GodotObject.IsInstanceValid(voiceBox)) { BuildVoice(voiceBox); RebuildPresetRow(); }   // a preset brings its own voices
         });
     }

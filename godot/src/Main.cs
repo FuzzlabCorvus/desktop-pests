@@ -78,6 +78,17 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "follow-test":         // tests: the one Follow the weather switch, the Style menu, the mixer's steps
+                    {
+                        string Snap() => $"style={Settings.Str("music_style")} follows={app.Music.FollowsWeather} shown={app.Music.StyleShown()} " +
+                                         $"menu has weather: {app.Music.StyleChoices().Any(c => c.id == "weather")} | {app.Music.ShortName()}";
+                        app.After(1, () => Event("start: " + Snap()));
+                        app.After(2, () => { app.Music.SetStyle("8"); Event("picked Epic: " + Snap()); });
+                        app.After(3, () => { app.Music.SetFollowWeather(true); Event("follow on: " + Snap()); });
+                        app.After(4, () => { app.Music.StepStyle(+1); Event("mixer next: " + Snap()); });
+                        app.After(5, () => { app.Music.SetFollowWeather(true); app.After(0.5, () => { app.Music.SetFollowWeather(false); Event("follow off again: " + Snap()); }); });
+                        break;
+                    }
                     case "preset-test":         // tests: save a preset, wander off, come back, delete it
                     {
                         string Snap() => $"style={Settings.Str("music_style")} compose={Settings.Str("music_compose")} tempo={Settings.Num("music_tempo", 1):0.##} " +
