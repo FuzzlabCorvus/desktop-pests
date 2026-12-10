@@ -6,7 +6,7 @@ import time
 import tkinter as tk
 
 from .theme import (BUBBLE)
-from .core import (IS_WIN, KEY, PREFS, make_overlay, overlay_hide, overlay_show, pets_dir)
+from .core import (IS_WIN, KEY, PREFS, make_overlay, overlay_hide, overlay_show, pest_dir)
 if IS_WIN:
     import ctypes
     from ctypes import wintypes
@@ -21,7 +21,7 @@ class Sprites:
     is used as-is. Any frame a style doesn't have falls back to the pixel-art frame."""
 
     def __init__(self, folder, scale, style="pixel"):
-        self.dir = os.path.join(pets_dir(), folder)
+        self.dir = pest_dir(folder)
         with open(os.path.join(self.dir, "pet.json"), encoding="utf-8") as f:
             self.meta = json.load(f)
         self.anims = self.meta["animations"]
@@ -32,14 +32,17 @@ class Sprites:
         if style is not None:
             self.style = style
         self.sdir, scales = None, None
-        if self.style != "pixel":
-            sd = os.path.join(self.dir, "styles", self.style)
+        # a style folder for the chosen style, or "_all" (a picture pet: the same frames in every style)
+        for st in ([self.style] if self.style != "pixel" else []) + ["_all"]:
+            sd = os.path.join(self.dir, "styles", st)
             try:
                 with open(os.path.join(sd, "style.json"), encoding="utf-8") as f:
                     scales = json.load(f).get("scales") or None
                 self.sdir = sd if scales else None
             except (OSError, ValueError):
                 self.sdir = None
+            if self.sdir:
+                break
         zoom = 1
         if self.sdir:
             divisors = [v for v in scales if scale % v == 0 and scale // v <= 3]
@@ -76,7 +79,7 @@ class Sprites:
     @staticmethod
     def species_name(pid):
         try:
-            with open(os.path.join(pets_dir(), pid, "pet.json"), encoding="utf-8") as f:
+            with open(os.path.join(pest_dir(pid), "pet.json"), encoding="utf-8") as f:
                 return json.load(f).get("name", pid.title())
         except (OSError, ValueError):
             return pid.title()

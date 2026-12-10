@@ -139,6 +139,19 @@ into a neon tube (cyan on left-facing edges, magenta on right-facing), adds scan
 keeps bright, saturated pixels (fire, eyes, screens) lit. Hand-made cyberpunk frames are welcome: commit them
 and stop running the script on that pest.
 
+## Typing along
+
+Each `pet.json` may have `"typing": {"frames": [a, b], "laptop": [x, bottom]}`: the two frames the pest swaps
+between on each keystroke, and where the tiny laptop goes (left edge and bottom row, in logical pixels, for
+the right-facing frames; the app mirrors it). The laptop itself is the `laptop` prop in `pets/_items/`. The
+raccoons have their own `type_0`/`type_1` poses; the others reuse existing frames.
+
+## Picture pets
+
+Made in the app (`pestkit/pictures.py`) and saved in the user's settings folder, not here. Their smooth frames
+live in `styles/_all/` (used for every art style); small pixel-art pictures use plain `frames/`. They have
+`"can": "none"`, so they never go in the trash.
+
 ## Snacks (`pets/_items/`)
 
 Made by `tools/make_items.py`. Each snack is a 12x12 logical-px sprite in three frames: `<item>_0` whole,

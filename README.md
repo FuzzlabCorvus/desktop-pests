@@ -42,10 +42,30 @@ To build the release yourself, double-click **build_exe.bat** (see `RELEASE_CHEC
 | Drag the trash can | Moves it (whoever's inside complains; a crow on the lid rides along) |
 | Right-click anything, or click the tray icon | The menu |
 | Drag a snack out of the Pest Den onto the desktop | Whoever wants it most runs over and eats it |
+| Type for a while | A pest or two pull out a tiny laptop and type along, tapping in time with your keys |
+| Click a lot | Nearby pests glance over (and someone may comment) |
+| Come back after a break | "welcome back!" |
+
+### Pets from a picture
+
+Pest Den > Pests > **Make a pet from a picture**. Pick a PNG (a see-through background works best; a plain
+white or green one is removed for you), name it, say whether it walks or flies and which way it faces. It gets
+idle, walk, run, hop, sleep, startle and drag animations (flying and pecking for birds) by squashing, stretching
+and tilting the picture, and it can type along too. Small pictures (64 px or less) stay crisp pixel art. Your
+pets are saved in `%APPDATA%\DesktopPests\pets\`, so updates never touch them; delete one from its card.
 
 ## The Pest Den
 
-Right-click > **Pest Den** (or the tray menu). Every pest gets a card: rename them, give them a personality
+Right-click > **Pest Den** (or the tray menu). It's the app's home window, and its look follows your art style
+(cozy cream for pixel art, warm for painted, neon for cyberpunk). Tabs:
+
+- **Pests**: a card per pest (below), plus **Make a pet from a picture**.
+- **Snacks**: your stash, how to earn more, and everyone's favourite.
+- **Tools**: the to-do list, a sticky note (pop it out to keep it on top) and the focus timer.
+- **Stats**: active time, typing time, about how many keystrokes and clicks today, and a chart of the week.
+- **Settings**: everything, applied as you change it.
+
+Every pest gets a card: rename them, give them a personality
 (Easygoing, Greedy, Sleepy, Chatty, Quiet or Adventurous), see their food, water and energy, and how fond of you
 they are. *Pet* and *Bring out / Send home* work from there too.
 
@@ -117,11 +137,14 @@ fullscreen app waits until you're back.
 
 ## Privacy
 
-Desktop Pests collects nothing. For the weather to land on your windows it looks at where windows are on the
+Desktop Pests collects nothing. To type along with you and count active time, it notices *that* you
+pressed a key or clicked (Windows' "time of last input" and whether a mouse button is down) -- never which key,
+and it installs no keyboard hooks. Activity stats are counts only and stay on your computer. For the weather to land on your windows it looks at where windows are on the
 screen -- never their titles, contents or screenshots. It only goes online if you set **Weather** to *My location*: then it asks
 [Open-Meteo](https://open-meteo.com) for the current weather at the town you picked, about every 30 minutes.
 Only that town's rough coordinates are sent (rounded to about 1 km). The fixed weather moods (*Always rainy*
-and so on) work offline. Settings, to-dos and an error log are stored in `%APPDATA%\DesktopPests\`.
+and so on) work offline. Settings, notes, to-dos, stats, pets you made from pictures and an error log are stored in
+`%APPDATA%\DesktopPests\`.
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
@@ -134,7 +157,10 @@ Untick *Start with Windows* if you turned it on, quit, delete the app folder, an
 ## Files
 
 ```
-desktop_pests.pyw        the app (pure Python + Tkinter, one file; VERSION / AUTHOR / ITCH_URL at the top)
+desktop_pests.pyw        starts the app (pure Python + Tkinter, nothing to install)
+pestkit/                 the app itself, split by job: core (settings, Win32 windows), theme (the look),
+                         activity, sprites, can, weather, needs, critter, tools, den (the Pest Den), pictures,
+                         ui, app. VERSION / AUTHOR / ITCH_URL are at the top of pestkit/core.py
 pets/<pest>/pet.json     name, behaviour, speeds, speech lines, animation list
 pets/<pest>/frames/      one PNG per frame: <name>_r.png and mirrored <name>_l.png
 pets/_trashcan/          the shared trash can, plus the app icon

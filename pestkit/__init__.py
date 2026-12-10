@@ -25,5 +25,6 @@ from .needs import *      # noqa: F401,F403
 from .critter import *    # noqa: F401,F403
 from .tools import *      # noqa: F401,F403
 from .den import *        # noqa: F401,F403
+from .pictures import *   # noqa: F401,F403
 from .ui import *         # noqa: F401,F403
 from .app import *        # noqa: F401,F403

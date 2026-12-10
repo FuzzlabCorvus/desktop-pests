@@ -5,7 +5,7 @@ import os
 import time
 import tkinter as tk
 
-from .core import DEFAULTS, KEY, make_overlay, pets_dir, save_settings
+from .core import DEFAULTS, KEY, make_overlay, pest_dir, save_settings, user_pets_dir
 from .theme import (Pill, ScrollArea, Segmented, Tabs, Toggle, bar, card, font, label, round_rect, style_window,
                     theme_for, title_font)
 from .weather import WEATHER_MODES
@@ -81,6 +81,15 @@ class PestDen:
             self.win.destroy()
         self.win = None
 
+    def rebuild(self, tab=None):
+        """Pests were added or removed: rebuild the window (if it's open), on the same tab."""
+        if self.win is not None and self.win.winfo_exists():
+            geo = self.win.geometry()
+            keep = tab or self.tab
+            self.close()
+            self.open(keep)
+            self.win.geometry(geo)
+
     def restyle(self):
         """The art style changed: rebuild in the new look, on the same tab."""
         if self.win is not None and self.win.winfo_exists():
@@ -104,7 +113,7 @@ class PestDen:
 
     def portrait(self, pid, zoom=2):
         style = self.app.settings["style"]
-        base = self.app.pest_dir(pid) if hasattr(self.app, "pest_dir") else os.path.join(pets_dir(), pid)
+        base = pest_dir(pid)
         for st in (style, "_all"):
             sd = os.path.join(base, "styles", st, "frames", str(zoom), "idle_0_r.png")
             if (st == "_all" or style != "pixel") and os.path.exists(sd):
@@ -135,9 +144,9 @@ class PestDen:
         add.configure(highlightbackground=T["line"])
         add.grid(row=len(pids) // 2, column=len(pids) % 2, sticky="nsew", padx=6, pady=6)
         label(add, T, "+  Make a pet from a picture", 11, "bold").pack(anchor="w")
-        label(add, T, "Any PNG with a see-through background: a drawing, a sticker, your own pixel art.\n"
+        label(add, T, "Any PNG with a see-through background: a drawing, a sticker, your own pixel art. "
                       "It gets idle, walk, hop, sleep and drag animations automatically.", 9, muted=True,
-              justify="left").pack(anchor="w", pady=(2, 8))
+              justify="left", wraplength=380, anchor="w").pack(anchor="w", fill="x", pady=(2, 8))
         Pill(add, T, "Choose a picture...", command=self.add_pet, kind="primary", bg=T["bg"]).pack(anchor="w")
         return sa
 
@@ -182,6 +191,9 @@ class PestDen:
         status.pack(side="left")
         out = Pill(foot, T, "Send home", command=lambda p=pid: self.toggle_out(p), small=True, width=92)
         out.pack(side="right")
+        if os.path.dirname(pest_dir(pid)) == user_pets_dir():           # one you made: it can be deleted
+            Pill(foot, T, "Delete", command=lambda p=pid: self.delete_pet(p), small=True,
+                 kind="ghost").pack(side="right")
         Pill(foot, T, "Pet", command=lambda p=pid: self.pet(p), small=True, kind="ghost").pack(side="right", padx=6)
         self.rows[pid] = {"bars": bars, "status": status, "out": out, "sub": sub}
 
@@ -231,6 +243,10 @@ class PestDen:
         c = self.app.critters.get(pid)
         if c is not None and not c.departing:
             c.petted()
+
+    def delete_pet(self, pid):
+        from .pictures import delete_picture_pet
+        delete_picture_pet(self.app, pid, parent=self.win)
 
     def add_pet(self):
         wiz = getattr(self.app, "picture_wizard", None)

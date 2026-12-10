@@ -13,7 +13,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc15"
+VERSION = "1.0.0-rc16"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -41,13 +41,31 @@ def pets_dir():
     return os.path.join(resource_dir(), "pets")
 
 
+def user_pets_dir():
+    """Pets you made yourself (from a picture) live next to your settings, so updates never touch them."""
+    d = os.path.join(os.path.dirname(settings_path()), "pets")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def pest_dir(folder):
+    """A pest's folder: one of yours if there is one by that name, otherwise the built-in one."""
+    mine = os.path.join(user_pets_dir(), folder)
+    if os.path.exists(os.path.join(mine, "pet.json")):
+        return mine
+    return os.path.join(pets_dir(), folder)
+
+
 def available_styles():
-    """[(id, label)] -- "pixel" plus any style folder found under pets/*/styles/."""
+    """[(id, label)] -- "pixel" plus any style folder found under pets/*/styles/ ("_all" is a picture pet's
+    one-size-fits-every-style frames, not a style)."""
     found = {}
     for d in os.listdir(pets_dir()):
         sd = os.path.join(pets_dir(), d, "styles")
         if os.path.isdir(sd):
             for st in os.listdir(sd):
+                if st.startswith("_"):
+                    continue
                 meta = os.path.join(sd, st, "style.json")
                 if os.path.exists(meta) and st not in found:
                     try:
@@ -59,12 +77,20 @@ def available_styles():
 
 
 def available_pests():
+    """The built-in pests, then yours."""
     out = []
     for d in sorted(os.listdir(pets_dir())):
         if not d.startswith("_") and os.path.exists(os.path.join(pets_dir(), d, "pet.json")):
             out.append(d)
     order = ["jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull"]
-    return sorted(out, key=lambda d: (order.index(d) if d in order else 99, d))
+    out = sorted(out, key=lambda d: (order.index(d) if d in order else 99, d))
+    try:
+        mine = sorted(d for d in os.listdir(user_pets_dir())
+                      if not d.startswith(("_", ".")) and d not in out and
+                      os.path.exists(os.path.join(user_pets_dir(), d, "pet.json")))
+    except OSError:
+        mine = []
+    return out + mine
 
 
 def settings_path():

@@ -56,6 +56,12 @@
 - [ ] Finish a to-do and a Pomodoro, and click a hydration reminder: the snack counts go up.
 - [ ] Rename a pest and change their personality; restart the app: both stick, and the bars carry on where
       they were. Quit with a snack lying on the taskbar: it's back in the stash next time.
+- [ ] Type in Notepad for 20 seconds: a pest starts typing on its laptop, tapping roughly in time; it stops a few
+      seconds after you do. Antivirus shows no warning. Settings > *React to typing and clicks* off: they don't.
+- [ ] Stats tab: active and typing time go up while you work; clicks count.
+- [ ] Pest Den in each art style: tabs, toggles and buttons look right; cyberpunk gets a dark title bar.
+- [ ] Make a pet from a picture (a PNG with transparency, one with a white background, and a tiny pixel-art one):
+      it appears, walks, hops, sleeps, can be dragged, types along. Restart: it's still there. Delete it.
 - [ ] Art style Cyberpunk at every size, including the largest (zoomed from size 3): edges look clean.
 
 ## itch.io page

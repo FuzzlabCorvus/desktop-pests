@@ -8,7 +8,7 @@ import sys
 import time
 import tkinter as tk
 
-from .core import (APP_NAME, resource_dir, IS_WIN, PREFS, SIZES, TICK_MS, TrashIntel, _EMBED, all_work_areas,
+from .core import (APP_NAME, resource_dir, pest_dir, IS_WIN, PREFS, SIZES, TICK_MS, TrashIntel, _EMBED, all_work_areas,
     available_pests, available_styles, embed_behind_icons, embed_offset, fullscreen_monitor, is_embedded,
     load_settings, log_error, make_overlay, overlay_hwnd, pets_dir, save_settings, stack_on_desktop, unembed)
 from .sprites import (Bubble, Sprites)
@@ -20,6 +20,7 @@ from .activity import (ActivityStats, InputWatcher)
 from .critter import (CLICK_LINES, Critter, WELCOME_LINES)
 from .tools import (Pomodoro, Reminders, Todo)
 from .den import (PestDen)
+from .pictures import (PictureWizard)
 from .theme import (apply_bubble_style)
 from .ui import (AboutWindow, SettingsWindow, SetupWindow, Tray)
 if IS_WIN:
@@ -59,7 +60,7 @@ class App:
         self.names = {}
         for pid in self.available:
             try:
-                with open(os.path.join(pets_dir(), pid, "pet.json"), encoding="utf-8") as f:
+                with open(os.path.join(pest_dir(pid), "pet.json"), encoding="utf-8") as f:
                     self.names[pid] = json.load(f).get("name", pid.title())
             except Exception:
                 self.names[pid] = pid.title()
@@ -72,6 +73,7 @@ class App:
         self.load_items()
         self.snacks = []
         self.den = PestDen(self)
+        self.picture_wizard = PictureWizard(self)
         self.catch_up_needs()
         self.critters = {}
         self.flock = []             # temporary crows from Commit Murder
@@ -835,6 +837,34 @@ class App:
         save_settings(self.settings)
         if not staying:
             self.root.after(2500, self.all_gone_notice)
+
+    # ---- pets made from a picture
+    def pest_added(self, pid):
+        """A new pest folder appeared (made in the Pest Den): list it, bring it out, show it in the Den."""
+        self.available = available_pests()
+        try:
+            with open(os.path.join(pest_dir(pid), "pet.json"), encoding="utf-8") as f:
+                self.names[pid] = json.load(f).get("name", pid)
+        except (OSError, ValueError):
+            self.names[pid] = pid
+        self.vars["pest_" + pid] = tk.BooleanVar(value=True)
+        self.toggle_pest(pid, True)
+        self.den.rebuild("pests")
+        c = self.critters.get(pid)
+        if c is not None:
+            self.root.after(1200, lambda: c.say(random.choice(c.lines.get("hello") or ["hi!"]), 3.0, force=True))
+
+    def pest_removed(self, pid):
+        c = self.critters.get(pid)
+        if c is not None:
+            c.destroy()
+            self.critters.pop(pid, None)
+        self.settings.get("pest_state", {}).pop(pid, None)
+        self.settings["pests"] = [p for p in self.settings["pests"] if p != pid]
+        self.available = [p for p in self.available if p != pid]
+        self.names.pop(pid, None)
+        save_settings(self.settings)
+        self.den.rebuild("pests")
 
     def can_run_empty(self):
         """With no pests out, the tray icon (or the trash can's right-click menu) is the way back."""

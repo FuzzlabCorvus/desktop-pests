@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0-rc16
+
+- **Pests type along with you.** Type for a moment and a pest or two pull out a tiny laptop (the raccoons rest it
+  on their laps; birds peck at the keys) and tap in time with your keystrokes. Lots of clicking makes nearby
+  pests glance over, a long break makes them drowsy, and coming back gets a "welcome back!". Only *that* you type
+  is noticed, never what: no keyboard hooks, no key is ever identified. Switch it off in Settings.
+- **Activity stats:** active time, typing time, about how many keystrokes and clicks, per day, with a chart of
+  the week. Counts only, kept on your computer. Snacks are now earned for every half hour you're active (instead
+  of just for having pests out).
+- **The Pest Den is now the app's home window**, with tabs for Pests, Snacks, Tools (to-do list, a sticky note
+  you can pop out on top, the focus timer), Stats and Settings. Settings apply as you change them.
+- **UI glow-up:** every window was redesigned: rounded buttons, toggle switches, tabs, cards and rounded bars.
+  The look follows the art style: cozy cream for pixel art, warm sage and clay for painted, and dark neon for
+  cyberpunk (with a dark title bar on Windows). Speech bubbles and the timer badge match too.
+- **Make a pet from a picture:** pick a PNG, name it, choose walks or flies. It's cut out (plain backgrounds are
+  removed), sized like the other pests, and animated automatically. Small pictures stay pixel art. Saved in your
+  settings folder, so updates never touch them.
+- Under the hood: the single 5,600-line file is now the `pestkit` package (core, theme, activity, sprites, can,
+  weather, needs, critter, tools, den, pictures, ui, app), with `desktop_pests.pyw` as the launcher.
+
 ## 1.0.0-rc15
 
 - **New art style: Cyberpunk.** Night-city colours, neon-tube outlines (cyan on one side, magenta on the

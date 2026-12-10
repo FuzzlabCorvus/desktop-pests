@@ -239,7 +239,7 @@ class Critter:
 
     def can_here(self):
         can = self.app.can
-        return can.free() and can.area == self.area
+        return self.can_style != "none" and can.free() and can.area == self.area
 
     def free_sides(self):
         mid = self.y + self.h / 2
@@ -593,6 +593,11 @@ class Critter:
 
     def go_dig(self):
         can = self.app.can
+        if self.can_style == "none":                 # picture pets don't fit in the trash
+            self.say("I don't fit in there!", 2.0, reply=True)
+            self.anim.play("idle")
+            self.go("idle", 2)
+            return
         if can.free() and can.area != self.area:
             if self.app.multi_monitor():
                 self.travel(can.area, then=self.go_dig)
