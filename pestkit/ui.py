@@ -3,9 +3,9 @@
 import os
 import tkinter as tk
 
-from .core import (APP_NAME, AUTHOR, BG, CREDITS, DEFAULTS, INK, IS_WIN, ITCH_URL, MUTED, VERSION, center,
-    dialog, log_error, pets_dir, save_settings, settings_path, ui_font)
-from .weather import (WEATHER_MODES)
+from .core import (APP_NAME, AUTHOR, CREDITS, IS_WIN, ITCH_URL, VERSION, log_error, pets_dir, save_settings,
+    settings_path)
+from .theme import (Pill, Toggle, card, center, dialog, label, title_font)
 if IS_WIN:
     import ctypes
     from ctypes import wintypes
@@ -13,145 +13,24 @@ if IS_WIN:
 
 
 class SettingsWindow:
+    """Settings live on the Pest Den's Settings tab now; this keeps the old entry points working."""
+
     def __init__(self, app):
         self.app = app
-        self.win = None
 
     def open(self):
-        if self.win is not None and self.win.winfo_exists():
-            self.win.deiconify()
-            self.win.lift()
-            return
-        s = self.app.settings
-        w = self.win = tk.Toplevel(self.app.root)
-        w.title("Desktop Pests -- settings")
-        w.resizable(False, False)
-        w.configure(bg="#fffdf6", padx=14, pady=10)
-        try:
-            w.attributes("-topmost", True)
-        except tk.TclError:
-            pass
-        self.v = {}
-        bg = "#fffdf6"
+        self.app.den.open("settings")
 
-        cols = tk.Frame(w, bg=bg)
-        cols.pack(fill="both")
-        left = tk.Frame(cols, bg=bg)
-        right = tk.Frame(cols, bg=bg)
-        left.pack(side="left", fill="y", anchor="n", padx=(0, 8))
-        right.pack(side="left", fill="y", anchor="n")
-        holder = [left]
+    @property
+    def win(self):
+        return self.app.den.win
 
-        def section(title):
-            f = tk.LabelFrame(holder[0], text=title, bg=bg, padx=8, pady=4,
-                              font=("Segoe UI", 10, "bold") if IS_WIN else None)
-            f.pack(fill="x", pady=4)
-            return f
-
-        def check(parent, key, label):
-            self.v[key] = tk.BooleanVar(value=bool(s[key]))
-            tk.Checkbutton(parent, text=label, variable=self.v[key], bg=bg, activebackground=bg,
-                           anchor="w").pack(fill="x")
-
-        def number(parent, key, before, after, lo=1, hi=480):
-            row = tk.Frame(parent, bg=bg)
-            row.pack(fill="x", pady=1)
-            tk.Label(row, text=before, bg=bg).pack(side="left")
-            self.v[key] = tk.StringVar(value=str(s[key]))
-            tk.Spinbox(row, from_=lo, to=hi, width=5, textvariable=self.v[key]).pack(side="left", padx=4)
-            tk.Label(row, text=after, bg=bg).pack(side="left")
-
-        f = section("Pomodoro timer")
-        check(f, "pomodoro_enabled", "Enabled")
-        number(f, "pomo_work", "Focus for", "minutes")
-        number(f, "pomo_short", "Short break", "minutes")
-        number(f, "pomo_long", "Long break", "minutes")
-        number(f, "pomo_long_every", "Long break after every", "pomodoros", 1, 12)
-        check(f, "pomo_auto_breaks", "Start breaks automatically")
-        check(f, "pomo_auto_focus", "Start the next focus automatically after a break")
-        check(f, "pomo_quiet", "Pests stay quiet while you focus")
-        check(f, "pomo_badge", "Show the timer badge")
-
-        f = section("To-do list")
-        check(f, "todo_enabled", "Enabled")
-        number(f, "todo_nag_minutes", "Nudge me about open tasks every", "min (0 = never)", 0, 480)
-
-        holder[0] = right
-        f = section("Hydration reminder")
-        check(f, "hydration_enabled", "Enabled")
-        number(f, "hydration_minutes", "Every", "minutes")
-        check(f, "hydration_on_clock", "Line up with the clock (60 = top of every hour)")
-
-        f = section("Movement reminder")
-        check(f, "movement_enabled", "Enabled")
-        number(f, "movement_minutes", "Every", "minutes")
-        check(f, "movement_on_clock", "Line up with the clock (30 = on the hour and half hour)")
-
-        f = section("General")
-        check(f, "calm", "Calm mode (pests move less, only talk when you poke them)")
-        check(f, "chatty", "Speech bubbles")
-        check(f, "needs", "Needs (pests get hungry, thirsty and tired; feed them from the Pest Den)")
-        check(f, "real_trash", "Recycle Bin jokes (reads file names only)")
-        check(f, "ground", "Mossy taskbar (moss, grass and mushrooms along the taskbar)")
-        check(f, "topmost", "Always on top (in front of every window). Off: they live on the desktop, behind your windows")
-        check(f, "decor_behind_icons", "When behind: trash can, moss and weather go behind the desktop icons too")
-
-        f = section("Weather")
-        self.wx_choices = [("off", "Off"), ("local", "My location")] + WEATHER_MODES
-        labels = [lab for _, lab in self.wx_choices]
-        self.wx_label = tk.StringVar(value=dict(self.wx_choices).get(s["weather"], "Off"))
-        row = tk.Frame(f, bg=bg)
-        row.pack(fill="x")
-        tk.Label(row, text="Weather:", bg=bg).pack(side="left")
-        tk.OptionMenu(row, self.wx_label, *labels).pack(side="left", padx=4)
-        tk.Button(row, text="Set my location...", command=self.app.place_win.open).pack(side="left", padx=4)
-        place = s["weather_place"] or "not set"
-        tk.Label(f, text=f"My location: {place}", bg=bg, fg="#8a8590").pack(anchor="w")
-        check(f, "weather_sky", "Show weather effects across the screen (rain, snow, sunshine, fog...)")
-        check(f, "weather_front", "Weather over my windows (with Always on top), not just on the desktop")
-        check(f, "weather_windows", "Weather lands on windows: rain drips, snow settles, leaves gather")
-        check(f, "weather_battery", "Lighter weather on battery or Energy Saver")
-        self.v["style"] = tk.StringVar(value=s["style"])
-        row = tk.Frame(f, bg=bg)
-        row.pack(fill="x")
-        tk.Label(row, text="Art style:", bg=bg).pack(side="left")
-        for sid, label in self.app.styles:
-            tk.Radiobutton(row, text=label, value=sid, variable=self.v["style"], bg=bg,
-                           activebackground=bg).pack(side="left")
-
-        f = section("Monitors")
-        self.v["monitors"] = tk.StringVar(value=s["monitors"])
-        for val, label in (("primary", "Stay on my main monitor"), ("all", "Roam across all my monitors")):
-            tk.Radiobutton(f, text=label, value=val, variable=self.v["monitors"], bg=bg, activebackground=bg,
-                           anchor="w").pack(fill="x")
-        n = len(self.app.monitors)
-        tk.Label(f, text=f"({n} monitor{'s' if n != 1 else ''} detected)", bg=bg, fg="#8a8590").pack(anchor="w")
-
-        btns = tk.Frame(w, bg=bg)
-        btns.pack(fill="x", pady=(8, 0))
-        tk.Button(btns, text="Save", width=10, command=self.save).pack(side="right")
-        tk.Button(btns, text="Cancel", width=10, command=w.destroy).pack(side="right", padx=6)
+    @property
+    def v(self):
+        return self.app.den.settings_page.v
 
     def save(self):
-        s = self.app.settings
-        for key, var in self.v.items():
-            val = var.get()
-            if isinstance(DEFAULTS.get(key), int) and not isinstance(DEFAULTS.get(key), bool):
-                try:
-                    val = max(0, min(480, int(float(val))))
-                except ValueError:
-                    val = s[key]
-            s[key] = val
-        if hasattr(self, "wx_label"):
-            want = {lab: k for k, lab in self.wx_choices}.get(self.wx_label.get(), "off")
-            if want == "local" and s["weather_lat"] is None:
-                self.app.root.after(100, self.app.place_win.open)
-            else:
-                if want != s["weather"]:
-                    self.app.weather.refresh_now()
-                s["weather"] = want
-        self.app.settings_changed()
-        self.win.destroy()
+        self.app.den.settings_page.save()
 
 
 # ---------------------------------------------------------------- system tray icon (Windows, no extra packages)
@@ -292,39 +171,54 @@ class AboutWindow:
             self.win.lift()
             return
         w = self.win = dialog(self.app, f"About {APP_NAME}")
+        T = w.T
+        head = tk.Frame(w, bg=T["bg"])
+        head.pack(fill="x")
         try:
             self.art = tk.PhotoImage(file=os.path.join(pets_dir(), "jimothy", "frames", "idle_0_r.png")).zoom(3)
-            tk.Label(w, image=self.art, bg=BG).pack()
+            tk.Label(head, image=self.art, bg=T["bg"]).pack(side="left", padx=(0, 14))
         except tk.TclError:
             pass
-        tk.Label(w, text=APP_NAME, font=ui_font(16, True), bg=BG, fg=INK).pack()
+        names = tk.Frame(head, bg=T["bg"])
+        names.pack(side="left")
+        tk.Label(names, text=APP_NAME, font=title_font(18), bg=T["bg"], fg=T["ink"]).pack(anchor="w")
         byline = f"version {VERSION}" + (f"  \u00b7  by {AUTHOR}" if AUTHOR else "")
-        tk.Label(w, text=byline, font=ui_font(9), bg=BG, fg=MUTED).pack(pady=(0, 8))
+        label(names, T, byline, 9, muted=True).pack(anchor="w")
+        c = card(w, T, padx=16, pady=12)
+        c.pack(fill="x", pady=(14, 0))
         body = (
-            "Little pixel critters that live on your taskbar, dig through your trash, "
+            "Little critters that live on your taskbar, dig through your trash, type along with you, "
             "and remind you to drink water.\n\n"
             "Jimothy is an unofficial fan tribute to the real short-spined raccoon of Ballard, Seattle. "
             "This app isn't affiliated with him, his fans' pages, or any licensed merchandise. "
             "If you ever see him (or any wildlife): admire from afar, and don't feed him.\n\n"
-            f"{CREDITS}\n\n"
-            "Privacy: Desktop Pests collects nothing. It only goes online if you turn on weather for your "
-            "location: then it asks open-meteo.com for the weather at that town about every 30 minutes. "
-            "For weather to land on your windows it looks at where windows are on the screen -- never "
-            "their titles or contents. Settings and to-dos are stored only on this computer.\n\n"
-            "Weather data by Open-Meteo.com (CC BY 4.0)."
+            f"{CREDITS}"
         )
-        tk.Label(w, text=body, font=ui_font(10), bg=BG, fg=INK, justify="left", wraplength=380).pack(anchor="w")
-        tk.Label(w, text="Uninstalling", font=ui_font(10, True), bg=BG, fg=INK).pack(anchor="w", pady=(10, 0))
-        tk.Label(w, text="1. Untick \"Start with Windows\" in the menu (if you turned it on).\n"
-                         "2. Quit, then delete the Desktop Pests folder.\n"
-                         "3. Delete your settings folder (button below).",
-                 font=ui_font(10), bg=BG, fg=INK, justify="left").pack(anchor="w")
-        btns = tk.Frame(w, bg=BG)
-        btns.pack(fill="x", pady=(12, 0))
-        tk.Button(btns, text="Close", width=10, command=w.destroy).pack(side="right")
-        tk.Button(btns, text="Open settings folder", command=self.open_folder).pack(side="right", padx=6)
+        label(c, T, body, 10, justify="left", wraplength=420).pack(anchor="w")
+        c = card(w, T, padx=16, pady=12)
+        c.pack(fill="x", pady=(10, 0))
+        label(c, T, "Privacy", 11, "bold").pack(anchor="w")
+        label(c, T, "Desktop Pests collects nothing and sends nothing, with one exception: if you turn on weather for "
+                    "your location, it asks open-meteo.com for that town's weather about every 30 minutes. "
+                    "It notices that you're typing or clicking (to type along and count active time) but never "
+                    "which keys. For weather on your windows it looks at where windows are -- never their titles or "
+                    "contents. Settings, notes, to-dos and stats stay on this computer.\n\n"
+                    "Weather data by Open-Meteo.com (CC BY 4.0).", 9, muted=True, justify="left",
+              wraplength=420).pack(anchor="w", pady=(2, 0))
+        c = card(w, T, padx=16, pady=12)
+        c.pack(fill="x", pady=(10, 0))
+        label(c, T, "Uninstalling", 11, "bold").pack(anchor="w")
+        label(c, T, "1. Turn off \"Start with Windows\" (Settings) if you turned it on.\n"
+                    "2. Quit, then delete the Desktop Pests folder.\n"
+                    "3. Delete your settings folder (button below).", 9, muted=True,
+              justify="left").pack(anchor="w", pady=(2, 0))
+        btns = tk.Frame(w, bg=T["bg"])
+        btns.pack(fill="x", pady=(14, 0))
+        Pill(btns, T, "Close", command=w.destroy, kind="primary", bg=T["bg"]).pack(side="right")
+        Pill(btns, T, "Open settings folder", command=self.open_folder, kind="ghost", bg=T["bg"]).pack(
+            side="right", padx=8)
         if ITCH_URL:
-            tk.Button(btns, text="itch.io page", command=self.open_page).pack(side="right")
+            Pill(btns, T, "itch.io page", command=self.open_page, kind="ghost", bg=T["bg"]).pack(side="right")
         center(w)
 
     def open_folder(self):
@@ -351,51 +245,52 @@ class SetupWindow:
         self.done = done
         s = app.settings
         w = self.win = dialog(app, f"Welcome to {APP_NAME}")
+        T = w.T
         w.protocol("WM_DELETE_WINDOW", self.finish)
-        tk.Label(w, text="Welcome to Desktop Pests!", font=ui_font(15, True), bg=BG, fg=INK).pack(anchor="w")
-        tk.Label(w, text="A few quick choices. You can change all of these later by right-clicking a pest.",
-                 font=ui_font(10), bg=BG, fg=MUTED, wraplength=420, justify="left").pack(anchor="w", pady=(0, 8))
+        tk.Label(w, text="Welcome to Desktop Pests!", font=title_font(18), bg=T["bg"], fg=T["ink"]).pack(anchor="w")
+        label(w, T, "A few quick choices. Everything can be changed later in the Pest Den (right-click any pest).",
+              9, muted=True, wraplength=520, justify="left").pack(anchor="w", pady=(0, 10))
 
-        def section(title):
-            f = tk.LabelFrame(w, text=title, bg=BG, padx=8, pady=4, font=ui_font(10, True))
-            f.pack(fill="x", pady=4)
-            return f
-
-        def check(parent, var, label, state="normal"):
-            tk.Checkbutton(parent, text=label, variable=var, bg=BG, activebackground=BG, anchor="w",
-                           justify="left", wraplength=400, state=state).pack(fill="x")
-
-        f = section("Who's moving in?")
+        c = card(w, T, padx=16, pady=12)
+        c.pack(fill="x")
+        label(c, T, "Who's moving in?", 11, "bold").pack(anchor="w", pady=(0, 6))
+        grid = tk.Frame(c, bg=T["card"])
+        grid.pack(fill="x")
         self.pests = {}
-        for pid in app.available:
+        for i, pid in enumerate(app.available):
             self.pests[pid] = tk.BooleanVar(value=pid in s["pests"])
-            check(f, self.pests[pid], app.names[pid])
+            Toggle(grid, T, app.names[pid], self.pests[pid]).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 30),
+                                                                   pady=3)
 
-        f = section("Helpers")
+        c = card(w, T, padx=16, pady=12)
+        c.pack(fill="x", pady=(10, 0))
+        label(c, T, "Helpers", 11, "bold").pack(anchor="w", pady=(0, 6))
         self.v = {k: tk.BooleanVar(value=bool(s[k])) for k in
-                  ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "calm")}
-        check(f, self.v["todo_enabled"], "To-do list (pests nudge you about open tasks)")
-        check(f, self.v["pomodoro_enabled"], "Pomodoro focus timer")
-        check(f, self.v["hydration_enabled"], "Hydration reminder (top of every hour)")
-        check(f, self.v["movement_enabled"], "Movement reminder (every 30 minutes)")
-        check(f, self.v["calm"], "Calm mode (pests move less and stay quiet unless you talk to them)")
+                  ("todo_enabled", "pomodoro_enabled", "hydration_enabled", "movement_enabled", "calm", "react_input")}
+        for key, text, sub in (("todo_enabled", "To-do list", "Pests nudge you about open tasks."),
+                               ("pomodoro_enabled", "Pomodoro focus timer", None),
+                               ("hydration_enabled", "Hydration reminder", "At the top of every hour."),
+                               ("movement_enabled", "Movement reminder", "Every 30 minutes."),
+                               ("react_input", "Type along with me", "They notice that you type, never what."),
+                               ("calm", "Calm mode", "They move less and stay quiet unless you talk to them.")):
+            Toggle(c, T, text, self.v[key], sub=sub).pack(fill="x", pady=3)
 
-        f = section("Trash jokes (optional)")
+        c = card(w, T, padx=16, pady=12)
+        c.pack(fill="x", pady=(10, 0))
+        label(c, T, "Optional", 11, "bold").pack(anchor="w", pady=(0, 6))
         self.v["real_trash"] = tk.BooleanVar(value=False)
-        check(f, self.v["real_trash"],
-              "Let pests read the names of files in my Recycle Bin and joke about them. "
-              "Names only: nothing is opened, changed or sent anywhere. "
-              "(Maybe leave this off on a work computer or when you share your screen.)",
-              state="normal" if IS_WIN else "disabled")
+        if IS_WIN:
+            Toggle(c, T, "Recycle Bin jokes", self.v["real_trash"],
+                   sub="Pests read the names of files in your Recycle Bin and joke about them. Names only: nothing "
+                       "is opened, changed or sent. Maybe leave it off on a work computer.").pack(fill="x", pady=3)
         self.start = tk.BooleanVar(value=False)
         if IS_WIN:
-            check(f, self.start, "Start Desktop Pests when I log in to Windows")
+            Toggle(c, T, "Start Desktop Pests when I log in", self.start).pack(fill="x", pady=3)
 
-        tk.Label(w, text="Tip: right-click any pest (or the tray icon) for everything else. "
-                         "Click a speech bubble to dismiss it.",
-                 font=ui_font(9), bg=BG, fg=MUTED, wraplength=420, justify="left").pack(anchor="w", pady=(6, 0))
-        tk.Button(w, text="Let them loose!", font=ui_font(11, True), command=self.finish,
-                  padx=12, pady=3).pack(anchor="e", pady=(10, 0))
+        foot = tk.Frame(w, bg=T["bg"])
+        foot.pack(fill="x", pady=(14, 0))
+        label(foot, T, "Tip: click a speech bubble to dismiss it.", 9, muted=True).pack(side="left")
+        Pill(foot, T, "Let them loose!", command=self.finish, kind="primary", bg=T["bg"]).pack(side="right")
         center(w)
         w.lift()
         w.focus_force()

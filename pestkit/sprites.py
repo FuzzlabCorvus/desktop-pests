@@ -5,6 +5,7 @@ import os
 import time
 import tkinter as tk
 
+from .theme import (BUBBLE)
 from .core import (IS_WIN, KEY, PREFS, make_overlay, overlay_hide, overlay_show, pets_dir)
 if IS_WIN:
     import ctypes
@@ -184,17 +185,17 @@ class Bubble:
     def say(self, text, seconds=3.0):
         c = self.c
         c.delete("all")
-        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", width=240, fill="#231f26")
+        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", width=240, fill=BUBBLE["text"])
         x1, y1, x2, y2 = c.bbox(tid)
         pad, k, tail = 9, 4, 8
         w, h = (x2 - x1) + 2 * pad, (y2 - y1) + 2 * pad
         pts = [k, 0, w - k, 0, w - k, 2, w - 2, 2, w - 2, k, w, k, w, h - k, w - 2, h - k, w - 2, h - 2,
                w - k, h - 2, w - k, h, k, h, k, h - 2, 2, h - 2, 2, h - k, 0, h - k, 0, k, 2, k, 2, 2, k, 2]
-        c.create_polygon(pts, fill="#231f26", outline="")
-        c.create_rectangle(2, 2, w - 3, h - 3, fill="#fffdf6", outline="")
+        c.create_polygon(pts, fill=BUBBLE["edge"], outline="")
+        c.create_rectangle(2, 2, w - 3, h - 3, fill=BUBBLE["fill"], outline="")
         mx = w // 2
-        c.create_polygon(mx - 7, h - 3, mx + 7, h - 3, mx, h + tail - 1, fill="#231f26", outline="")
-        c.create_polygon(mx - 4, h - 3, mx + 4, h - 3, mx, h + tail - 5, fill="#fffdf6", outline="")
+        c.create_polygon(mx - 7, h - 3, mx + 7, h - 3, mx, h + tail - 1, fill=BUBBLE["edge"], outline="")
+        c.create_polygon(mx - 4, h - 3, mx + 4, h - 3, mx, h + tail - 5, fill=BUBBLE["fill"], outline="")
         c.coords(tid, pad, pad)
         c.tag_raise(tid)
         self.size = (w + 1, h + tail + 1)

@@ -1,4 +1,14 @@
 {
+  "typing": {
+    "frames": [
+      "type_0",
+      "type_1"
+    ],
+    "laptop": [
+      21,
+      24
+    ]
+  },
   "name": "Jimothy",
   "kind": "ground",
   "spook": "hide",
@@ -232,6 +242,13 @@
         "bin_peek_2",
         "bin_peek_0",
         "bin_peek_blink"
+      ]
+    },
+    "type": {
+      "fps": 1,
+      "frames": [
+        "type_0",
+        "type_1"
       ]
     }
   },

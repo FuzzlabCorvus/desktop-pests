@@ -13,7 +13,8 @@ import urllib.request
 
 from .core import (HWND_BOTTOM, HWND_TOPMOST, IS_WIN, KEY, PREFS, SWP_QUIET, TICK_MS, VERSION,
     app_window_rects, click_through, embed_behind_icons, embed_offset, is_embedded, log_error, make_overlay,
-    on_battery, overlay_hide, overlay_hwnd, overlay_show, pets_dir, save_settings, ui_font)
+    on_battery, overlay_hide, overlay_hwnd, overlay_show, pets_dir, save_settings)
+from .theme import (Pill, center, dialog, entry, font, label)
 from .sprites import (Sprites)
 if IS_WIN:
     from .core import (_user32)
@@ -238,39 +239,37 @@ class WeatherPlaceWindow:
             self.win.deiconify()
             self.win.lift()
             return
-        bg = "#fffdf6"
-        w = self.win = tk.Toplevel(self.app.root)
-        w.title("Weather location")
-        w.configure(bg=bg, padx=14, pady=12)
-        w.resizable(False, False)
-        try:
-            w.attributes("-topmost", True)
-        except tk.TclError:
-            pass
-        tk.Label(w, text="Your town or city (add a country or state if there are several, e.g. \"Portland, Oregon\"):",
-                 bg=bg, wraplength=360, justify="left").pack(anchor="w")
-        row = tk.Frame(w, bg=bg)
-        row.pack(fill="x", pady=6)
-        self.entry = tk.Entry(row, width=32)
-        self.entry.pack(side="left", fill="x", expand=True)
+        w = self.win = dialog(self.app, "Weather location")
+        T = w.T
+        label(w, T, "Where are you?", 14, "bold").pack(anchor="w")
+        label(w, T, "Your town or city. Add a country or state if there are several, e.g. \"Portland, Oregon\".",
+              9, muted=True, wraplength=380, justify="left").pack(anchor="w", pady=(0, 8))
+        row = tk.Frame(w, bg=T["bg"])
+        row.pack(fill="x", pady=(0, 8))
+        box, self.entry = entry(row, T, 32)
+        box.pack(side="left", fill="x", expand=True)
         self.entry.insert(0, self.app.settings["weather_place"].split(",")[0])
         self.entry.bind("<Return>", lambda e: self.search())
-        tk.Button(row, text="Search", command=self.search).pack(side="left", padx=(6, 0))
-        self.lst = tk.Listbox(w, height=6, width=50, activestyle="none")
+        Pill(row, T, "Search", command=self.search, kind="primary", bg=T["bg"]).pack(side="left", padx=(8, 0))
+        self.lst = tk.Listbox(w, height=6, width=50, activestyle="none", relief="flat", bg=T["card"], fg=T["ink"],
+                              selectbackground=T["accent"], selectforeground=T["accent_ink"], font=font(10),
+                              highlightthickness=1, highlightbackground=T["line"], bd=0)
         self.lst.pack(fill="x")
-        self.lst.bind("<<ListboxSelect>>", lambda e: self.use_btn.configure(state="normal"))
+        self.lst.bind("<<ListboxSelect>>", lambda e: self.use_btn.set_enabled(True))
         self.lst.bind("<Double-Button-1>", lambda e: self.use())
-        self.status = tk.Label(w, text="", bg=bg, fg="#8a5a2b")
+        self.status = label(w, T, "", 9)
+        self.status.configure(fg=T["accent"])
         self.status.pack(anchor="w", pady=(4, 0))
-        tk.Label(w, text="Desktop Pests will check the weather for this place at open-meteo.com about every "
-                         "30 minutes. Only the town's rough coordinates are sent. "
-                         "Weather data by Open-Meteo.com (CC BY 4.0).",
-                 bg=bg, fg="#6f6a74", wraplength=360, justify="left", font=ui_font(8)).pack(anchor="w", pady=(6, 8))
-        btns = tk.Frame(w, bg=bg)
+        label(w, T, "Desktop Pests checks the weather for this place at open-meteo.com about every 30 minutes. "
+                    "Only the town's rough coordinates are sent. Weather data by Open-Meteo.com (CC BY 4.0).",
+              8, muted=True, wraplength=380, justify="left").pack(anchor="w", pady=(6, 10))
+        btns = tk.Frame(w, bg=T["bg"])
         btns.pack(fill="x")
-        self.use_btn = tk.Button(btns, text="Use this place", state="disabled", command=self.use)
+        self.use_btn = Pill(btns, T, "Use this place", command=self.use, kind="primary", bg=T["bg"])
+        self.use_btn.set_enabled(False)
         self.use_btn.pack(side="right")
-        tk.Button(btns, text="Cancel", command=w.destroy).pack(side="right", padx=6)
+        Pill(btns, T, "Cancel", command=w.destroy, kind="ghost", bg=T["bg"]).pack(side="right", padx=8)
+        center(w)
         self.entry.focus_set()
 
     def search(self):
@@ -305,7 +304,7 @@ class WeatherPlaceWindow:
         for r in payload:
             self.lst.insert("end", self.label(r))
         self.status.configure(text="" if payload else "No matches -- try adding the country.")
-        self.use_btn.configure(state="disabled")
+        self.use_btn.set_enabled(False)
 
     @staticmethod
     def label(r):

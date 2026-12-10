@@ -1,4 +1,14 @@
 {
+  "typing": {
+    "frames": [
+      "idle_0",
+      "stand_0"
+    ],
+    "laptop": [
+      28,
+      29
+    ]
+  },
   "name": "Possum",
   "kind": "ground",
   "spook": "play_dead",

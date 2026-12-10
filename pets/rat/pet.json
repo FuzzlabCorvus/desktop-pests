@@ -1,4 +1,14 @@
 {
+  "typing": {
+    "frames": [
+      "idle_0",
+      "stand_0"
+    ],
+    "laptop": [
+      29,
+      29
+    ]
+  },
   "name": "Rat",
   "kind": "ground",
   "spook": "hide",

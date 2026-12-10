@@ -14,10 +14,13 @@ from .core import (APP_NAME, resource_dir, IS_WIN, PREFS, SIZES, TICK_MS, TrashI
 from .sprites import (Bubble, Sprites)
 from .can import (TrashCan)
 from .weather import (Ground, Sky, WEATHER_MODES, Weather, WeatherPlaceWindow)
-from .needs import (DEFAULT_PERSONALITY, HUNGER_RATE, PERSONALITIES, PERS_MULT, PestDen, REST_RATE,
+from .needs import (DEFAULT_PERSONALITY, HUNGER_RATE, PERSONALITIES, PERS_MULT, REST_RATE,
     SNACK_CAP, STARTER_SNACKS, Snack, THIRST_RATE, TIRE_RATE)
-from .critter import (Critter)
+from .activity import (ActivityStats, InputWatcher)
+from .critter import (CLICK_LINES, Critter, WELCOME_LINES)
 from .tools import (Pomodoro, Reminders, Todo)
+from .den import (PestDen)
+from .theme import (apply_bubble_style)
 from .ui import (AboutWindow, SettingsWindow, SetupWindow, Tray)
 if IS_WIN:
     from .core import (_user32)
@@ -52,6 +55,7 @@ class App:
         if self.settings["style"] not in [sid for sid, _ in self.styles]:
             self.settings["style"] = "pixel"
         self.loaded_style = self.settings["style"]
+        apply_bubble_style(self.loaded_style)
         self.names = {}
         for pid in self.available:
             try:
@@ -59,6 +63,12 @@ class App:
                     self.names[pid] = json.load(f).get("name", pid.title())
             except Exception:
                 self.names[pid] = pid.title()
+        self.watcher = InputWatcher()
+        self.stats = ActivityStats(self)
+        self.seen_clicks = 0
+        self.click_said = 0.0
+        self.away = False
+        self.stats_at = time.monotonic()
         self.load_items()
         self.snacks = []
         self.den = PestDen(self)
@@ -300,6 +310,33 @@ class App:
         elif not sn.gone:
             self.root.after(8000, lambda: self.call_to_snack(sn))
 
+    def input_reactions(self, now, px, py):
+        """Clicks: nearby pests glance over; a flurry of clicks gets a comment. Coming back after a while away
+        gets a hello."""
+        if not self.settings["react_input"]:
+            return
+        w = self.watcher
+        idle = w.idle(now)
+        if idle > 600:
+            self.away = True
+        elif self.away and idle < 1:
+            self.away = False
+            cands = self.available_critters()
+            if cands and not self.quiet():
+                c = self.nearest_to_pointer(cands)
+                c.cheer(random.choice(c.lines.get("welcome") or WELCOME_LINES))
+        if w.clicks != self.seen_clicks:
+            self.seen_clicks = w.clicks
+            for c in self.critters.values():
+                if not c.hidden and not c.departing and abs(c.x + c.w / 2 - px) < 420 and abs(c.y - py) < 500:
+                    c.glance_at(px)
+            if w.click_burst(now) and now - self.click_said > 90 and self.settings["chatty"] and not self.quiet():
+                cands = [c for c in self.available_critters() if c.state in ("idle", "look", "walk", "typing")]
+                if cands:
+                    self.click_said = now
+                    c = self.nearest_to_pointer(cands)
+                    c.say(random.choice(c.lines.get("clicks") or CLICK_LINES), 2.5)
+
     def pest_mood(self, pid, c=None):
         st = self.pest_state(pid)
         if c is None or c.departing:
@@ -343,14 +380,6 @@ class App:
                     st["energy"] = min(1.0, st["energy"] + REST_RATE * dt * 0.5)
                     st["hunger"] = max(0.15, st["hunger"] - HUNGER_RATE * dt)
                     st["thirst"] = max(0.15, st["thirst"] - THIRST_RATE * dt)
-        # a snack turns up every half hour or so, for just having them around
-        t = self.settings.get("snack_trickle_at") or 0.0
-        if not t:
-            self.settings["snack_trickle_at"] = wall
-        elif wall - t > 1800:
-            self.settings["snack_trickle_at"] = wall
-            if any(not c.departing for c in self.critters.values()):
-                self.earn_snack(reason="trickle")
         if wall - (self.settings.get("needs_saved_at") or 0) > 120:
             self.settings["needs_saved_at"] = wall
             save_settings(self.settings)
@@ -486,6 +515,7 @@ class App:
             px, py = self.root.winfo_pointerxy()
             speed = 0.0 if self.ptr is None else math.hypot(px - self.ptr[0], py - self.ptr[1]) / max(dt, 1e-3)
             self.ptr = (px, py)
+            self.watcher.poll(now, (px, py))
             if self.snoozed():
                 self.snoozing = True
                 if now - self.slow_checked > 0.25:
@@ -514,6 +544,7 @@ class App:
                     c.shy_since = now
                     c.win.hide()
                     c.bubble.hush()
+            self.input_reactions(now, px, py)
             self.can.update(dt)
             for sn in list(self.snacks):
                 sn.update(dt)
@@ -545,6 +576,10 @@ class App:
                 self.reminders.tick(wall)
                 self.weather.tick()
                 self.needs_tick(wall)
+                if self.stats.tick(now, now - self.stats_at, self.watcher) and \
+                        any(not c.departing for c in self.critters.values()):
+                    self.earn_snack(reason="active")         # another active half hour
+                self.stats_at = now
                 self.sky.sync()                         # cheap unless something changed
                 self.ground.sync()
             if now - self.mon_checked > 5:      # monitors plugged in / unplugged / taskbar moved
@@ -991,6 +1026,9 @@ class App:
         self.load_items()
         for sn in self.snacks:
             sn.rescale()
+        apply_bubble_style(self.settings["style"])
+        self.pomo.badge.last = None
+        self.den.restyle()
 
     # ---- start with Windows (HKCU\\...\\Run registry value; per-user, no admin rights needed)
     RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1013,6 +1051,10 @@ class App:
             return True
         except OSError:
             return False
+
+    def set_startup(self, on):
+        self.vars["start"].set(bool(on))
+        self.toggle_startup()
 
     def toggle_startup(self):
         if not IS_WIN:

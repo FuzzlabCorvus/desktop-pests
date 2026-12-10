@@ -260,7 +260,23 @@ def juice(x, y, f, st):
     return compose(layers, x, y, st)
 
 
-DRAW = {"pizza": pizza, "cookie": cookie, "apple": apple, "cheese": cheese, "fish": fish, "peanut": peanut,
+def laptop(x, y, f, st):
+    """Props, not snacks: the tiny laptop pests type along on. Side view, keyboard on the left, lid tilted back,
+    screen facing the pest (who stands to the left). Two frames of screen flicker."""
+    base = poly(x, y, [(1.4, 9.3), (9.4, 9.3), (9.7, 11.4), (1.1, 11.4)])
+    keys = base * smooth(10.3, 9.9, y) * (0.5 + 0.5 * (np.floor(x * 1.2) % 2))
+    shell = capsule(x, y, 9.4, 10.3, 10.6, 4.2, 0.95)
+    screen = capsule(x, y, 8.6, 9.4, 9.7, 4.6, 0.42)
+    glow = [(140, 226, 255), (196, 246, 255)][f]
+    spill = ellipse(x, y, 6.4, 9.4, 3.0, 0.45) * (0.4 if f == 0 else 0.65)
+    layers = [(base, (150, 156, 172), 1), (keys, (206, 212, 226), 0), (shell, (84, 90, 108), 1),
+              (screen, glow, 0), (spill * base, glow, 0)]
+    return compose(layers, x, y, st)
+
+
+PROPS = {"laptop": 2}
+
+DRAW = {"laptop": laptop, "pizza": pizza, "cookie": cookie, "apple": apple, "cheese": cheese, "fish": fish, "peanut": peanut,
         "berries": berries, "fries": fries, "bread": bread, "water": water, "juice": juice}
 
 
@@ -283,7 +299,9 @@ def painted_outline(im, scale):
 def frame(item, f, style, scale):
     fn = lambda x, y, st: DRAW[item](x, y, f, st)
     im = render(fn, LW, LH, style, scale)
-    return outlined(im) if style == "pixel" else painted_outline(im, scale)
+    if style == "pixel":          # props get the pests' dark outline; snacks a darker shade of their own colour
+        return painted_outline(im, 1) if item in PROPS else outlined(im)
+    return painted_outline(im, scale)
 
 
 def main():
@@ -305,7 +323,20 @@ def main():
                 pim.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(d, f"{name}_l.png"), optimize=True)
         anims[item] = {"fps": 1, "frames": names}
         meta_items[item] = {"label": label, "fixes": fixes, "favourite_of": fav}
-    meta = {"name": "Snacks", "frame_size": [LW, LH], "animations": anims, "items": meta_items}
+    for prop, nframes in PROPS.items():
+        names = [f"{prop}_{f}" for f in range(nframes)]
+        for f, name in enumerate(names):
+            im = frame(prop, f, "pixel", 1)
+            im.save(os.path.join(ROOT, "frames", f"{name}_r.png"))
+            im.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(ROOT, "frames", f"{name}_l.png"))
+            for sc in SCALES:
+                d = os.path.join(ROOT, "styles", "painted", "frames", str(sc))
+                pim = frame(prop, f, "painted", sc)
+                pim.save(os.path.join(d, f"{name}_r.png"), optimize=True)
+                pim.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(d, f"{name}_l.png"), optimize=True)
+        anims[prop] = {"fps": 2, "frames": names}
+    meta = {"name": "Snacks", "frame_size": [LW, LH], "animations": anims, "items": meta_items,
+            "props": list(PROPS)}
     with open(os.path.join(ROOT, "pet.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1)
     with open(os.path.join(ROOT, "styles", "painted", "style.json"), "w", encoding="utf-8") as f:

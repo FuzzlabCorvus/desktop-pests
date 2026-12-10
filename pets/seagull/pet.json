@@ -1,4 +1,14 @@
 {
+  "typing": {
+    "frames": [
+      "peck_0",
+      "peck_1"
+    ],
+    "laptop": [
+      27,
+      29
+    ]
+  },
   "name": "Seagull",
   "kind": "bird",
   "spook": "fly_away",

@@ -7,7 +7,8 @@ import random
 import time
 import tkinter as tk
 
-from .core import (IS_WIN, KEY, log_error, make_overlay, overlay_hide, overlay_show, pets_dir, save_settings,
+from .theme import (BUBBLE)
+from .core import (IS_WIN, KEY, log_error, make_overlay, overlay_hide, overlay_show, save_settings,
     settings_path)
 
 
@@ -107,12 +108,12 @@ class Badge:
         self.last = (text, dot)
         c = self.c
         c.delete("all")
-        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", fill="#231f26")
+        tid = c.create_text(0, 0, text=text, font=self.font, anchor="nw", fill=BUBBLE["text"])
         x1, y1, x2, y2 = c.bbox(tid)
         w, h = (x2 - x1) + 40, (y2 - y1) + 14
-        c.create_rectangle(0, 0, w - 1, h - 1, fill="#231f26", outline="")
-        c.create_rectangle(2, 2, w - 3, h - 3, fill="#fffdf6", outline="")
-        c.create_rectangle(10, h // 2 - 5, 20, h // 2 + 5, fill=dot, outline="#231f26")
+        c.create_rectangle(0, 0, w - 1, h - 1, fill=BUBBLE["edge"], outline="")
+        c.create_rectangle(2, 2, w - 3, h - 3, fill=BUBBLE["fill"], outline="")
+        c.create_rectangle(10, h // 2 - 5, 20, h // 2 + 5, fill=dot, outline=BUBBLE["edge"])
         c.coords(tid, 28, 7)
         c.tag_raise(tid)
         self.size = (w, h)
@@ -270,79 +271,10 @@ class Todo:
             log_error(f"todo save: {e}")
 
     def open(self):
-        if self.win is not None and self.win.winfo_exists():
-            self.win.deiconify()
-            self.win.lift()
-            self.entry.focus_set()
-            return
-        w = self.win = tk.Toplevel(self.app.root)
-        w.title("Pest To-Do")
-        w.geometry("340x420")
-        w.minsize(260, 220)
-        w.configure(bg="#fffdf6")
-        try:
-            w.attributes("-topmost", True)
-            ico = os.path.join(pets_dir(), "_trashcan", "app.ico")
-            if IS_WIN and os.path.exists(ico):
-                w.iconbitmap(ico)
-        except tk.TclError:
-            pass
-        top = tk.Frame(w, bg="#fffdf6")
-        top.pack(fill="x", padx=10, pady=(10, 6))
-        self.entry = tk.Entry(top, font=("Segoe UI", 11) if IS_WIN else None, relief="solid", bd=1)
-        self.entry.pack(side="left", fill="x", expand=True, ipady=3)
-        self.entry.bind("<Return>", lambda e: self.add())
-        tk.Button(top, text="Add", command=self.add, relief="solid", bd=1, bg="#ece6d8",
-                  activebackground="#e0d8c6").pack(side="left", padx=(6, 0))
-        mid = tk.Frame(w, bg="#fffdf6")
-        mid.pack(fill="both", expand=True, padx=10)
-        self.canvas = tk.Canvas(mid, bg="#fffdf6", highlightthickness=0)
-        sb = tk.Scrollbar(mid, orient="vertical", command=self.canvas.yview)
-        self.list = tk.Frame(self.canvas, bg="#fffdf6")
-        self.list.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.lw = self.canvas.create_window((0, 0), window=self.list, anchor="nw")
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.lw, width=e.width))
-        self.canvas.configure(yscrollcommand=sb.set)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        bottom = tk.Frame(w, bg="#fffdf6")
-        bottom.pack(fill="x", padx=10, pady=8)
-        self.count_lbl = tk.Label(bottom, bg="#fffdf6", fg="#6a6470")
-        self.count_lbl.pack(side="left")
-        tk.Button(bottom, text="Clear done", command=self.clear_done, relief="solid", bd=1, bg="#ece6d8",
-                  activebackground="#e0d8c6").pack(side="right")
-        self.refresh()
-        self.entry.focus_set()
+        self.app.den.open("tools")
 
     def refresh(self):
-        if self.win is None or not self.win.winfo_exists():
-            return
-        for child in self.list.winfo_children():
-            child.destroy()
-        base = ("Segoe UI", 11) if IS_WIN else ("TkDefaultFont", 11)
-        for idx, item in enumerate(self.items):
-            row = tk.Frame(self.list, bg="#fffdf6")
-            row.pack(fill="x", pady=1)
-            var = tk.BooleanVar(value=item["done"])
-            font = base + (("overstrike",) if item["done"] else ())
-            cb = tk.Checkbutton(row, text=item["text"], variable=var, anchor="w", justify="left",
-                                font=font, bg="#fffdf6", activebackground="#fffdf6",
-                                fg="#9a94a0" if item["done"] else "#231f26", wraplength=250,
-                                command=lambda i=idx, v=var: self.set_done(i, v.get()))
-            cb.pack(side="left", fill="x", expand=True)
-            tk.Button(row, text="\u2715", command=lambda i=idx: self.delete(i), relief="flat", bd=0,
-                      bg="#fffdf6", fg="#9a94a0", activebackground="#f3ece0").pack(side="right")
-        left = sum(1 for i in self.items if not i["done"])
-        self.count_lbl.configure(text=f"{left} to do" if self.items else "nothing yet -- add something above")
-
-    def add(self):
-        text = self.entry.get().strip()
-        if not text:
-            return
-        self.items.append({"text": text, "done": False, "created": time.strftime("%Y-%m-%d %H:%M")})
-        self.entry.delete(0, "end")
-        self.save()
-        self.refresh()
+        self.app.den.refresh_todo()
 
     def set_done(self, idx, done):
         if 0 <= idx < len(self.items):

@@ -451,6 +451,8 @@ def upright(eye="open", arm="down", item=None, hang=0, look=0.0):
         leg(c, (22, 16.5 + base), (24.2, 21.2 + base), width=1.3)
     elif arm == "hold":
         leg(c, (21, 17), (25, 17.4), width=1.3)
+    elif arm in ("type0", "type1"):              # paws on a little laptop resting on its lap
+        leg(c, (21, 17), (25.2, 21.0 if arm == "type0" else 19.9), width=1.3)
     raccoon_head(c, int(20 + look), 9 + base - tall, eye)
     if item:
         item_paint(c, item, 25.2, 13.6)
@@ -770,6 +772,8 @@ def frames_for(name):
         f["stand_blink"] = w(upright, eye="closed")
         f["hold_0"] = w(upright, arm="hold", item=item)
         f["hold_1"] = w(upright, arm="hold", item=item, eye="closed")
+        f["type_0"] = w(upright, arm="type0")
+        f["type_1"] = w(upright, arm="type1", look=-1)
         f["dangle_0"] = w(upright, hang=1, eye="wide")
         f["dangle_1"] = w(upright, hang=2, eye="wide")
     elif k in ("possum", "rat"):

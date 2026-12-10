@@ -1,4 +1,14 @@
 {
+  "typing": {
+    "frames": [
+      "stand_0",
+      "stand_blink"
+    ],
+    "laptop": [
+      23,
+      29
+    ]
+  },
   "name": "Stray Cat",
   "kind": "ground",
   "spook": "hide",

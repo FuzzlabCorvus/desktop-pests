@@ -92,6 +92,13 @@
     "juice_1",
     "juice_2"
    ]
+  },
+  "laptop": {
+   "fps": 2,
+   "frames": [
+    "laptop_0",
+    "laptop_1"
+   ]
   }
  },
  "items": {
@@ -192,5 +199,8 @@
    },
    "favourite_of": []
   }
- }
+ },
+ "props": [
+  "laptop"
+ ]
 }

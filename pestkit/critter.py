@@ -3,11 +3,24 @@
 import math
 import random
 import time
+import tkinter as tk
 
 from .core import (IS_WIN, work_area_at)
 from .sprites import (Anim, Bubble, SpriteWindow, Sprites)
 from .weather import (SPECIES_WEATHER, WEATHER_LINES)
 from .needs import (DISLIKES, NEED_LINES, PERS_MULT)
+
+
+TYPE_LINES = {
+    "start": ["*cracks knuckles*", "I'll help!", "tap tap tap", "let's get to work", "*opens tiny laptop*"],
+    "during": ["I'm writing a novel too", "wpm: yes", "*furious tapping*", "keeping up!", "type type type",
+               "is this a spreadsheet?", "I don't know what I'm typing either"],
+    "done": ["*closes laptop*", "good work, team", "*stretches*", "phew", "saved it. probably."],
+}
+CLICK_LINES = ["click click click!", "whatcha clicking?", "are you winning?", "so much clicking", "*watches the clicks*",
+               "you got it, click it", "ooh, a clicking contest"]
+WELCOME_LINES = ["welcome back!", "oh hi! you're back!", "there you are!", "we missed you (a little)",
+                 "you're back! we didn't touch anything.", "*perks up*"]
 
 
 class Critter:
@@ -269,6 +282,7 @@ class Critter:
                 options.append(("hunt", 14))
         options = self.weather_options(options, can_ok)
         options = self.needs_options(options, can_ok)
+        options = self.input_options(options)
         total = sum(w for _, w in options)
         r = random.uniform(0, total)
         for choice, w in options:
@@ -299,6 +313,8 @@ class Critter:
         elif choice == "travel":
             others = [m for m in self.app.monitors if m != self.area]
             self.travel(random.choice(others)) if others else self.land()
+        elif choice == "type_along":
+            self.start_typing()
         elif choice == "snack":
             snack = self.wanted_snack()
             if snack is not None:
@@ -390,6 +406,85 @@ class Critter:
         if self.wanted_snack() is not None:
             o["snack"] = 60
         return list(o.items())
+
+    # ---- typing along with you (see activity.py: only *that* you type is known, never what)
+    def input_options(self, options):
+        app = self.app
+        if self.temp or not app.settings["react_input"]:
+            return options
+        o = dict(options)
+        now = time.monotonic()
+        w = app.watcher
+        if w.typing(now) and self.s.meta.get("typing"):
+            busy = sum(1 for c in app.critters.values() if c.state == "typing")
+            if busy < (1 if app.settings["calm"] else 2):
+                o["type_along"] = 70
+        idle = w.idle(now)
+        if idle > 300:                               # you've wandered off: they get drowsy too
+            o["sleep"] = o.get("sleep", 0) + min(60, idle / 15)
+        return list(o.items())
+
+    def build_typing(self):
+        """Typing frames: the pet's two typing poses with the tiny laptop drawn in front (cached per size/style)."""
+        key = (self.s.scale, self.app.settings["style"], id(self.app.item_sprites))
+        if getattr(self, "typing_key", None) == key and "typing" in self.s.anims:
+            return True
+        meta = self.s.meta.get("typing")
+        props = self.app.item_sprites
+        if not meta:
+            return False
+        sc = self.s.scale
+        lx, lbottom = meta["laptop"]
+        try:
+            for d in "rl":
+                for i, fname in enumerate(meta["frames"][:2]):
+                    base = self.s.get(fname, d)
+                    lap = props.get(f"laptop_{i % 2}", d)
+                    img = tk.PhotoImage(width=base.width(), height=base.height())
+                    img.tk.call(img, "copy", base)
+                    lw, lh = lap.width(), lap.height()
+                    x = round(lx * sc) if d == "r" else base.width() - round(lx * sc) - lw
+                    y = round((lbottom + 1) * sc) - lh
+                    img.tk.call(img, "copy", lap, "-to", x, y)
+                    self.s.images[(f"_type_{i}", d)] = img
+        except (KeyError, tk.TclError):
+            return False
+        self.s.anims["typing"] = {"fps": 0.01, "frames": ["_type_0", "_type_1"]}
+        self.typing_key = key
+        return True
+
+    def start_typing(self):
+        if not self.build_typing():
+            self.anim.play("idle")
+            self.go("idle", 2)
+            return
+        self.anim.play("typing", restart=True)
+        self.go("typing", random.uniform(40, 120))
+        self.type_seen = self.app.watcher.key_events
+        if random.random() < 0.3:
+            self.say(random.choice(TYPE_LINES["start"]), 2.2)
+
+    def do_typing(self, dt):
+        w = self.app.watcher
+        now = time.monotonic()
+        if w.key_events != self.type_seen:           # one tap per key press / release, in time with you
+            self.type_seen = w.key_events
+            self.anim.i = (self.anim.i + 1) % 2
+            self.anim.t = 0.0
+        if now - w.last_key > 4.0 or self.t > self.dur:
+            self.anim.play("happy" if random.random() < 0.5 else "idle")
+            self.go("idle", random.uniform(1.5, 3))
+            if random.random() < 0.35:
+                self.say(random.choice(TYPE_LINES["done"]), 2.5)
+        elif random.random() < dt / 90 and self.app.settings["chatty"]:
+            self.say(random.choice(TYPE_LINES["during"]), 2.5)
+
+    def glance_at(self, px):
+        """A click nearby: look over at it."""
+        if self.state in ("idle", "look", "typing", "hold", "eat"):
+            cx = self.x + self.w / 2
+            if self.state != "typing":
+                self.facing = "r" if px > cx else "l"
 
     def likes(self, item):
         return item not in DISLIKES.get(self.id, ())
@@ -769,7 +864,8 @@ class Critter:
         self.go("alert", 0.45)
 
     # ---- per-frame update
-    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek", "cower", "eat")
+    GROUNDED = ("idle", "walk", "look", "hold", "happy", "sleep", "alert", "stalk", "dead", "peek", "cower", "eat",
+                "typing")
 
     def update(self, dt):
         self.t += dt
@@ -1071,6 +1167,10 @@ class Critter:
 
     def rescale(self):
         old = self.sc
+        if self.state == "typing":
+            self.anim.play("idle")
+            self.go("idle", 1)
+        self.typing_key = None
         self.s.load(self.app.scale, self.app.settings["style"])
         self.win.resize(self.s.w, self.s.h)
         if self.state in ("fly", "perch", "perch_loot"):

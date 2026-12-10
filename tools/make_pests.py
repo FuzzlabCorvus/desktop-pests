@@ -564,6 +564,10 @@ def raccoon_standing(B, eye="open", arm="down", item=None, legs_hang=0, look=0):
     elif arm == "hold":
         c.line(21, 17, 25, 18, "D")
         c.rect(25, 17, 26, 18, "M")
+    elif arm in ("type0", "type1"):              # paws on a little laptop resting on its lap
+        y2 = 21 if arm == "type0" else 20
+        c.line(21, 17, 25, y2, "D")
+        c.rect(25, y2, 26, y2, "M")
     raccoon_head(c, 20 + look, 9 + base - tall, eye)
     if item:
         draw_item(c, item, 26, 14)
@@ -619,6 +623,8 @@ def raccoon_frames(B):
     f["stand_blink"] = raccoon_standing(B, eye="none")
     f["hold_0"] = raccoon_standing(B, arm="hold", item="paper")
     f["hold_1"] = raccoon_standing(B, arm="hold", item="paper", eye="closed")
+    f["type_0"] = raccoon_standing(B, arm="type0")
+    f["type_1"] = raccoon_standing(B, arm="type1", look=-1)
     f["dangle_0"] = raccoon_standing(B, legs_hang=1, eye="wide")
     f["dangle_1"] = raccoon_standing(B, legs_hang=2, eye="wide")
     f["sleep_0"] = raccoon_sleeping(B, 0)
@@ -1292,6 +1298,7 @@ POSSUM_ANIMS.update({
 
 PESTS = {
     "jimothy": dict(
+        typing={"frames": ["type_0", "type_1"], "laptop": [21, 24]},
         name="Jimothy", kind="ground", spook="hide", can="dig", nocturnal=True,
         grab=[0.52, 0.12], top_row=4, peek_cols=20, speeds={"walk": 55, "run": 230},
         lines={
@@ -1311,8 +1318,9 @@ PESTS = {
             "water": ["Jimothy says: drink some water. stay round.", "hydration check! I'll wait."],
             "move": ["get up and do a little waddle. like me.", "stretch break! even round guys stretch"],
         },
-        animations=RACCOON_ANIMS),
+        animations=dict(RACCOON_ANIMS, type={"fps": 1, "frames": ["type_0", "type_1"]})),
     "raccoon": dict(
+        typing={"frames": ["type_0", "type_1"], "laptop": [21, 24]},
         name="Regular Raccoon", kind="ground", spook="hide", can="dig", nocturnal=True,
         grab=[0.55, 0.1], top_row=3, peek_cols=23, speeds={"walk": 60, "run": 260},
         lines={
@@ -1330,8 +1338,9 @@ PESTS = {
             "water": ["go wash something. then drink some water.", "water time. I'm going to go wash a grape."],
             "move": ["stretch! raccoons stretch. probably."],
         },
-        animations=RACCOON_ANIMS),
+        animations=dict(RACCOON_ANIMS, type={"fps": 1, "frames": ["type_0", "type_1"]})),
     "possum": dict(
+        typing={"frames": ["idle_0", "stand_0"], "laptop": [28, 29]},
         name="Possum", kind="ground", spook="play_dead", can="dig", nocturnal=True,
         grab=[0.5, 0.02], top_row=11, peek_cols=24, speeds={"walk": 40, "run": 150},
         lines={
@@ -1354,6 +1363,7 @@ PESTS = {
         },
         animations=POSSUM_ANIMS),
     "crow": dict(
+        typing={"frames": ["peck_0", "peck_1"], "laptop": [27, 29]},
         name="Crow", kind="bird", spook="fly_away", can="perch", nocturnal=False, murder=True,
         grab=[0.5, 0.4], top_row=10, peek_cols=0, speeds={"walk": 40, "run": 90, "fly": 320},
         lines={
@@ -1374,6 +1384,7 @@ PESTS = {
         },
         animations=CROW_ANIMS),
     "rat": dict(
+        typing={"frames": ["idle_0", "stand_0"], "laptop": [29, 29]},
         name="Rat", kind="ground", spook="hide", can="dig", nocturnal=True,
         grab=[0.49, 0.02], top_row=16, peek_cols=24, speeds={"walk": 70, "run": 300},
         lines={
@@ -1391,6 +1402,7 @@ PESTS = {
         },
         animations=RACCOON_ANIMS),
     "cat": dict(
+        typing={"frames": ["stand_0", "stand_blink"], "laptop": [23, 29]},
         name="Stray Cat", kind="ground", spook="hide", can="dig", nocturnal=True, hunts=["bird", "rat"],
         grab=[0.5, 0.1], top_row=8, peek_cols=22, speeds={"walk": 50, "run": 280},
         lines={
@@ -1409,6 +1421,7 @@ PESTS = {
         animations=dict(RACCOON_ANIMS, stand={"fps": 1.2, "frames": ["stand_0", "stand_0", "stand_1", "stand_blink",
                                                                      "groom_0", "groom_0", "stand_0", "stand_1"]})),
     "magpie": dict(
+        typing={"frames": ["peck_0", "peck_1"], "laptop": [27, 29]},
         name="Magpie", kind="bird", spook="fly_away", can="perch", nocturnal=False,
         grab=[0.5, 0.4], top_row=10, peek_cols=0, speeds={"walk": 45, "run": 100, "fly": 340},
         lines={
@@ -1423,6 +1436,7 @@ PESTS = {
         },
         animations=CROW_ANIMS),
     "seagull": dict(
+        typing={"frames": ["peck_0", "peck_1"], "laptop": [27, 29]},
         name="Seagull", kind="bird", spook="fly_away", can="perch", nocturnal=False,
         grab=[0.5, 0.4], top_row=9, peek_cols=0, speeds={"walk": 40, "run": 90, "fly": 300},
         lines={

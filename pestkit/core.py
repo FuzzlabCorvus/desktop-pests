@@ -82,6 +82,7 @@ DEFAULTS = {
     "weather_front": True,
     "weather_windows": True,
     # needs and snacks (the Pest Den)
+    "react_input": True, "stats": {}, "notes": "",
     "needs": True, "pest_state": {}, "inventory": None, "needs_saved_at": 0.0, "snack_trickle_at": 0.0,    # rain lands on windows, snow settles on them, leaves gather on their ledges
     "weather_battery": True,    # lighter weather on battery / Energy Saver      # weather effects over other windows (with Always on top), or only on the desktop
     "can_x": None, "topmost": False, "hide_fullscreen": True,
@@ -633,35 +634,3 @@ def make_overlay(root, hidden=False):
         win.withdraw()
     return win
 
-
-BG = "#fffdf6"
-INK = "#231f26"
-MUTED = "#6a6470"
-
-
-def ui_font(size=10, bold=False):
-    fam = "Segoe UI" if IS_WIN else "TkDefaultFont"
-    return (fam, size, "bold") if bold else (fam, size)
-
-
-def dialog(app, title):
-    w = tk.Toplevel(app.root)
-    w.title(title)
-    w.configure(bg=BG, padx=18, pady=14)
-    w.resizable(False, False)
-    try:
-        w.attributes("-topmost", True)
-        ico = os.path.join(pets_dir(), "_trashcan", "app.ico")
-        if IS_WIN and os.path.exists(ico):
-            w.iconbitmap(ico)
-    except tk.TclError:
-        pass
-    return w
-
-
-def center(win):
-    win.update_idletasks()
-    w, h = win.winfo_reqwidth(), win.winfo_reqheight()
-    x = (win.winfo_screenwidth() - w) // 2
-    y = max(20, (win.winfo_screenheight() - h) // 3)
-    win.geometry(f"+{x}+{y}")
