@@ -746,6 +746,7 @@ public sealed class PestDen
         var row = Kit.Row(sec, 6);
         Kit.Pill(row, "New piece", () => { app.Music.NewPiece(); Refresh(true); }, "primary", small: true);
         Kit.Pill(row, "Ring a bell", app.Music.Pet, "ghost", small: true);
+        MusicToggle(sec, "music_widget", "Music controls on the trash can", "Mute, the previous or next style, and a new piece, right beside the can. Right-click them for this tab.");
 
         sec = Section(left, "Parts");
         MusicToggle(sec, "music_texture", "Texture", "The drone, the pad chords and the air.");
@@ -776,7 +777,111 @@ public sealed class PestDen
         refreshers.Add(() => engine.Text = AmeliaLib.Available
             ? "Music by AMELIA's engine: the AmbientAMY firmware 0.7.9 (amelia.fuzzlab.net) on the AMY synthesizer by shorepine. Both MIT licensed."
             : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
+        Advanced(inner);
         return sc;
+    }
+
+    // ---------------------------------------------------------------- Music: Advanced
+    public static bool advOpen;
+    static string advVoice = "pad";
+
+    void Advanced(VBoxContainer inner)
+    {
+        var card = Kit.Card(inner, 14);
+        var head = Kit.Row(card, 10);
+        Kit.Text(head, "Advanced", 12, true);
+        var gapH = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        head.AddChild(gapH);
+        var body = new VBoxContainer { Visible = advOpen };
+        body.AddThemeConstantOverride("separation", Kit.Px(8));
+        Button toggle = null;
+        toggle = Kit.Pill(head, advOpen ? "Hide" : "Show", () => { advOpen = !advOpen; body.Visible = advOpen; toggle.Text = advOpen ? "Hide" : "Show"; }, "ghost", small: true);
+        card.AddChild(body);
+        if (!AmeliaLib.Available) { Kit.Text(body, "These need AMELIA's engine (amelia.dll next to the app).", 9, muted: true); return; }
+
+        TwoCols(body, out var l, out var r);
+        Segmented(l, "Changing palettes", Music.Transitions, Settings.Str("music_transition", "crossfade"), v => { Settings.Set("music_transition", v); noteSaveAt = Clock.Now + 1; });
+        Kit.Text(l, "How one palette (or piece) turns into the next: crossfade, a tape stop, a filter sweep that closes the old one and opens the new, or a fade out and in.", 8, muted: true, wrap: 340);
+        Kit.Text(r, "Composition", 9, muted: true);
+        var comps = new List<(string, string)> { ("palette", "Same as the palette") };
+        for (int i = 0; i < Music.Compositions.Length; i++) comps.Add((i.ToString(), Music.Compositions[i]));
+        Kit.Choice(r, comps, Settings.Str("music_compose", "palette"), v => MusicSet("music_compose", v));
+        Kit.Text(r, "Like AMELIA's STYLE and PAL buttons: the Style above picks the sounds, this picks what they play. Groove on Glass, Lo-Fi on the Organ, Epic on Kalimba...", 8, muted: true, wrap: 340);
+
+        Segmented(body, "Voice", Music.Voices.Select(v => (v.id, v.name)).ToArray(), advVoice, v => { advVoice = v; BuildVoice(voiceBox); });
+        voiceBox = new VBoxContainer();
+        voiceBox.AddThemeConstantOverride("separation", Kit.Px(6));
+        body.AddChild(voiceBox);
+        BuildVoice(voiceBox);
+        var resets = Kit.Row(body, 6);
+        Kit.Pill(resets, "Reset this voice", () => { app.Music.ResetVoices(advVoice); noteSaveAt = Clock.Now + 0.5; BuildVoice(voiceBox); }, "ghost", small: true);
+        Kit.Pill(resets, "Reset all voices", () => { app.Music.ResetVoices(); noteSaveAt = Clock.Now + 0.5; BuildVoice(voiceBox); }, "ghost", small: true);
+    }
+
+    VBoxContainer voiceBox;
+
+    /// <summary>One voice's controls: level, sound, and (for the melodic ones) AMY's amp and filter envelopes.</summary>
+    void BuildVoice(VBoxContainer box)
+    {
+        foreach (var c in box.GetChildren()) c.QueueFree();
+        var v = Music.Voices.First(x => x.id == advVoice);
+        TwoCols(box, out var l, out var r);
+        double lvl = Music.VoiceValue(v.id, "lvl") ?? 1;
+        Kit.Slider(l, "Level", 0, 1.5, 0.05, lvl, x => VoiceSet(v.id, "lvl", Math.Abs(x - 1) < 0.001 ? null : x),
+            x => Math.Abs(x - 1) < 0.001 ? "as designed" : $"{x * 100:0}%");
+        if (AmeliaLib.ParamInfo(v.snd) is { } info && info.labels.Length > 0)
+        {
+            Kit.Text(l, "Sound", 9, muted: true);
+            var opts = new List<(string, string)> { ("", "The palette's") };
+            for (int i = 0; i < info.labels.Length; i++) opts.Add((i.ToString(), info.labels[i]));
+            var cur = Music.VoiceValue(v.id, "snd") is double sd ? ((int)sd).ToString() : "";
+            Kit.Choice(l, opts, cur, x => VoiceSet(v.id, "snd", x == "" ? null : int.Parse(x)));
+        }
+        if (v.synth == 0)
+        {
+            Kit.Text(r, v.id == "air"
+                ? "The air is filtered noise (wind, surf, rain, hum); in Follow the weather its sound comes from the sky. Its level still follows the damp."
+                : "The drum kits are AMY's sampled drums; the kit and level are what there is to change.", 8, muted: true, wrap: 340);
+            return;
+        }
+        Kit.Text(l, "Amp envelope", 10, true);
+        foreach (var sh in Music.Shapes.Where(x => x.group == "amp")) ShapeSlider(l, v.id, sh.key, sh.name);
+        Kit.Text(r, "Filter", 10, true);
+        foreach (var sh in Music.Shapes.Where(x => x.group == "filter")) ShapeSlider(r, v.id, sh.key, sh.name);
+        Kit.Text(r, "Filter envelope", 10, true);
+        foreach (var sh in Music.Shapes.Where(x => x.group == "fenv")) ShapeSlider(r, v.id, sh.key, sh.name);
+        Kit.Text(box, "Each control works on top of the sound's own design (1x = as designed), so it carries over when the palette or sound changes. A few sounds have no filter (the E-piano, Kalimba, the plain sines), so the filter does nothing for them.", 8, muted: true, wrap: 700);
+    }
+
+    void VoiceSet(string voice, string key, double? value)
+    {
+        app.Music.SetVoice(voice, key, value);
+        noteSaveAt = Clock.Now + 1;
+    }
+
+    /// <summary>A shaping slider: times, cutoff and resonance as multipliers on a log scale, sustain as -100..+100 %.</summary>
+    void ShapeSlider(Control parent, string voice, string key, string name)
+    {
+        double cur = Music.VoiceValue(voice, key) ?? Music.ShapeDefault(key);
+        if (key is "sus" or "fsus")
+        {
+            Kit.Slider(parent, name, -1, 1, 0.05, cur, x => VoiceSet(voice, key, Math.Abs(x) < 0.001 ? null : x),
+                x => Math.Abs(x) < 0.001 ? "as designed" : x > 0 ? $"+{x * 100:0}% (fuller)" : $"{x * 100:0}% (thinner)");
+            return;
+        }
+        if (key == "env")
+        {
+            Kit.Slider(parent, name, 0, 3, 0.05, cur, x => VoiceSet(voice, key, Math.Abs(x - 1) < 0.001 ? null : x),
+                x => Math.Abs(x - 1) < 0.001 ? "as designed" : $"x{x:0.##}");
+            return;
+        }
+        double range = key == "res" ? 2.5 : 4;                          // 0.4..2.5x, or 0.25..4x
+        double u = Math.Log(Math.Max(1e-3, cur)) / Math.Log(range);
+        Kit.Slider(parent, name, -1, 1, 0.05, u, x =>
+        {
+            double m = Math.Pow(range, x);
+            VoiceSet(voice, key, Math.Abs(x) < 0.001 ? null : m);
+        }, x => Math.Abs(x) < 0.001 ? "as designed" : $"x{Math.Pow(range, x):0.##}");
     }
 
     // ---------------------------------------------------------------- Settings

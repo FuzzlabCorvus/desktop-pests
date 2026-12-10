@@ -36,7 +36,8 @@ public static class Settings
       "movement_enabled": true, "movement_minutes": 30, "movement_on_clock": false,
       "music": false, "music_volume": 0.5, "music_palette": 0, "music_follows": true, "music_style": "weather",
       "music_texture": true, "music_melody": true, "music_rhythm": true, "music_tempo": 1.0, "music_space": 0.5,
-      "music_autoplay": true, "sfx": true, "sfx_volume": 0.5, "sfx_pests": true, "sfx_bubbles": true, "sfx_alerts": true, "sfx_weather": true, "sfx_weather_volume": 0.5, "touch": "auto"
+      "music_autoplay": true, "sfx": true, "sfx_volume": 0.5, "sfx_pests": true, "sfx_bubbles": true, "sfx_alerts": true, "sfx_weather": true, "sfx_weather_volume": 0.5, "touch": "auto", "music_transition": "crossfade", "music_compose": "palette",
+      "music_widget": true, "music_muted": false
     }
     """;
 

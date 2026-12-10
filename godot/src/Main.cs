@@ -48,6 +48,7 @@ public partial class Main : Node2D
         if (Args.TryGetValue("weather", out var wx)) { Settings.Set("weather", wx); app.Sky.Rebuild(); }
         if (Args.TryGetValue("music", out var mu)) { Settings.Set("music", mu != "0"); app.Music.Apply(); }
         if (Args.TryGetValue("music-style", out var ms)) { Settings.Set("music_style", ms); app.Music.Apply(); }
+        if (Args.ContainsKey("music-advanced")) PestDen.advOpen = true;
         if (Args.TryGetValue("pests", out var ps))
         {
             foreach (var id in app.Critters.Keys.ToList()) app.RemoveCritter(id);
@@ -60,10 +61,37 @@ public partial class Main : Node2D
                 var parts = what.Split(':');
                 switch (parts[0])
                 {
-                    case "den": app.Den.Open(parts.Length > 1 ? parts[1] : null); break;
+                    case "den":
+                        app.Den.Open(parts.Length > 1 ? parts[1] : null);
+                        if (parts.Length > 2)                  // tests: scroll the page down (den:music:900)
+                            app.After(1.5, () =>
+                            {
+                                foreach (var sc in GetTree().Root.FindChildren("*", "ScrollContainer", true, false).Cast<ScrollContainer>())
+                                    sc.ScrollVertical = int.Parse(parts[2]);
+                            });
+                        break;
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "music-tour":          // tests: one palette change per transition, then a composition swap and shaping; recorded
+                    {
+                        Settings.Set("music", true); Settings.Set("music_style", "0"); Settings.Set("music_compose", "palette");
+                        Settings.Set("music_space", 0.5); app.Music.Apply();
+                        var steps = new (double at, string what, Action act)[]
+                        {
+                            (8, "crossfade to Organ", () => { Settings.Set("music_transition", "crossfade"); Settings.Set("music_style", "3"); app.Music.Apply(); }),
+                            (16, "tape stop to Adventure", () => { Settings.Set("music_transition", "tape"); Settings.Set("music_style", "6"); app.Music.Apply(); }),
+                            (24, "filter sweep to Dusk", () => { Settings.Set("music_transition", "filter"); Settings.Set("music_style", "2"); app.Music.Apply(); }),
+                            (32, "fade to Lo-Fi", () => { Settings.Set("music_transition", "fade"); Settings.Set("music_style", "10"); app.Music.Apply(); }),
+                            (40, "Glass sounds playing Groove", () => { Settings.Set("music_transition", "crossfade"); Settings.Set("music_style", "0"); Settings.Set("music_compose", "1"); app.Music.Apply(); }),
+                            (48, "pad: slow attack, dark filter", () => { app.Music.SetVoice("pad", "atk", 3); app.Music.SetVoice("pad", "cut", 0.35); app.Music.SetVoice("arp", "snd", 7); }),
+                            (54, "muted", () => app.Music.SetMuted(true)),
+                            (56, "unmuted", () => app.Music.SetMuted(false)),
+                        };
+                        foreach (var st in steps) { var s2 = st; app.After(s2.at, () => { s2.act(); Event("tour: " + s2.what + " | " + app.Music.NowPlaying()); }); }
+                        app.After(60, () => { app.Music.SaveRecording(Args["music-wav"]); Event("recorded"); });
+                        break;
+                    }
                     case "weather-tour":        // tests: drizzle, rain, storm, windy, snow, clear; 8 s each, recorded
                     {
                         var kinds = new[] { "drizzle", "rain", "storm", "windy", "snow", "clear" };
@@ -195,6 +223,7 @@ public partial class Main : Node2D
                 ["topmost"] = Settings.Bool("topmost"),
                 ["windows"] = GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>().Where(w => w.Visible).Select(w => w.Title).ToList(),
                 ["music"] = app.Music.Status(),
+                ["dock"] = app.Dock.Visible ? new[] { app.Dock.X, app.Dock.Y, app.Dock.W, app.Dock.H } : null,
                 ["events"] = events.TakeLast(30).ToList(),
             };
             System.IO.File.WriteAllText(statusPath, JsonSerializer.Serialize(o));

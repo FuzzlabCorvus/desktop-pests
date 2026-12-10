@@ -74,7 +74,7 @@ def away():
     move(SW - 20, 20)                         # the mouse pointer far away, like a hand on the screen instead
     time.sleep(0.4)
 
-app, st, env, appdata = launch("touch", {"pests": ["jimothy"], "topmost": True, "weather": "off", "sfx": False}, user=list(sys.argv[2:]))
+app, st, env, appdata = launch("touch", {"pests": ["jimothy"], "topmost": True, "weather": "off", "sfx": False, "music": True, "show_can": True}, user=list(sys.argv[2:]))
 info = {"step": "touch", "alive": app.poll() is None, "digitizer": u.GetSystemMetrics(94), "injection": bool(inited),
         "overlays": status(st).get("overlays")}
 print("overlays", json.dumps(info["overlays"]), flush=True)
@@ -107,6 +107,21 @@ trial("touch_drag_up_2", lambda x, y: touch_drag(x, y, x + 150, y - 200))
 info["touch_drag_up_2"]["held"] = dict(held); print("held", held, flush=True)
 trial("mouse_click_after", lambda x, y: click(x, y))
 trial("mouse_drag_after", lambda x, y: drag(x, y, x, y - 250))
+# the music controls beside the can: a click mutes, a tap moves to the next style, a click unmutes
+def dock_trial(name, seg, fn):
+    away()
+    s = status(st); d = s.get("dock")
+    if not d:
+        info[name] = {"dock": None}; print(name, "no dock", flush=True); return
+    m0 = s.get("music") or {}
+    x, y = d[0] + d[3] * (seg + 0.5), d[1] + d[3] / 2
+    fn(x, y); time.sleep(1.5)
+    m1 = status(st).get("music") or {}
+    info[name] = {"at": [round(x), round(y)], "muted": [m0.get("muted"), m1.get("muted")], "style": [m0.get("style"), m1.get("style")]}
+    print(name, json.dumps(info[name]), flush=True)
+dock_trial("dock_click_mute", 0, lambda x, y: click(x, y))
+dock_trial("dock_tap_next_style", 2, lambda x, y: tap(x, y))
+dock_trial("dock_click_unmute", 0, lambda x, y: click(x, y))
 shot("touch-end", ImageGrab.grab().convert("RGB"))
 # the touch layer must leave everything else clickable: a tap and a click on the probe's own window
 x, y, w, h = TW

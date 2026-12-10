@@ -30,6 +30,7 @@ public sealed class App
     public readonly List<Critter> Flock = new();
     public readonly List<Snack> Snacks = new();
     public TrashCan Can;
+    public MusicDock Dock;
     public Forecast Weather;
     public WeatherFx Sky;
     public readonly InputWatcher Watcher = new();
@@ -84,6 +85,7 @@ public sealed class App
         Reminders = new Reminders(this);
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
+        Dock = new MusicDock(this);
         Can.PlaceDefault(Settings.IsNull("can_x") ? null : Settings.Num("can_x"));
         SnoozeTag = new SnoozeTag(this);
         CatchUpNeeds();
@@ -932,6 +934,7 @@ public sealed class App
             Guard("layers", () => LayerUpkeep(now));
             Guard("music", () => Music.Tick(dt));
             Guard("sounds", Sfx.Tick);
+            Guard("music dock", Dock.Update);
             return;
         }
         if (Snoozing) Unsnooze();
@@ -968,6 +971,7 @@ public sealed class App
         }
         Guard("input", () => InputReactions(now, px, py));
         Guard("can", () => Can.Update(dt));
+        Guard("music dock", Dock.Update);
         Guard("snacks", () => { foreach (var sn in Snacks.ToList()) sn.Update(dt); });
         Guard("layers", () => LayerUpkeep(now));
         if (canBubble != null && canBubble.Until > 0) canBubble.Follow(Can.Cx, Can.Y + 4 * Can.S.Scale, Can.Area);

@@ -864,6 +864,9 @@ void tick(uint32_t now) {
   }
 }
 
+// desk shaping: back to every sound as designed (a fresh start of the engine)
+void shapeReset() { sShapeInit = false; for (int i = 0; i < 8; i++) sShaped[i] = false; }
+
 // desk shaping: set one adjustment for one part (synth 1 drone, 2 pad, 3 arp, 4 bells, 6 bass) and re-send its patch
 void shape(int synth, int what, float v) {
   if (!sShapeInit) shapeInit();

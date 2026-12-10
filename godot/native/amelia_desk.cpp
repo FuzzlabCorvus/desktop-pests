@@ -94,6 +94,7 @@ AMELIA_API int amelia_start(uint32_t seed, const char *settings) {
   c.amy_external_bus_postprocess_hook = busHook;
   amy_start(c);
   Mod::apply(); Params::commitLive();
+  Sound::shapeReset();
   Sound::begin();
   Conductor::begin(seed, plat_ms());
   Console::begin();
@@ -169,6 +170,19 @@ AMELIA_API int amelia_palette_name(int i, char *buf, int len) {
   const char *n = Conductor::paletteName(i);
   if (!n || len <= 0) return 0;
   strncpy(buf, n, len - 1); buf[len - 1] = 0;
+  return 1;
+}
+
+// a setting's range and kind (type: 0 linear, 1 log, 2 whole number, 3 on/off, 4 choice), choice labels split by |
+AMELIA_API int amelia_param_info(const char *name, float *mn, float *mx, float *def, int *type, char *labels, int len) {
+  int id = Params::find(name);
+  if (id < 0) return 0;
+  const ParamDef &d = PDEF[id];
+  if (mn) *mn = d.min;
+  if (mx) *mx = d.max;
+  if (def) *def = d.def;
+  if (type) *type = d.type;
+  if (labels && len > 0) { strncpy(labels, d.labels ? d.labels : "", len - 1); labels[len - 1] = 0; }
   return 1;
 }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Godot;
 
 namespace DesktopPests;
@@ -10,7 +11,9 @@ namespace DesktopPests;
 /// AMELIA's room: the weather's temperature and humidity stand in for its sensor (warmer is brighter and a little
 /// quicker, damper means more reverb and more rain or wind in the air), a change in the weather brings out the
 /// bells, and the beat styles get busier while you type. With "Follow the weather" the palette changes with the
-/// sky. If the engine can't load, the older Ambient Machine engine plays instead.</summary>
+/// sky. Palette changes cross over smoothly (crossfade, tape stop, filter sweep or fade). As on the hardware,
+/// the composition (STYLE) and the sounds (palette) can be picked separately, and each voice can be shaped.
+/// If the engine can't load, the older Ambient Machine engine plays instead.</summary>
 public sealed class Music
 {
     readonly App app;
@@ -22,17 +25,21 @@ public sealed class Music
     short[] pcm = new short[8192];
     Vector2[] buf = new Vector2[4096];
     float[] l = new float[4096], r = new float[4096];
-    string appliedStyle;
-    double nextRoom, nextState, weatherSettled;
+    string appliedStyle, appliedCompose;
+    double nextRoom, nextState, weatherSettled, shapeFlushAt;
     float energy = 0.5f;
     string lastKey;
     bool muted;
+    float gain = 1;                   // for muting from the can: a short fade, the music keeps going underneath
     (int key, int mode, int style, int palette, float bpm, string name) state;
     public string EngineName => player == null ? "off" : amelia ? "AMELIA" : "Ambient Machine";
+    int Rate => amelia ? AmeliaLib.amelia_sample_rate() : AmbientEngine.SR;
 
     public Music(App app) { this.app = app; Apply(); }
 
     bool Wanted => Settings.Bool("music") && !app.Quitting;
+    public bool Playing => player != null;
+    public bool Muted => Settings.Bool("music_muted");
 
     /// <summary>The choices for the Style menu: follow the weather, or one of AMELIA's palettes.</summary>
     public List<(string id, string label)> StyleChoices()
@@ -44,6 +51,9 @@ public sealed class Music
             for (int i = 0; i < AmbientEngine.PALETTES.Length; i++) o.Add((i.ToString(), AmbientEngine.PALETTES[i].name));
         return o;
     }
+
+    /// <summary>The compositions (AMELIA's STYLE button), to play over any palette's sounds.</summary>
+    public static readonly string[] Compositions = { "Ambient", "Groove", "Adventure", "Industrial", "Epic", "Glitch Hop", "Lo-Fi" };
 
     /// <summary>Settings changed: start, stop, or adjust.</summary>
     public void Apply()
@@ -58,17 +68,25 @@ public sealed class Music
 
     static float Volume() => Mathf.LinearToDb(Mathf.Pow(Math.Max(0.001f, Settings.F("music_volume", 0.5f)), 1.5f));
 
+    public void SetMuted(bool on)
+    {
+        Settings.Set("music_muted", on);
+        Settings.Save();
+        Main.Event(on ? "music muted" : "music unmuted");
+    }
+
     void Start()
     {
         amelia = AmeliaLib.Available;
-        int rate = amelia ? AmeliaLib.amelia_sample_rate() : AmbientEngine.SR;
-        var gen = new AudioStreamGenerator { MixRate = rate, BufferLength = 0.5f };
+        var gen = new AudioStreamGenerator { MixRate = Rate, BufferLength = 0.5f };
         player = new AudioStreamPlayer { Stream = gen, Name = "Music", VolumeDb = Volume() };
         app.Root.AddChild(player);
         player.Play();
         pb = (AudioStreamGeneratorPlayback)player.GetStreamPlayback();
-        appliedStyle = null;
+        appliedStyle = appliedCompose = null;
         muted = false;
+        tail = null;
+        gain = Muted ? 0 : 1;
         if (amelia)
         {
             // desktop speakers: keep the bass (AMELIA's small speaker can't play it) and a gentler limiter; the
@@ -77,6 +95,7 @@ public sealed class Music
                                 "set room.h 55\nset room.hspan 60\nset room.react 20\n";
             AmeliaLib.amelia_start((uint)Rng.R.Next(1, int.MaxValue), desk);
             AmeliaLib.Output();
+            shapesSent.Clear();
             ApplyAmelia(force: true);
         }
         else
@@ -91,7 +110,7 @@ public sealed class Music
     {
         player?.Stop();
         player?.QueueFree();
-        player = null; pb = null; classic = null;
+        player = null; pb = null; classic = null; tail = null;
         if (amelia) { AmeliaLib.amelia_stop(); amelia = false; }
     }
 
@@ -122,18 +141,52 @@ public sealed class Music
     static void Exec(string line) => AmeliaLib.amelia_exec(line);
     static string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
+    // what a composition is made of (the rest of a palette is its sounds)
+    static readonly HashSet<string> ComposeKeys = new() { "style", "beat.tempo", "beat.swing", "pad.four", "arp.rate", "arp.len",
+        "echo.steps", "echo.parts", "bass.on", "drums.on", "drone.on", "air.on" };
+
+    /// <summary>The commands that put composition c (0 Ambient .. 6 Lo-Fi) over whatever sounds are playing: the
+    /// matching beat palette's arrangement and timing, everything it doesn't mention at its default.</summary>
+    static List<string> ComposeLines(int c)
+    {
+        var set = new Dictionary<string, string>();
+        foreach (var k in ComposeKeys)
+            if (AmeliaLib.ParamInfo(k) is { } info) set[k] = F(info.def);
+        set["style"] = c.ToString();
+        if (c > 0)
+            foreach (var (k, v) in AmeliaLib.PaletteSettings(PaletteIndex(Compositions[c]))) if (ComposeKeys.Contains(k)) set[k] = v;
+        return set.Select(kv => $"set {kv.Key} {kv.Value}").ToList();
+    }
+
+    int CurrentPaletteIndex(string style) =>
+        style == "weather" ? PaletteIndex((appliedStyle ?? "w:Kalimba")[2..]) : int.TryParse(style, out var n) ? n : 0;
+
     void ApplyAmelia(bool force)
     {
         string style = Settings.Str("music_style", "weather");
+        string compose = Settings.Str("music_compose", "palette");
         int air = -1;
         string want = style;
         if (style == "weather") { var (p, a) = WeatherPick(); want = "w:" + p; air = a; }
-        if (force || want != appliedStyle)
+        bool newPalette = force || want != appliedStyle;
+        if (newPalette || compose != appliedCompose)
         {
-            appliedStyle = want;
-            int idx = style == "weather" ? PaletteIndex(want[2..]) : int.TryParse(style, out var n) ? n : 0;
-            Exec($"palette {idx}");
-            if (air >= 0) Exec($"set air.snd {air}");
+            if (!force) BeginTransition();
+            if (newPalette)
+            {
+                appliedStyle = want;
+                Exec($"palette {CurrentPaletteIndex(style)}");
+                if (air >= 0) Exec($"set air.snd {air}");
+            }
+            appliedCompose = compose;
+            if (compose != "palette" && int.TryParse(compose, out var c))
+                foreach (var line in ComposeLines(Math.Clamp(c, 0, 6))) Exec(line);
+            else if (!newPalette)                                       // back to the palette's own composition
+            {
+                foreach (var line in ComposeLines(0)) Exec(line);
+                foreach (var (pk, pv) in AmeliaLib.PaletteSettings(CurrentPaletteIndex(style))) if (ComposeKeys.Contains(pk)) Exec($"set {pk} {pv}");
+            }
+            ApplyVoices(afterPalette: true);
         }
         // what the palette leaves alone, the Music tab sets
         Exec($"set texture.lvl {(Settings.Bool("music_texture") ? 1 : 0)}");
@@ -148,8 +201,87 @@ public sealed class Music
         // the beat styles get busier while you work (instead of drifting by themselves)
         if (Settings.Bool("music_follows")) Exec("route 8 in4 energy 0.2 0.9");
         else Exec("route 8 driftB energy 0.25 0.85");
+        ApplyVoices(afterPalette: false);
         AmeliaLib.Output();
         nextRoom = 0;
+    }
+
+    // ---------------------------------------------------------------- the voices (Advanced)
+    /// <summary>The parts, as the Advanced section shows them: id, name, AMY synth (for shaping; 0 = none), the
+    /// level and sound settings.</summary>
+    public static readonly (string id, string name, int synth, string lvl, string snd)[] Voices =
+    {
+        ("pad", "Pad", 2, "pad.lvl", "pad.snd"), ("arp", "Arpeggio", 3, "arp.lvl", "arp.snd"), ("bell", "Bells", 4, "bell.lvl", "bell.snd"),
+        ("drone", "Drone", 1, "drone.lvl", "drone.snd"), ("bass", "Bass", 6, "bass.lvl", "bass.snd"),
+        ("air", "Air", 0, "air.lvl", "air.snd"), ("drums", "Drums", 0, "drums.lvl", "drums.kit"),
+    };
+
+    /// <summary>The shaping controls (AMY's envelopes and filter, as multipliers on each sound's own design).</summary>
+    public static readonly (string key, int what, string name, string group)[] Shapes =
+    {
+        ("atk", 0, "Attack", "amp"), ("dec", 1, "Decay", "amp"), ("sus", 2, "Sustain", "amp"), ("rel", 3, "Release", "amp"),
+        ("cut", 4, "Cutoff", "filter"), ("res", 5, "Resonance", "filter"), ("env", 6, "Envelope amount", "filter"),
+        ("fatk", 7, "Attack", "fenv"), ("fdec", 8, "Decay", "fenv"), ("fsus", 9, "Sustain", "fenv"), ("frel", 10, "Release", "fenv"),
+    };
+
+    public static float ShapeDefault(string key) => key is "sus" or "fsus" ? 0 : 1;
+
+    public static double? VoiceValue(string voice, string key) =>
+        Settings.Obj("music_voice")[voice] is JsonObject o && o[key] is JsonValue v && v.TryGetValue(out double d) ? d : null;
+
+    /// <summary>The Advanced section changed one voice's setting (null = back to the palette's).</summary>
+    public void SetVoice(string voice, string key, double? value)
+    {
+        var all = Settings.Obj("music_voice");
+        if (all[voice] is not JsonObject o) { o = new JsonObject(); all[voice] = o; }
+        if (value == null) o.Remove(key); else o[key] = Math.Round(value.Value, 3);
+        if (player == null || !amelia) return;
+        if (key == "snd" && value == null) { appliedStyle = null; ApplyAmelia(false); }   // the palette's own sound again
+        else ApplyVoices(afterPalette: key == "snd");
+    }
+
+    public void ResetVoices(string voice = null)
+    {
+        if (voice == null) Settings.SetNode("music_voice", new JsonObject());
+        else Settings.Obj("music_voice").Remove(voice);
+        if (player == null || !amelia) return;
+        appliedStyle = null;                                    // the palette again, then the shaping back to as designed
+        ApplyAmelia(false);
+    }
+
+    readonly Dictionary<(int synth, int what), float> shapesSent = new(), shapesWanted = new();
+
+    /// <summary>The voices' own settings on top of the palette: sounds (after a palette sets its own), levels,
+    /// and the shaping (sent at most ten times a second: each one re-sends that part's patch).</summary>
+    void ApplyVoices(bool afterPalette)
+    {
+        bool anySound = false;
+        foreach (var (id, _, synth, lvl, snd) in Voices)
+        {
+            if (VoiceValue(id, "snd") is double s) { anySound = true; if (afterPalette) Exec($"set {snd} {(int)s}"); }
+            double lv = VoiceValue(id, "lvl") ?? 1;
+            if (id == "air") Exec($"route 7 in2 air.lvl {F(0.3 * lv)} {F(1.2 * lv)}");     // air's level follows the damp: scale that
+            else Exec($"set {lvl} {F(lv)}");
+            if (synth == 0) continue;
+            foreach (var (key, what, _, _) in Shapes)
+                shapesWanted[(synth, what)] = (float)(VoiceValue(id, key) ?? ShapeDefault(key));
+        }
+        Exec($"set auto.sounds {(anySound ? 0 : 1)}");          // autoplay leaves the sounds you picked alone
+        shapeFlushAt = 0;
+    }
+
+    void FlushShapes(double now)
+    {
+        if (now < shapeFlushAt) return;
+        foreach (var (k, v) in shapesWanted)
+        {
+            float was = shapesSent.TryGetValue(k, out var w) ? w : (k.what is 2 or 9 ? 0 : 1);
+            if (Math.Abs(was - v) < 1e-4f) continue;
+            AmeliaLib.amelia_shape(k.synth, k.what, v);
+            shapesSent[k] = v;
+            shapeFlushAt = now + 0.1;
+            return;                                             // one patch re-send per tick
+        }
     }
 
     /// <summary>Every couple of seconds: the room readings (from the weather) and how busy you are.</summary>
@@ -188,7 +320,12 @@ public sealed class Music
         classic.P["vol"] = 0.8;
         string style = Settings.Str("music_style", "weather");
         int idx = style == "weather" ? ClassicWeatherPalette() : int.TryParse(style, out var n) ? Math.Clamp(n, 0, AmbientEngine.PALETTES.Length - 1) : 0;
-        if (appliedStyle != "c" + idx) { appliedStyle = "c" + idx; classic.Palette(idx); }
+        if (appliedStyle != "c" + idx)
+        {
+            if (appliedStyle != null) BeginTransition();
+            appliedStyle = "c" + idx;
+            classic.Palette(idx);
+        }
         classic.P["arp.on"] = classic.P["spk.on"] = Settings.Bool("music_melody") ? 1 : 0;
         classic.P["pad.on"] = classic.P["drn.on"] = classic.P["sub.on"] = Settings.Bool("music_texture") ? 1 : 0;
         classic.P["tempoTrim"] = Math.Clamp(Settings.Num("music_tempo", 1), 0.7, 1.3);
@@ -225,6 +362,113 @@ public sealed class Music
         e.Orient = follows && wx != null ? (wx.Wet || wx.Kind == "snow" ? 1 : wx.Windy ? 2 : 0) : 0;
     }
 
+    // ---------------------------------------------------------------- smooth changes
+    // When the palette (or the piece, or the composition) changes, the next few seconds of the old one are rendered
+    // ahead into memory first (AMELIA renders well over a hundred times faster than it plays), then the change is
+    // made, and the two are mixed: a crossfade, a tape stop (the old one slows to a halt), a filter sweep (the old
+    // one closes, the new one opens) or a fade out and in. One engine, no second copy needed.
+    Vector2[] tail;
+    int tailLen, transT;
+    string transKind;
+    double tapePos;
+    Vector2 lpOld, lpNew;
+
+    public static readonly (string id, string label)[] Transitions =
+        { ("crossfade", "Crossfade"), ("tape", "Tape stop"), ("filter", "Filter sweep"), ("fade", "Fade out and in"), ("cut", "Straight cut") };
+
+    static float Seconds(string kind) => kind switch { "tape" => 2.6f, "fade" => 3.2f, _ => 4f };
+
+    void BeginTransition()
+    {
+        string kind = Settings.Str("music_transition", "crossfade");
+        if (player == null || kind == "cut") { tail = null; return; }
+        int len = (int)(Seconds(kind) * Rate);
+        if (amelia) { int b = AmeliaLib.amelia_block_size(); len = (len + b - 1) / b * b; }
+        var next = new Vector2[len];
+        int got = RenderEngine(next, len);
+        if (got <= 0) return;
+        if (tail != null) MixTransition(next, got);            // already crossing over: carry the rest of that along
+        tail = next; tailLen = got; transT = 0; transKind = kind; tapePos = 0;
+        lpOld = lpNew = Vector2.Zero;
+        Main.Event("music transition " + kind);
+    }
+
+    static float Soft(float x) { float a = Math.Abs(x); return a < 0.8f ? x : MathF.CopySign(0.8f + 0.19f * MathF.Tanh((a - 0.8f) / 0.19f), x); }
+    static Vector2 SoftLimit(Vector2 v) => new(Soft(v.X), Soft(v.Y));
+
+    static float Smooth(float a, float b, float x) { float t = Math.Clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+
+    /// <summary>Mixes the old tail into freshly rendered new music, in place.</summary>
+    void MixTransition(Vector2[] dst, int n)
+    {
+        if (tail == null) return;
+        float total = tailLen, sr = Rate;
+        var t = tail;
+        for (int i = 0; i < n; i++)
+        {
+            float p = transT / total;
+            Vector2 old, nw = dst[i];
+            float go, gn;
+            switch (transKind)
+            {
+                case "tape":
+                {
+                    float speed = MathF.Pow(Math.Max(0, 1 - p / 0.55f), 1.6f);
+                    tapePos += speed;
+                    int j = (int)tapePos; float fr = (float)(tapePos - j);
+                    old = j + 1 < tailLen ? t[j].Lerp(t[j + 1], fr) : Vector2.Zero;
+                    float a = 1 - MathF.Exp(-MathF.Tau * (300 + 15000 * speed) / sr);   // duller as it slows
+                    lpOld += (old - lpOld) * a; old = lpOld;
+                    go = Math.Min(1, speed * 4);
+                    gn = Smooth(0.2f, 0.8f, p);
+                    break;
+                }
+                case "filter":
+                {
+                    old = t[transT];
+                    float fo = 120 + 17000 * MathF.Pow(1 - Math.Min(1, p / 0.75f), 3);
+                    lpOld += (old - lpOld) * (1 - MathF.Exp(-MathF.Tau * fo / sr)); old = lpOld;
+                    float fn = Math.Min(18000, 150 + 17000 * MathF.Pow(p, 2.5f));
+                    lpNew += (nw - lpNew) * (1 - MathF.Exp(-MathF.Tau * fn / sr)); nw = lpNew;
+                    go = 1 - Smooth(0.25f, 0.85f, p);
+                    gn = Smooth(0.05f, 0.55f, p);
+                    break;
+                }
+                case "fade":
+                    old = t[transT];
+                    go = MathF.Pow(Math.Max(0, 1 - p / 0.4f), 2);
+                    gn = Smooth(0.35f, 1f, p);
+                    break;
+                default:                                        // crossfade, equal power
+                    old = t[transT];
+                    go = MathF.Cos(p * MathF.PI / 2);
+                    gn = MathF.Sin(p * MathF.PI / 2);
+                    break;
+            }
+            dst[i] = SoftLimit(old * go + nw * gn);           // two pieces at once can add up past full scale
+            if (++transT >= tailLen) { tail = null; return; }
+        }
+    }
+
+    int RenderEngine(Vector2[] dst, int n)
+    {
+        if (amelia)
+        {
+            int block = AmeliaLib.amelia_block_size();
+            n = n / block * block;
+            if (n <= 0) return 0;
+            if (pcm.Length < n * 2) pcm = new short[n * 2];
+            int got = AmeliaLib.amelia_render(pcm, n);
+            for (int i = 0; i < got; i++) dst[i] = new Vector2(pcm[2 * i] / 32768f, pcm[2 * i + 1] / 32768f);
+            return got;
+        }
+        if (classic == null || n <= 0) return 0;
+        if (n > l.Length) { l = new float[n]; r = new float[n]; }
+        classic.Render(l, r, n);
+        for (int i = 0; i < n; i++) dst[i] = new Vector2(l[i], r[i]);
+        return n;
+    }
+
     // ---------------------------------------------------------------- events from the pests
     public void WeatherChanged()
     {
@@ -243,8 +487,21 @@ public sealed class Music
     public void NewPiece()
     {
         if (player == null) return;
+        BeginTransition();
         if (amelia) { Exec("newpiece"); ApplyAmelia(force: true); }
         else { classic.Restart(Rng.R.Next(1, 99999)); appliedStyle = null; ApplyClassic(); }
+    }
+
+    /// <summary>The next or previous choice in the Style menu (the can's music controls).</summary>
+    public string StepStyle(int dir)
+    {
+        var ch = StyleChoices();
+        int i = ch.FindIndex(c => c.id == Settings.Str("music_style", "weather"));
+        i = ((i < 0 ? 0 : i) + dir + ch.Count) % ch.Count;
+        Settings.Set("music_style", ch[i].id);
+        Settings.Save();
+        Apply();
+        return ch[i].label;
     }
 
     /// <summary>The key and scale playing now, for sound effects that fit the music (C major when it's off).</summary>
@@ -255,21 +512,35 @@ public sealed class Music
         return (classic.RootPc, AmeliaLib.Modes[Math.Clamp(classic.ModeIdx, 0, 5)]);
     }
 
+    static string ComposeSuffix(string sep) =>
+        Settings.Str("music_compose", "palette") is var c && c != "palette" && int.TryParse(c, out var ci) ? sep + Compositions[Math.Clamp(ci, 0, 6)] : "";
+
     public string NowPlaying()
     {
         if (player == null) return "Music is off.";
         if (!amelia) return $"Ambient Machine: {classic.Describe()}";
         var s = state;
         string pal = s.palette >= 0 && s.name.Length > 0 ? s.name : AmeliaLib.StyleNames[Math.Clamp(s.style, 0, 6)] + " (changed by autoplay)";
+        string comp = ComposeSuffix("");
+        if (comp.Length > 0) pal += " sounds, " + comp;
         return $"{pal}  ·  {AmeliaLib.Keys[Math.Clamp(s.key, 0, 11)]} {AmeliaLib.ModeNames[Math.Clamp(s.mode, 0, 5)]}  ·  {s.bpm:0} BPM";
     }
 
-    /// <summary>Every frame: keep the audio buffer topped up (and fade out while snoozing).</summary>
+    /// <summary>A short name for what's playing (the can's music controls).</summary>
+    public string ShortName()
+    {
+        if (player == null) return "Music off";
+        string st = Settings.Str("music_style", "weather");
+        string name = st == "weather" ? (appliedStyle is { } a && a.StartsWith("w:") ? a[2..] + " (weather)" : "Weather")
+            : StyleChoices().FirstOrDefault(c => c.id == st).label ?? st;
+        return name + ComposeSuffix(" · ");
+    }
+
+    /// <summary>Every frame: keep the audio buffer topped up (and fade out while snoozing or muted).</summary>
     public void Tick(double dt)
     {
         if (player == null || pb == null) return;
         double now = Clock.Now;
-        int n = pb.GetFramesAvailable();
         if (amelia)
         {
             if (now > nextState)
@@ -281,35 +552,52 @@ public sealed class Music
                 AmeliaLib.Output();                    // don't let replies pile up
             }
             DriveAmelia(now);
-            int block = AmeliaLib.amelia_block_size();
-            n = n / block * block;
-            if (n <= 0) return;
-            if (pcm.Length < n * 2) pcm = new short[n * 2];
-            int got = AmeliaLib.amelia_render(pcm, n);
-            if (buf.Length != got) buf = new Vector2[got];
-            for (int i = 0; i < got; i++) buf[i] = new Vector2(pcm[2 * i] / 32768f, pcm[2 * i + 1] / 32768f);
-            pb.PushBuffer(buf);
-            pushed += got;
-            float pk = 0; for (int i = 0; i < got; i++) pk = Math.Max(pk, Math.Abs(buf[i].X));
-            level = level * 0.9f + pk * 0.1f;
+            FlushShapes(now);
         }
-        else
+        else classic.Muted = app.Snoozed();
+        int n = pb.GetFramesAvailable();
+        if (n > 0)
         {
-            if (n <= 0) return;
-            classic.Muted = app.Snoozed();
-            if (n > l.Length) { l = new float[n]; r = new float[n]; }
-            classic.Render(l, r, n);
-            if (buf.Length != n) buf = new Vector2[n];
-            for (int i = 0; i < n; i++) buf[i] = new Vector2(l[i], r[i]);
-            pb.PushBuffer(buf);
+            if (buf.Length < n) buf = new Vector2[n];
+            int got = RenderEngine(buf, n);
+            if (got > 0)
+            {
+                MixTransition(buf, got);
+                float target = Muted ? 0 : 1, step = 1f / (0.25f * Rate);
+                float pk = 0;
+                for (int i = 0; i < got; i++)
+                {
+                    if (gain != target) gain = gain < target ? Math.Min(target, gain + step) : Math.Max(target, gain - step);
+                    buf[i] *= gain;
+                    pk = Math.Max(pk, Math.Abs(buf[i].X));
+                }
+                pb.PushBuffer(got == buf.Length ? buf : buf[..got]);
+                pushed += got;
+                level = level * 0.9f + pk * 0.1f;
+                if (Main.Args.ContainsKey("music-wav")) recorded.AddRange(got == buf.Length ? buf : buf[..got]);
+            }
         }
         string key = app.Weather.Now()?.Key();
         if (key != lastKey) { if (lastKey != null) WeatherChanged(); lastKey = key; }
     }
 
+    readonly List<Vector2> recorded = new();
+
+    /// <summary>Tests: write what the music played to a WAV file (16-bit stereo).</summary>
+    public void SaveRecording(string path)
+    {
+        using var f = System.IO.File.Create(path);
+        using var w = new System.IO.BinaryWriter(f);
+        int bytes = recorded.Count * 4, sr = Rate;
+        w.Write("RIFF"u8.ToArray()); w.Write(36 + bytes); w.Write("WAVEfmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)2);
+        w.Write(sr); w.Write(sr * 4); w.Write((short)4); w.Write((short)16); w.Write("data"u8.ToArray()); w.Write(bytes);
+        foreach (var v in recorded) { w.Write((short)Math.Clamp(v.X * 32767, -32768, 32767)); w.Write((short)Math.Clamp(v.Y * 32767, -32768, 32767)); }
+    }
+
     public object Status() => player == null ? null : new Dictionary<string, object>
     {
         ["playing"] = player.Playing, ["engine"] = EngineName, ["piece"] = NowPlaying(), ["style"] = appliedStyle,
+        ["compose"] = appliedCompose, ["muted"] = Muted, ["transition"] = tail != null ? transKind : null,
         ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
     };
 }

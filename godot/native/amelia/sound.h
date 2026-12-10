@@ -32,7 +32,8 @@ namespace Sound {
   const char *partName(int p);
   void  setTrace(bool on);                // echo every AMY message to the console
   void  send(const char *wire);           // raw wire message (console "amy ...")
-  void  shape(int synth, int what, float v);   // Desktop Pests: per-part envelope/filter adjustments (see sound.cpp)
+  void  shape(int synth, int what, float v);
+  void  shapeReset();                          // Desktop Pests: everything back to as designed   // Desktop Pests: per-part envelope/filter adjustments (see sound.cpp)
   uint32_t messagesSent();
   // AMY's bus hook: mono sum (MONO_OUT) + look-ahead peak limiter (one block, 5.8 ms). Runs on AMY's render task.
   void  postBus(uint16_t bus, void *buf, uint16_t len);   // buf = AMY SAMPLEs, L block then R block
