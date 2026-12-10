@@ -1,13 +1,14 @@
-"""Windows check for the Godot build, run by the godot-probe workflow on GitHub's machines (it moves the mouse).
+"""Windows check for the Godot build, run by the godot-probe workflow on GitHub's machines (it moves the mouse
+and starts the app with its own settings folder, never anyone's real one).
 
-For each graphics setup it:
-  - puts a plain test window at a known place (a Tk window that records clicks),
-  - starts Desktop Pests, waits, and takes a screenshot,
-  - measures that the overlay is see-through (the desktop around the window barely changes) and that no rain
-    falls inside the test window (it lands on its top edge instead),
-  - clicks inside the test window *through* the overlay and checks the window got the click,
-  - right-clicks Jimothy and checks the app opened its menu, then drags him and checks he moved.
-Prints one GODOT {...} line per setup and SHOT lines (base64 PNG pieces) for a look at the real rendering."""
+  1. "In front of everything" with rain over the windows: a plain test window (a Tk window that records clicks)
+     sits on the screen. Checks: the app starts, the overlay is click-through (a click inside the test window
+     gets there), rain stops on the test window's top edge (nothing falls inside it), Jimothy shows up,
+     right-click opens the menu and Esc closes it, dragging moves him, the tray icon is there, music plays.
+  2. A second copy started while it runs wakes the first one (the Pest Den opens) and exits.
+  3. Snow, behind the windows, with the Den open on the Snacks tab (screenshots).
+  4. The D3D12 renderer starts and draws.
+Prints one GODOT {...} line per step and SHOT lines (base64 PNG pieces) for a look at the real rendering."""
 import base64
 import ctypes
 import ctypes.wintypes as wt
@@ -25,12 +26,8 @@ GODOT = sys.argv[1]
 PROJECT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 u = ctypes.windll.user32
 SW, SH = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
-TW = (300, 230, 520, 330)          # test window: x, y, w, h
-
-SETUPS = [
-    ("compat-default", []),
-    ("forward-d3d12", ["--rendering-method", "forward_plus", "--rendering-driver", "d3d12"]),
-]
+TW = (300, 200, 520, 330)          # test window: x, y, w, h
+results = []
 
 
 def shot(name, img):
@@ -49,9 +46,14 @@ class MI(ctypes.Structure):
                 ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
 
 
+class KI(ctypes.Structure):
+    _fields_ = [("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD), ("time", wt.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
 class INP(ctypes.Structure):
     class _U(ctypes.Union):
-        _fields_ = [("mi", MI), ("pad", ctypes.c_byte * 32)]
+        _fields_ = [("mi", MI), ("ki", KI), ("pad", ctypes.c_byte * 32)]
     _anonymous_ = ("u",)
     _fields_ = [("type", wt.DWORD), ("u", _U)]
 
@@ -60,6 +62,15 @@ def mouse(flags):
     i = INP(type=0)
     i.mi.dwFlags = flags
     u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
+
+
+def key(vk):
+    for up in (0, 2):
+        i = INP(type=1)
+        i.ki.wVk = vk
+        i.ki.dwFlags = up
+        u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
+        time.sleep(0.05)
 
 
 def move(x, y):
@@ -96,6 +107,22 @@ def status(path):
         return {}
 
 
+def wait_for(path, pred, secs=6.0):
+    end = time.time() + secs
+    s = status(path)
+    while time.time() < end:
+        s = status(path)
+        if s and pred(s):
+            return s, True
+        time.sleep(0.25)
+    return s, False
+
+
+def report(info):
+    results.append(info)
+    print("GODOT " + json.dumps(info), flush=True)
+
+
 tmp = tempfile.mkdtemp()
 clicks = os.path.join(tmp, "clicks.txt")
 target_py = os.path.join(tmp, "target.py")
@@ -123,95 +150,123 @@ move(SW - 20, 20)
 base = ImageGrab.grab().convert("RGB")
 shot("baseline", base)
 
-for name, extra in SETUPS:
-    st = os.path.join(tmp, name + ".json")
-    log = open(os.path.join(tmp, name + ".log"), "w")
-    user = ["--status=" + st, "--rain=1.5", "--pest-x=700"]
-    if "--" in extra:
-        cmd = [GODOT, "--path", PROJECT] + extra + user
-    else:
-        cmd = [GODOT, "--path", PROJECT] + extra + ["--"] + user
-    if os.path.exists(clicks):
-        os.remove(clicks)
-    app = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
-    time.sleep(9)
-    info = {"setup": name, "alive": app.poll() is None}
-    s = status(st)
-    info.update({k: s.get(k) for k in ("fps", "renderer", "method", "window", "exstyle", "drops", "landed", "roofs")})
-    img = ImageGrab.grab().convert("RGB")
-    shot(name, img)
-    if name in ("compat-default", "forward-d3d12"):                  # full-size crops: the rain's real look
-        shot(name + "-rain", img.crop((0, 40, 300, 340)))
-        shot(name + "-roof", img.crop((TW[0] - 20, TW[1] - 60, TW[0] + 280, TW[1] + 40)))
-    wx, wy = (s.get("window") or [0, 0])[:2]
-    # see-through: the desktop to the left of the test window should look almost unchanged (faint rain only)
-    info["diff_desktop"] = mean_diff(base, img, (20, 60, 260, 400))
-    # rain stops on the test window: inside it (below its title bar) should be untouched
-    info["diff_inside_window"] = mean_diff(base, img, (TW[0] + 20, TW[1] + 60, TW[0] + TW[2] - 20, TW[1] + TW[3] - 20))
-    # clicks pass through the overlay to the test window
-    click(TW[0] + TW[2] // 2, TW[1] + TW[3] // 2)
-    time.sleep(0.6)
-    info["click_through"] = os.path.exists(clicks) and "click" in open(clicks).read()
-    # right-click Jimothy -> menu; then drag him
-    s = status(st)
-    p = s.get("pest") or {}
-    if p:
-        px, py = wx + p["x"] + p["w"] / 2, wy + p["y"] + p["h"] * 0.6
-        click(px, py, right=True)
-        time.sleep(1.2)
-        s2 = status(st)
-        info["menu_opened"] = any("menu opened" in e for e in s2.get("events", []))
-        menu_img = ImageGrab.grab(bbox=(max(0, int(px) - 40), max(0, int(py) - 220), min(SW, int(px) + 300), min(SH, int(py) + 160)))
-        shot(name + "-menu", menu_img)
-        # click "Stop the rain" (the 3rd item) with the mouse, the way a person would
-        m = s2.get("menu")
-        info["menu_rect"] = m
-        if m:
-            click(wx + m[0] + 50, wx * 0 + m[1] + 16 + 27 * 2)
-            time.sleep(1.2)
-            s4 = status(st)
-            info["stop_rain_clicked"] = any("menu item 2" in e for e in s4.get("events", []))
-            info["rain_after_stop"] = [s4.get("rain_amount"), s4.get("drops")]
-            # and back on with the keyboard: right-click, Down x3, Enter
-            p = s4.get("pest") or p
-            px, py = wx + p["x"] + p["w"] / 2, wy + p["y"] + p["h"] * 0.6
-            click(px, py, right=True)
-            time.sleep(1.0)
-            for vk in (0x28, 0x28, 0x28, 0x0D):
-                u.keybd_event(vk, 0, 0, 0)
-                u.keybd_event(vk, 0, 2, 0)
-                time.sleep(0.15)
-            time.sleep(1.2)
-            s5 = status(st)
-            info["rain_after_keyboard_toggle"] = [s5.get("rain_amount"), s5.get("drops")]
-            click(px, py, right=True)                                    # open it again for the Esc test
-            time.sleep(1.0)
-        u.keybd_event(0x1B, 0, 0, 0)
-        u.keybd_event(0x1B, 0, 2, 0)
-        time.sleep(0.6)
-        closed = lambda: any("menu closed" in e for e in status(st).get("events", []))
-        info["menu_closed_by_esc"] = closed() and status(st).get("menu") is None
-        if not info["menu_closed_by_esc"]:
-            click(TW[0] + 40, TW[1] + 120)                      # a click in another window should close it too
-            time.sleep(0.6)
-            info["menu_closed_by_click_elsewhere"] = closed()
-        s = status(st)
-        p = s.get("pest") or p
-        px, py = wx + p["x"] + p["w"] / 2, wy + p["y"] + p["h"] * 0.6
-        drag(px, py, px - 260, py - 240)
-        time.sleep(1.5)
-        s3 = status(st)
-        ev = s3.get("events", [])
-        info["picked_up"] = any("picked up" in e for e in ev)
-        info["dropped"] = any("dropped at" in e for e in ev)
-        p3 = s3.get("pest") or {}
-        info["pest_moved_px"] = round(abs((p3.get("x") or 0) - p["x"]))
-        info["pest_state_after"] = p3.get("state")
-    info["events"] = (status(st).get("events") or [])[-8:]
-    app.kill()
-    time.sleep(1)
-    log.close()
-    info["log_tail"] = open(os.path.join(tmp, name + ".log"), errors="replace").read()[-700:]
-    print("GODOT " + json.dumps(info), flush=True)
 
+def launch(name, settings, extra=(), user=(), wait=9.0):
+    appdata = os.path.join(tmp, "appdata_" + name)
+    os.makedirs(os.path.join(appdata, "DesktopPests"), exist_ok=True)
+    s = {"splash": False, "setup_done": True, "hydration_enabled": False, "movement_enabled": False, "todo_enabled": False}
+    s.update(settings)
+    json.dump(s, open(os.path.join(appdata, "DesktopPests", "settings.json"), "w"))
+    st = os.path.join(tmp, name + ".json")
+    env = dict(os.environ, APPDATA=appdata)
+    cmd = [GODOT, "--path", PROJECT] + list(extra) + ["--", "--status=" + st, "--no-intro"] + list(user)
+    log = open(os.path.join(tmp, name + ".log"), "w")
+    app = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+    time.sleep(wait)
+    return app, st, env, appdata
+
+
+def tail(name):
+    try:
+        return open(os.path.join(tmp, name + ".log"), errors="replace").read()[-1500:]
+    except OSError:
+        return ""
+
+
+# ---- 1. in front of everything, rain over the windows
+app, st, env, appdata = launch("front", {"pests": ["jimothy"], "topmost": True, "weather": "rain", "weather_front": True,
+                                         "weather_amount": 1.5, "music": True, "pomo_badge": True})
+s = status(st)
+info = {"step": "front-rain", "alive": app.poll() is None, "fps": s.get("fps"), "renderer": s.get("renderer"),
+        "tray": s.get("tray"), "music": s.get("music"), "sky": (s.get("sky") or {}).get("sky"), "windows": s.get("windows")}
+move(SW - 20, 20)
+time.sleep(0.5)
+img = ImageGrab.grab().convert("RGB")
+shot("front-rain", img)
+x, y, w, h = TW
+inner = (x + 30, y + 60, x + w - 30, y + h - 30)
+info["diff_inside_window"] = mean_diff(base, img, inner)                   # rain stops on the window's top edge
+info["diff_desktop_strip"] = mean_diff(base, img, (x + w + 40, y, x + w + 300, y + h))   # rain falls beside it
+if os.path.exists(clicks):
+    os.remove(clicks)
+click(x + w // 2, y + h // 2)                                               # through the overlay and the rain
+time.sleep(0.5)
+info["click_through"] = os.path.exists(clicks)
+pests = s.get("pests") or []
+if pests:
+    p = pests[0]
+    box = (int(p["x"]), int(p["y"]), int(p["x"] + p["w"]), int(p["y"] + p["h"]))
+    info["pest"] = {k: p[k] for k in ("id", "state", "x", "y", "visible")}
+    info["diff_at_pest"] = mean_diff(base, img, box)
+    cx, cy = p["x"] + p["w"] * 0.5, p["y"] + p["h"] * 0.6
+    s2 = status(st)
+    p2 = (s2.get("pests") or [p])[0]
+    cx, cy = p2["x"] + p2["w"] * 0.5, p2["y"] + p2["h"] * 0.6
+    click(cx, cy, right=True)
+    s3, ok = wait_for(st, lambda q: q.get("menu"))
+    info["menu_opened"] = ok
+    info["menu_rect"] = s3.get("menu")
+    time.sleep(0.4)
+    shot("menu", ImageGrab.grab().convert("RGB"))
+    key(0x1B)                                                               # Esc
+    s4, ok = wait_for(st, lambda q: not q.get("menu"), 3)
+    if not ok:                                                              # fall back to clicking elsewhere
+        click(SW - 30, SH // 2)
+        s4, ok = wait_for(st, lambda q: not q.get("menu"), 3)
+        info["menu_closed_by"] = "click" if ok else None
+    else:
+        info["menu_closed_by"] = "esc"
+    s5 = status(st)
+    p5 = (s5.get("pests") or [p])[0]
+    sx, sy = p5["x"] + p5["w"] * 0.5, p5["y"] + p5["h"] * 0.5
+    drag(sx, sy, sx - 320, sy - 200)
+    time.sleep(2.5)
+    s6 = status(st)
+    p6 = (s6.get("pests") or [p])[0]
+    info["dragged_dx"] = round(p6["x"] - p5["x"])
+    info["after_drag_state"] = p6["state"]
+report(info)
+
+# ---- 2. a second copy wakes the first
+app2 = subprocess.Popen([GODOT, "--path", PROJECT], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    app2.wait(timeout=20)
+    second_exited = True
+except subprocess.TimeoutExpired:
+    second_exited = False
+    app2.kill()
+s7, ok = wait_for(st, lambda q: q.get("den"), 6)
+time.sleep(1)
+shot("den-woken", ImageGrab.grab().convert("RGB"))
+report({"step": "second-copy", "second_exited": second_exited, "den_opened": ok, "events": (s7.get("events") or [])[-6:]})
+app.kill()
+time.sleep(1)
+
+# ---- 3. snow behind the windows, the Den on the Snacks tab
+app, st, env, appdata = launch("behind", {"pests": ["jimothy", "crow", "possum"], "topmost": False, "weather": "blizzard",
+                                          "ground": True, "style": "painted"}, user=["--open=den:snacks"], wait=12)
+s = status(st)
+move(SW - 20, 20)
+img = ImageGrab.grab().convert("RGB")
+shot("behind-snow-den", img)
+report({"step": "behind-snow", "alive": app.poll() is None, "fps": s.get("fps"), "den": s.get("den"),
+        "overlays": s.get("overlays"), "sky": (s.get("sky") or {}).get("sky"), "moss": (s.get("sky") or {}).get("moss"),
+        "pests": [(p["id"], p["state"]) for p in s.get("pests") or []]})
+app.kill()
+time.sleep(1)
+
+# ---- 4. the D3D12 renderer
+app, st, env, appdata = launch("d3d12", {"pests": ["jimothy"], "topmost": True, "weather": "rain"},
+                               extra=["--rendering-method", "forward_plus", "--rendering-driver", "d3d12"])
+s = status(st)
+img = ImageGrab.grab().convert("RGB")
+shot("d3d12", img)
+report({"step": "d3d12", "alive": app.poll() is None, "fps": s.get("fps"), "renderer": s.get("renderer"),
+        "drawn": ((s.get("sky") or {}).get("sky") or {}).get("drawn")})
+app.kill()
 target.kill()
+for name in ("front", "behind", "d3d12"):
+    t = tail(name)
+    if "ERROR" in t or "Exception" in t:
+        print(f"--- log {name} ---\n{t}", flush=True)
+print("SUMMARY " + json.dumps(results), flush=True)

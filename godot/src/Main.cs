@@ -144,6 +144,9 @@ public partial class Main : Node2D
                 ["weather"] = Settings.Str("weather"),
                 ["sky"] = app.Sky.Status(),
                 ["den"] = app.Den.IsOpen,
+                ["tray"] = app.Tray.Ok,
+                ["topmost"] = Settings.Bool("topmost"),
+                ["windows"] = GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>().Where(w => w.Visible).Select(w => w.Title).ToList(),
                 ["music"] = app.Music.Status(),
                 ["events"] = events.TakeLast(30).ToList(),
             };
