@@ -123,7 +123,22 @@ public partial class Pest : Node2D
         Go("drag", 999);
     }
 
-    public void DragTo(Vector2 p) { Position = p - DragOffset; }
+    /// <summary>Follow the cursor, but never off the overlay (he'd be invisible there, and lost).</summary>
+    public void DragTo(Vector2 p, Vector2 bounds)
+    {
+        var q = p - DragOffset;
+        Position = new Vector2(Mathf.Clamp(q.X, -Size.X * 0.3f, bounds.X - Size.X * 0.7f), Mathf.Clamp(q.Y, -Size.Y * 0.3f, bounds.Y - FeetRow));
+    }
+
+    /// <summary>Back on screen if something put him off it (a monitor change, a bad drop).</summary>
+    void KeepOnScreen()
+    {
+        float maxX = Mathf.Max(0, Roofs.Width - Size.X);
+        if (Position.X < 0 || Position.X > maxX)
+            Position = new Vector2(Mathf.Clamp(Position.X, 0, maxX), Position.Y);
+        if (State != "drag" && (Position.Y < -Size.Y || Position.Y > GroundY + 1))
+            Position = new Vector2(Position.X, Mathf.Min(Position.Y, GroundY));
+    }
 
     public void Drop()
     {
@@ -168,6 +183,7 @@ public partial class Pest : Node2D
                 else Position = new Vector2(Position.X, ny);
                 break;
         }
+        if (State != "drag") KeepOnScreen();
         var (fps, frames) = anims.TryGetValue(anim, out var a) ? a : (2f, new[] { "idle_0" });
         int fi = (int)(animT * fps) % frames.Length;
         var t = Frame(frames[fi]);

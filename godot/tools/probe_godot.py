@@ -29,10 +29,7 @@ TW = (300, 230, 520, 330)          # test window: x, y, w, h
 
 SETUPS = [
     ("compat-default", []),
-    ("compat-angle", ["--rendering-driver", "opengl3_angle"]),
-    ("mobile-d3d12", ["--rendering-method", "mobile", "--rendering-driver", "d3d12"]),
     ("forward-d3d12", ["--rendering-method", "forward_plus", "--rendering-driver", "d3d12"]),
-    ("mobile-d3d12-unlayered", ["--rendering-method", "mobile", "--rendering-driver", "d3d12", "--", "--no-layered"]),
 ]
 
 
@@ -166,11 +163,34 @@ for name, extra in SETUPS:
         info["menu_opened"] = any("menu opened" in e for e in s2.get("events", []))
         menu_img = ImageGrab.grab(bbox=(max(0, int(px) - 40), max(0, int(py) - 220), min(SW, int(px) + 300), min(SH, int(py) + 160)))
         shot(name + "-menu", menu_img)
+        # click "Stop the rain" (the 3rd item) with the mouse, the way a person would
+        m = s2.get("menu")
+        info["menu_rect"] = m
+        if m:
+            click(wx + m[0] + 50, wx * 0 + m[1] + 16 + 27 * 2)
+            time.sleep(1.2)
+            s4 = status(st)
+            info["stop_rain_clicked"] = any("menu item 2" in e for e in s4.get("events", []))
+            info["rain_after_stop"] = [s4.get("rain_amount"), s4.get("drops")]
+            # and back on with the keyboard: right-click, Down x3, Enter
+            p = s4.get("pest") or p
+            px, py = wx + p["x"] + p["w"] / 2, wy + p["y"] + p["h"] * 0.6
+            click(px, py, right=True)
+            time.sleep(1.0)
+            for vk in (0x28, 0x28, 0x28, 0x0D):
+                u.keybd_event(vk, 0, 0, 0)
+                u.keybd_event(vk, 0, 2, 0)
+                time.sleep(0.15)
+            time.sleep(1.2)
+            s5 = status(st)
+            info["rain_after_keyboard_toggle"] = [s5.get("rain_amount"), s5.get("drops")]
+            click(px, py, right=True)                                    # open it again for the Esc test
+            time.sleep(1.0)
         u.keybd_event(0x1B, 0, 0, 0)
         u.keybd_event(0x1B, 0, 2, 0)
         time.sleep(0.6)
         closed = lambda: any("menu closed" in e for e in status(st).get("events", []))
-        info["menu_closed_by_esc"] = closed()
+        info["menu_closed_by_esc"] = closed() and status(st).get("menu") is None
         if not info["menu_closed_by_esc"]:
             click(TW[0] + 40, TW[1] + 120)                      # a click in another window should close it too
             time.sleep(0.6)

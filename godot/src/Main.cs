@@ -134,10 +134,26 @@ public partial class Main : Node2D
         Win32.SetExStyle(hwnd, ex);
     }
 
+    // The overlay's frame in Windows' own screen coordinates (the same ones the cursor and other windows use), and
+    // overlay pixels per Windows pixel. Godot measures window positions from the top-left of all monitors
+    // together, Windows from the main monitor: with a monitor left of or above the main one the two differ, so
+    // nothing here mixes them.
+    Win32.RECT ovl;
+    Vector2 ovlScale = Vector2.One;
+
+    void MeasureOverlay()
+    {
+        if (hwnd == IntPtr.Zero || !Win32.GetWindowRect(hwnd, out var r)) return;
+        ovl = r;
+        var size = GetWindow().Size;
+        float w = r.Right - r.Left, h = r.Bottom - r.Top;
+        ovlScale = w > 0 && h > 0 ? new Vector2(size.X / w, size.Y / h) : Vector2.One;
+    }
+
     Vector2 CursorLocal()
     {
-        if (Win32.IsWindows && Win32.GetCursorPos(out var p))
-            return new Vector2(p.X, p.Y) - (Vector2)GetWindow().Position;
+        if (hwnd != IntPtr.Zero && Win32.GetCursorPos(out var p))
+            return new Vector2((p.X - ovl.Left) * ovlScale.X, (p.Y - ovl.Top) * ovlScale.Y);
         return GetLocalMousePosition();
     }
 
@@ -150,7 +166,11 @@ public partial class Main : Node2D
 
         // where the windows are, every frame, so rain lands on a window you're dragging
         if (fakeWindows != null) roofs.SetRects(fakeWindows);
-        else if (Win32.IsWindows) roofs.Rebuild(Win32.VisibleWindows(ownPid), GetWindow().Position);
+        else if (hwnd != IntPtr.Zero)
+        {
+            MeasureOverlay();
+            roofs.Rebuild(Win32.VisibleWindows(ownPid), ovl, ovlScale);
+        }
         else roofs.SetRects(Array.Empty<Rect2>());
 
         // clicks go to us only while the cursor is on a pest (or one is being carried, or the menu is open)
@@ -159,7 +179,7 @@ public partial class Main : Node2D
         SetClickable(over || dragging != null);
         if (dragging != null)
         {
-            dragging.DragTo(cur);
+            dragging.DragTo(cur, new Vector2(roofs.Width, roofs.Ground));
             if (Win32.IsWindows && (Win32.GetAsyncKeyState(0x01) & 0x8000) == 0) EndDrag();
         }
 
@@ -219,6 +239,9 @@ public partial class Main : Node2D
             ["method"] = RenderingServer.GetCurrentRenderingMethod(),
             ["window"] = new[] { GetWindow().Position.X, GetWindow().Position.Y, GetWindow().Size.X, GetWindow().Size.Y },
             ["exstyle"] = hwnd != IntPtr.Zero ? Win32.GetExStyle(hwnd) : 0,
+            ["overlay_rect"] = new[] { ovl.Left, ovl.Top, ovl.Right, ovl.Bottom },
+            ["rain_amount"] = rain.Amount,
+            ["menu"] = menu.Visible ? new[] { menu.Position.X, menu.Position.Y, menu.Size.X, menu.Size.Y } : null,
             ["embedded"] = embedded,
             ["clickable"] = clickable,
             ["pest"] = new { id = p.Id, x = Math.Round(p.Position.X), y = Math.Round(p.Position.Y), w = p.Size.X, h = p.Size.Y, feet = p.FeetRow, state = p.State },

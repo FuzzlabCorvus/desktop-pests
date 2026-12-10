@@ -24,12 +24,14 @@ public class Roofs
         if (Top.Length != n) { Top = new float[n]; Owner = new int[n]; }
     }
 
-    /// <summary>Screen rectangles (front to back) -> roof map. origin = the overlay's top-left on screen.</summary>
-    public void Rebuild(IList<Win32.RECT> screenRects, Vector2I origin)
+    /// <summary>Windows' screen rectangles (front to back) -> roof map. overlay = the overlay's own frame in the same
+    /// coordinates; scale = overlay pixels per screen pixel.</summary>
+    public void Rebuild(IList<Win32.RECT> screenRects, Win32.RECT overlay, Vector2 scale)
     {
         Rects.Clear();
         foreach (var r in screenRects)
-            Rects.Add(new Rect2(r.Left - origin.X, r.Top - origin.Y, r.Right - r.Left, r.Bottom - r.Top));
+            Rects.Add(new Rect2((r.Left - overlay.Left) * scale.X, (r.Top - overlay.Top) * scale.Y,
+                                (r.Right - r.Left) * scale.X, (r.Bottom - r.Top) * scale.Y));
         Fill();
     }
 
