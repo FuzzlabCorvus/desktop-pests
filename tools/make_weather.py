@@ -147,16 +147,25 @@ def rot(x, y, cx, cy, a):
 
 # ---------------------------------------------------------------- rain
 
-RAIN_LEN = [4.0, 7.0, 11.0]
-RAIN_W = [0.30, 0.42, 0.58]
-RAIN_COL = [((96, 116, 150), (150, 172, 206)), ((128, 152, 190), (196, 214, 238)), ((156, 180, 214), (236, 244, 255))]
-SLANTS = [0.0, 0.15, 0.3, 0.45, 0.6]
+# four depths, far to near: far drops are short, thin and dim; near ones long, wide and bright. Two lengths each.
+RAIN_LEN = [(2.5, 3.8), (4.5, 6.5), (7.0, 10.0), (11.0, 15.0)]
+RAIN_W = [0.22, 0.32, 0.46, 0.62]
+RAIN_COL = [((84, 102, 134), (124, 144, 178)), ((106, 128, 164), (164, 184, 218)),
+            ((136, 160, 198), (212, 226, 248)), ((164, 188, 222), (246, 250, 255))]
+SLANTS = [-0.6, -0.45, -0.3, -0.15, 0.0, 0.15, 0.3, 0.45, 0.6]    # leftwards ... straight down ... rightwards
 
 
-def rain_sprite(d, k, style, scale):
-    L, sl = RAIN_LEN[d], SLANTS[k]
+def rain_sprite(d, k, v, style, scale):
+    """A falling drop's streak. Right-leaning ones have the head at the bottom-right (the app anchors "se"),
+    left-leaning ones are mirrored (anchored "sw")."""
+    sl = SLANTS[k]
+    im = rain_streak(d, abs(sl), RAIN_LEN[d][v], style, scale, seed=d * 7 + k * 3 + v)
+    return im.transpose(Image.FLIP_LEFT_RIGHT) if sl < 0 else im
+
+
+def rain_streak(d, sl, L, style, scale, seed=0):
     lw, lh = math.ceil(L * sl) + 2, L + 1.5
-    hx, hy = lw - 1.0, lh - 0.8                      # the head sits at the bottom-right corner (anchor "se")
+    hx, hy = lw - 1.0, lh - 0.8
     tx, ty = hx - sl * L, hy - L
     tail, head = RAIN_COL[d]
     if style == "pixel":
@@ -164,26 +173,30 @@ def rain_sprite(d, k, style, scale):
         r0, r1 = int(math.floor(ty)), int(math.floor(hy))
         for row in range(r0, r1 + 1):                  # exactly one pixel per row: a clean pixel-art line
             u = min(1.0, max(0.0, (row + 0.5 - ty) / max(hy - ty, 1e-6)))
+            if d == 0 and row % 2 and row < r1:
+                continue                               # far drops: broken, so they read as further away
             px = min(img.shape[1] - 1, int(math.floor(tx + (hx - tx) * u)))
             if 0 <= row < img.shape[0]:
                 c = np.clip(np.round(mix(tail, head, u ** 0.7) / 16) * 16, 0, 255)
-                img[row, px] = (*c, 255) if row < r1 else (240, 246, 255, 255)
+                img[row, px] = (*c, 255) if (row < r1 or d < 2) else (240, 246, 255, 255)
         return Image.fromarray(img, "RGBA")
 
     def fn(x, y, st):
         dist, t = seg_dist(x, y, tx, ty, hx, hy)
-        r = RAIN_W[d] * (0.35 + 0.65 * t)
-        cov = smooth(r + 0.25, r - 0.15, dist) * (0.4 + 0.6 * t ** 0.8)
+        r = RAIN_W[d] * (0.3 + 0.7 * t)
+        cov = smooth(r + 0.22, r - 0.12, dist) * (0.3 + 0.7 * t ** 0.9)
         rgb = mix(tail, head, t ** 0.7)
+        if d >= 2:                                      # a bright, rounder head on near drops
+            hd = np.hypot(x - hx, y - hy)
+            cov = np.maximum(cov, smooth(RAIN_W[d] + 0.2, RAIN_W[d] - 0.1, hd))
+            rgb = mix(rgb, (250, 252, 255), smooth(RAIN_W[d] * 1.6, 0, hd))
         return rgb, cov
-    x, y = coords(lw, lh, scale)
-    rgb, cov = fn(x, y, "painted")
     xs, ys = coords(lw, lh, scale * SS)
     rgbs, covs = fn(xs, ys, "painted")
     cov2 = pool(covs, SS)
     rgb2 = pool(rgbs * covs[..., None], SS) / np.maximum(cov2[..., None], 1e-6)
     # the faint tail breaks up into droplets instead of fading (no partial transparency)
-    return finish(rgb2, cov2, np.maximum(0.35, ign(*cov2.shape, d * 7 + k)))
+    return finish(rgb2, cov2, np.maximum(0.35, ign(*cov2.shape, seed)))
 
 
 # ---------------------------------------------------------------- small solid things
@@ -219,6 +232,21 @@ def drop_fn(cx, cy, r, base, tear=0.0, spec=0.7):
     return fn
 
 
+def snow_blob(cx, cy, r, lumps=0.0, seed=0):
+    """A soft, matte snowflake clump: flat white with a faint cool shade underneath, slightly lumpy edge."""
+    rng = np.random.default_rng(seed)
+    ph = rng.uniform(0, 6.3, 3)
+
+    def fn(x, y, st):
+        a = np.arctan2(y - cy, x - cx)
+        rr = r * (1 + lumps * (0.5 * np.sin(3 * a + ph[0]) + 0.3 * np.sin(5 * a + ph[1]) + 0.2 * np.sin(7 * a + ph[2])))
+        d = np.hypot(x - cx, y - cy)
+        cov = smooth(rr + 0.18, rr - 0.18, d)
+        rgb = mix((250, 252, 255), (206, 218, 238), smooth(cy - r * 0.2, cy + r, y) * 0.8)
+        return rgb, cov
+    return fn
+
+
 SMALL = {
     # name: (lw, lh, fn)
     "bead": (3, 3, drop_fn(1.5, 1.6, 1.15, (176, 204, 238))),
@@ -227,28 +255,37 @@ SMALL = {
     "glass_m": (5, 6, drop_fn(2.5, 3.3, 2.1, (190, 214, 242), tear=0.3, spec=0.9)),
     "hail_s": (3, 3, drop_fn(1.5, 1.5, 1.15, (226, 236, 248), spec=0.9)),
     "hail_m": (4, 4, drop_fn(2.0, 2.0, 1.6, (226, 236, 248), spec=0.9)),
-    "snow_0": (2, 2, drop_fn(1.0, 1.0, 0.55, (196, 208, 230), spec=0.2)),
-    "snow_1": (3, 3, drop_fn(1.5, 1.5, 0.95, (232, 240, 252), spec=0.3)),
-    "snow_2": (4, 4, drop_fn(2.0, 2.0, 1.45, (246, 250, 255), spec=0.4)),
+    "snow_0": (2, 2, drop_fn(1.0, 1.0, 0.42, (176, 190, 216), spec=0.1)),
+    "snow_4": (5, 5, snow_blob(2.5, 2.5, 1.95, 0.16, 3)),
+    "spray": (2, 2, drop_fn(1.0, 1.0, 0.6, (190, 212, 240), spec=0.8)),
+    "ice": (2, 2, drop_fn(1.0, 1.0, 0.62, (228, 238, 250), spec=0.9)),
+    "snow_1": (3, 3, snow_blob(1.5, 1.5, 0.95, 0.06, 1)),
+    "snow_2": (4, 4, snow_blob(2.0, 2.0, 1.4, 0.10, 2)),
 }
 
 PIXEL_MAPS = {
     # a few sprites are simply drawn by hand in the pixel style
-    "snow_0": ["w"], "snow_1": [".w", "wW"], "snow_2": [".w.", "wWw", ".w."],
+    "snow_0": ["v"], "snow_1": [".w", "wW"], "snow_2": [".w.", "wWw", ".w."],
     "snow_3": ["..w..", "w.w.w", ".wWw.", "w.w.w", "..w.."],
+    "snow_4": [".ww.", "wWWw", "wWWw", ".ww."],
+    "flake_0": ["..w..", "..w..", "wwWww", "..w..", "..w.."],
+    "flake_1": ["w...w", ".w.w.", "..W..", ".w.w.", "w...w"],
+    "flake_2": ["..w..", "w.w.w", ".wWw.", "w.w.w", "..w.."],
+    "spray": ["b"], "ice": ["i"],
     "bead": [".b.", "bWb", ".d."], "drip": [".b.", ".b.", "bWb", "bbb", ".d."],
     "glass_s": [".bb.", "bWbb", "bbbb", "bbbd", ".dd."], "glass_m": [".bbb.", "bWWbb", "bWbbb", "bbbbd", "bbbdd", ".ddd."],
     "hail_s": [".i.", "iWi", ".j."], "hail_m": [".ii.", "iWii", "iiij", ".jj."],
-    "splash_0": [".......", ".......", "..b.b..", ".b...b."],
-    "splash_1": [".b...b.", ".......", "b.....b", "......."],
-    "splash_2": ["b.....b", ".......", ".......", "......."],
+    "splash_0": [".........", ".........", ".........", "...b.b...", "..bWWWb.."],
+    "splash_1": [".........", "..b...b..", ".b.b.b.b.", ".b.....b.", "........."],
+    "splash_2": [".b.....b.", "...b.b...", "b.......b", ".........", "........."],
+    "splash_3": [".........", "b.......b", ".........", "b.......b", "........."],
     "glint_0": [".........", ".........", ".........", "....y....", "...yWy...", "....y....", ".........", ".........", "........."],
     "glint_1": [".........", ".........", "....y....", "....y....", "..yyWyy..", "....y....", "....y....", ".........", "........."],
     "glint_2": [".........", "....y....", "....y....", "..y.y.y..", ".yyyWyyy.", "..y.y.y..", "....y....", "....y....", "........."],
     "glint_3": ["....y....", "....y....", ".y..y..y.", "...yyy...", "yyyyWyyyy", "...yyy...", ".y..y..y.", "....y....", "....y...."],
     "firefly_off": [".........", ".........", ".........", ".........", "....f....", ".........", ".........", ".........", "........."],
 }
-PIXEL_PAL = {"w": (214, 224, 242), "W": (255, 255, 255), "b": (164, 192, 232), "d": (104, 132, 180),
+PIXEL_PAL = {"v": (170, 184, 212), "w": (214, 224, 242), "W": (255, 255, 255), "b": (164, 192, 232), "d": (104, 132, 180),
              "i": (214, 228, 246), "j": (150, 170, 204), "y": (255, 240, 170), "f": (150, 150, 86)}
 
 
@@ -262,12 +299,13 @@ def from_map(rows):
     return Image.fromarray(img, "RGBA")
 
 
-def snow_crystal(style, scale):
+def snow_crystal(style, scale, turn=0.0):
+    """A six-armed crystal; turn (radians) rotates it, so a few frames make it tumble."""
     def fn(x, y, st):
         cx = cy = 3.0
         cov = np.zeros_like(x)
         for i in range(6):
-            a = i * math.pi / 3
+            a = i * math.pi / 3 + turn
             ex, ey = cx + math.cos(a) * 2.6, cy + math.sin(a) * 2.6
             dist, t = seg_dist(x, y, cx, cy, ex, ey)
             cov = np.maximum(cov, smooth(0.36, 0.16, dist))
@@ -283,24 +321,31 @@ def snow_crystal(style, scale):
     return render(fn, 6, 6, style, scale)
 
 
+# a crown splash in four frames: the sheet, the crown rising, droplets flying out, droplets falling
+SPLASH_DROPS = [
+    [(-1.2, 0.2, 0.40), (1.2, 0.2, 0.40), (-0.5, 0.7, 0.34), (0.5, 0.7, 0.34)],
+    [(-2.0, 1.4, 0.40), (2.0, 1.4, 0.40), (-1.1, 2.4, 0.34), (1.1, 2.4, 0.34), (0.0, 2.9, 0.30)],
+    [(-3.0, 2.2, 0.36), (3.0, 2.2, 0.36), (-1.7, 3.4, 0.30), (1.7, 3.4, 0.30)],
+    [(-3.7, 1.2, 0.32), (3.7, 1.2, 0.32), (-2.2, 2.0, 0.26), (2.2, 2.0, 0.26)],
+]
+
+
 def splash_sprite(f, style, scale):
     if style == "pixel":
         return from_map(PIXEL_MAPS[f"splash_{f}"])
 
     def fn(x, y, st):
         cov = np.zeros_like(x)
-        spread = [0.6, 1.4, 2.3][f]
-        rise = [0.6, 1.4, 0.9][f]
-        for s in (-1, 1):
-            for k, (dx, h, r) in enumerate(((spread, rise, 0.42), (spread * 0.55, rise * 1.5, 0.32))):
-                cx, cy = 3.5 + s * dx * 1.3, 3.4 - h
-                cov = np.maximum(cov, smooth(r + 0.1, r - 0.1, np.hypot(x - cx, y - cy)))
-        if f == 0:
-            d, _ = seg_dist(x, y, 2.2, 3.6, 4.8, 3.6)
-            cov = np.maximum(cov, smooth(0.35, 0.15, d))
-        rgb = mix((150, 178, 220), (236, 244, 255), smooth(4, 0, y))
+        base = 4.5
+        for dx, h, r in SPLASH_DROPS[f]:
+            cov = np.maximum(cov, smooth(r + 0.1, r - 0.1, np.hypot(x - (4.5 + dx), y - (base - h))))
+        if f <= 1:                                         # the sheet of water where the drop landed
+            w = [1.6, 2.4][f]
+            d, _ = seg_dist(x, y, 4.5 - w, 4.55, 4.5 + w, 4.55)
+            cov = np.maximum(cov, smooth(0.34, 0.12, d))
+        rgb = mix((140, 168, 212), (238, 246, 255), smooth(4.8, 0.5, y))
         return rgb, cov
-    return render(fn, 7, 4, style, scale)
+    return render(fn, 9, 5, style, scale)
 
 
 def leaf_fn(color, angle, kind="leaf"):
@@ -502,15 +547,19 @@ def rainbow(style, scale):
 def catalogue():
     """name -> (soft?, maker(style, scale) -> PIL image)"""
     cat = {}
-    for d in range(3):
+    for d in range(len(RAIN_LEN)):
         for k in range(len(SLANTS)):
-            cat[f"rain_{d}_{k}"] = (False, lambda st, sc, d=d, k=k: rain_sprite(d, k, st, sc))
-    for f in range(3):
+            for v in range(2):
+                cat[f"rain_{d}_{k}_{v}"] = (False, lambda st, sc, d=d, k=k, v=v: rain_sprite(d, k, v, st, sc))
+    for f in range(4):
         cat[f"splash_{f}"] = (False, lambda st, sc, f=f: splash_sprite(f, st, sc))
     for name, (lw, lh, fn) in SMALL.items():
         cat[name] = (False, lambda st, sc, lw=lw, lh=lh, fn=fn, name=name:
                      from_map(PIXEL_MAPS[name]) if st == "pixel" and name in PIXEL_MAPS else render(fn, lw, lh, st, sc))
     cat["snow_3"] = (False, lambda st, sc: from_map(PIXEL_MAPS["snow_3"]) if st == "pixel" else snow_crystal(st, sc))
+    for f in range(3):
+        cat[f"flake_{f}"] = (False, lambda st, sc, f=f: from_map(PIXEL_MAPS[f"flake_{f}"]) if st == "pixel" else
+                             snow_crystal(st, sc, turn=f * math.pi / 9))
     for c, col in enumerate(LEAF_COLS):
         for r in range(4):
             cat[f"leaf_{c}_{r}"] = (False, lambda st, sc, col=col, r=r:

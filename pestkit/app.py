@@ -8,9 +8,10 @@ import sys
 import time
 import tkinter as tk
 
-from .core import (APP_NAME, resource_dir, pest_dir, IS_WIN, PREFS, SIZES, TICK_MS, TrashIntel, _EMBED, all_work_areas,
+from .core import (APP_NAME, IS_WIN, PREFS, SIZES, TICK_MS, TrashIntel, _EMBED, all_work_areas,
     available_pests, available_styles, embed_behind_icons, embed_offset, fullscreen_monitor, is_embedded,
-    load_settings, log_error, make_overlay, overlay_hwnd, pets_dir, save_settings, stack_on_desktop, unembed)
+    keep_behind_icons, load_settings, log_error, make_overlay, overlay_hwnd, pest_dir, pets_dir,
+    resource_dir, save_settings, stack_on_desktop, unembed)
 from .sprites import (Bubble, Sprites)
 from .can import (TrashCan)
 from .weather import (Ground, Sky, WEATHER_MODES, Weather, WeatherPlaceWindow)
@@ -915,6 +916,7 @@ class App:
                 self.ground.clear()
                 self.sky.clear()
                 self.root.after(500, self.apply_layer)
+            keep_behind_icons()
         if PREFS["topmost"]:
             return
         wins = []

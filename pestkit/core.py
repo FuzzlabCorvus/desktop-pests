@@ -108,6 +108,11 @@ DEFAULTS = {
     "weather_front": True,
     "weather_windows": True,
     # needs and snacks (the Pest Den)
+    # weather look (the Pest Den's Weather tab)
+    "weather_amount": 1.0, "weather_speed": 1.0, "weather_wind_mode": "auto", "weather_wind": 0.3,
+    "weather_depth": "normal", "weather_clouds": True, "weather_splashes": True, "weather_glass": True,
+    "weather_pile": True, "weather_rays": False, "weather_rainbow": False, "weather_night": False,
+    "mix_fog": False, "mix_wind": False, "mix_leaves": False, "mix_petals": False,
     "react_input": True, "stats": {}, "notes": "",
     "needs": True, "pest_state": {}, "inventory": None, "needs_saved_at": 0.0, "snack_trickle_at": 0.0,    # rain lands on windows, snow settles on them, leaves gather on their ledges
     "weather_battery": True,    # lighter weather on battery / Energy Saver      # weather effects over other windows (with Always on top), or only on the desktop
@@ -526,32 +531,41 @@ def desktop_icons_window():
 
 
 def wallpaper_layer():
-    """The window that sits behind the desktop icons -- the one animated-wallpaper apps draw into -- or None.
-    Asking Progman for message 0x052C makes Windows create it if it isn't there yet."""
+    """Where to put things that should sit behind the desktop icons (above the wallpaper):
+    -> (host window, icons window to stay below or None), or (None, None).
+
+    Classic Windows 10/11: asking Progman for message 0x052C splits the desktop into a WorkerW holding the icons
+    and another WorkerW behind it; we become children of that one.
+    Windows 11 24H2 and later: the icons (SHELLDLL_DefView) stay inside Progman. We become children of Progman
+    itself, placed directly below the icons view, so the wallpaper is behind us and the icons in front."""
     if not IS_WIN:
-        return None
+        return None, None
     try:
         progman = _user32.FindWindowW("Progman", None)
         if not progman:
-            return None
+            return None, None
         res = ctypes.c_size_t()
         _user32.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0x0002, 1000, ctypes.byref(res))  # SMTO_ABORTIFHUNG
         found = []
 
         def cb(hwnd, lp):
             if _user32.FindWindowExW(hwnd, None, "SHELLDLL_DefView", None):
-                w = _user32.FindWindowExW(None, hwnd, "WorkerW", None)     # the WorkerW just behind the icons
-                if w:
-                    found.append(w)
+                found.append(hwnd)
                 return False
             return True
         _user32.EnumWindows(WNDENUMPROC(cb), 0)
-        if found:
-            return found[0]
-        return _user32.FindWindowExW(progman, None, "WorkerW", None) or None    # Windows 11 24H2 and later
+        icons_parent = found[0] if found else progman
+        if icons_parent != progman:                                   # the classic split
+            w = _user32.FindWindowExW(None, icons_parent, "WorkerW", None)
+            if w and _user32.IsWindowVisible(w):
+                return w, None
+        defview = _user32.FindWindowExW(progman, None, "SHELLDLL_DefView", None)
+        if defview:                                                   # 24H2+: icons live inside Progman
+            return progman, defview
+        return None, None
     except OSError as e:
         log_error(f"wallpaper layer: {e}")
-        return None
+        return None, None
 
 
 def embed_behind_icons(win):
@@ -562,7 +576,7 @@ def embed_behind_icons(win):
         return False
     if h in _EMBED:
         return True
-    host = wallpaper_layer()
+    host, below = wallpaper_layer()
     if not host:
         return False
     try:
@@ -572,13 +586,31 @@ def embed_behind_icons(win):
             _user32.SetWindowLongW(h, -16, _signed(style))
             return False
         _user32.SetLayeredWindowAttributes(h, 0x00FF00FF, 0, 1)        # magenta stays see-through (LWA_COLORKEY)
+        if below:
+            _user32.SetWindowPos(h, below, 0, 0, 0, 0, SWP_QUIET)       # just under the icons
         pt = wintypes.POINT(0, 0)
         _user32.ClientToScreen(host, ctypes.byref(pt))
-        _EMBED[h] = (host, pt.x, pt.y)
+        _EMBED[h] = (host, pt.x, pt.y, below)
         return True
     except OSError as e:
         log_error(f"behind icons: {e}")
         return False
+
+
+def keep_behind_icons():
+    """Windows 11 24H2+: Explorer can reshuffle Progman's children; put our embedded windows back under the
+    icons. Cheap, called every second or two."""
+    if not IS_WIN or not _EMBED:
+        return
+    for h, (host, ox, oy, below) in list(_EMBED.items()):
+        try:
+            if not _user32.IsWindow(h):
+                _EMBED.pop(h, None)
+                continue
+            if below and _user32.IsWindow(below) and _user32.GetWindow(below, 2) != h:   # GW_HWNDNEXT
+                _user32.SetWindowPos(h, below, 0, 0, 0, 0, SWP_QUIET)
+        except OSError:
+            pass
 
 
 def unembed(win):

@@ -5,14 +5,15 @@ import os
 import time
 import tkinter as tk
 
-from .core import DEFAULTS, KEY, make_overlay, pest_dir, save_settings, user_pets_dir
-from .theme import (Pill, ScrollArea, Segmented, Tabs, Toggle, bar, card, font, label, round_rect, style_window,
-                    theme_for, title_font)
+from .core import DEFAULTS, IS_WIN, KEY, PREFS, is_embedded, make_overlay, pest_dir, save_settings, user_pets_dir
+from .theme import (Pill, ScrollArea, Segmented, Slider, Tabs, Toggle, bar, card, font, label, round_rect,
+                    style_window, theme_for, title_font)
 from .weather import WEATHER_MODES
 from .needs import PERSONALITIES
 from .sprites import Sprites
 
-TABS = [("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("stats", "Stats"), ("settings", "Settings")]
+TABS = [("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("weather", "Weather"), ("stats", "Stats"),
+        ("settings", "Settings")]
 EARN = [("✓", "Finish a to-do", "+1 snack"),
         ("◷", "Finish a Pomodoro focus session", "+2 snacks"),
         ("≈", "Click the hydration reminder after a drink", "+1 water"),
@@ -595,6 +596,11 @@ class PestDen:
         self.stat_labels["clicks"].configure(text=f"{int(d['clicks']):,}")
         self.draw_chart()
 
+    # ---------------------------------------------------------------- Weather
+    def page_weather(self, parent):
+        self.weather_page = WeatherPage(self, parent)
+        return self.weather_page.frame
+
     # ---------------------------------------------------------------- Settings
     def page_settings(self, parent):
         self.settings_page = SettingsPage(self, parent)
@@ -634,6 +640,8 @@ class PestDen:
             self.refresh_timer()
             if once:
                 self.refresh_todo()
+        if self.tab == "weather" and hasattr(self, "weather_page"):
+            self.weather_page.refresh()
         if self.tab == "stats" and (once or int(time.time()) % 5 == 0):
             self.refresh_stats()
         if not once:
@@ -687,27 +695,6 @@ class SettingsPage:
         label(sec, T, f"Monitors ({n} found)", 9, muted=True).pack(anchor="w", pady=(8, 2))
         Segmented(sec, T, [("primary", "Main monitor"), ("all", "All monitors")], self.v["monitors"],
                   lambda v: self.set("monitors", v)).pack(anchor="w")
-
-        sec = self.section("Weather")
-        self.wx_choices = [("off", "Off"), ("local", "My location")] + WEATHER_MODES
-        self.wx_label = tk.StringVar(value=dict(self.wx_choices).get(s["weather"], "Off"))
-        row = tk.Frame(sec, bg=T["card"])
-        row.pack(fill="x", pady=(0, 6))
-        mb = tk.Menubutton(row, textvariable=self.wx_label, font=font(10), bg=T["card2"], fg=T["ink"], relief="flat",
-                           padx=12, pady=4, cursor="hand2", activebackground=T["line"], indicatoron=False)
-        m = tk.Menu(mb, tearoff=0, bg=T["card"], fg=T["ink"], activebackground=T["accent"],
-                    activeforeground=T["accent_ink"], font=font(9))
-        for k, lab in self.wx_choices:
-            m.add_command(label=lab, command=lambda l=lab: (self.wx_label.set(l), self.apply_weather()))
-        mb.configure(menu=m)
-        mb.pack(side="left")
-        Pill(row, T, "Set my location...", command=self.app.place_win.open, small=True,
-             kind="ghost").pack(side="left", padx=8)
-        label(sec, T, f"My location: {s['weather_place'] or 'not set'}", 8, muted=True).pack(anchor="w")
-        self.toggle(sec, "weather_sky", "Weather effects across the screen")
-        self.toggle(sec, "weather_windows", "Weather lands on windows", "Rain drips, snow settles, leaves gather.")
-        self.toggle(sec, "weather_front", "Weather over my windows", "Only when they live in front of everything.")
-        self.toggle(sec, "weather_battery", "Lighter weather on battery")
 
         self.col = right
         sec = self.section("Pomodoro timer")
@@ -783,17 +770,6 @@ class SettingsPage:
         self.app.settings["style"] = style
         self.app.settings_changed()              # rebuilds this window in the new look
 
-    def apply_weather(self):
-        s = self.app.settings
-        want = {lab: k for k, lab in self.wx_choices}.get(self.wx_label.get(), "off")
-        if want == "local" and s["weather_lat"] is None:
-            self.app.root.after(100, self.app.place_win.open)
-            return
-        if want != s["weather"]:
-            self.app.weather.refresh_now()
-        s["weather"] = want
-        self.app.settings_changed()
-
     def save(self):
         """Apply everything in self.v at once (used by older callers and tests)."""
         s = self.app.settings
@@ -812,3 +788,190 @@ class SettingsPage:
                     val = s[key]
             s[key] = val
         self.app.settings_changed()
+
+
+def embed_status(app):
+    """Is the weather really behind the desktop icons? "on", "off", "front", "failed" or "" (nothing showing)."""
+    if PREFS["topmost"]:
+        return "front"
+    if not app.settings["decor_behind_icons"]:
+        return "off"
+    strips = getattr(app.sky, "strips", [])
+    if not strips or not IS_WIN:
+        return ""
+    return "on" if all(is_embedded(st["win"]) for st in strips) else "failed"
+
+
+WEATHER_LOOK_DEFAULTS = {k: DEFAULTS[k] for k in (
+    "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth", "weather_clouds",
+    "weather_splashes", "weather_glass", "weather_pile", "weather_rays", "weather_rainbow", "weather_night",
+    "mix_fog", "mix_wind", "mix_leaves", "mix_petals")}
+
+
+class WeatherPage:
+    """Where the weather comes from and how it looks: amount, speed, wind, depth, things to mix in, and which
+    extras to show. Changes apply as soon as you let go."""
+
+    def __init__(self, den, parent):
+        self.den, self.app = den, den.app
+        T, s = den.T, self.app.settings
+        self.T = T
+        self.v = {}
+        sa = self.frame = ScrollArea(parent, T)
+        cols = tk.Frame(sa.inner, bg=T["bg"])
+        cols.pack(fill="both", expand=True)
+        cols.grid_columnconfigure(0, weight=1, uniform="c")
+        cols.grid_columnconfigure(1, weight=1, uniform="c")
+        left = tk.Frame(cols, bg=T["bg"])
+        right = tk.Frame(cols, bg=T["bg"])
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+
+        # where it comes from
+        sec = self.section(left, "Weather")
+        self.choices = [("off", "Off"), ("local", "Live, for my location")] + WEATHER_MODES
+        self.src = tk.StringVar(value=dict(self.choices).get(s["weather"], "Off"))
+        row = tk.Frame(sec, bg=T["card"])
+        row.pack(fill="x", pady=(0, 6))
+        mb = tk.Menubutton(row, textvariable=self.src, font=font(10), bg=T["card2"], fg=T["ink"], relief="flat",
+                           padx=12, pady=5, cursor="hand2", activebackground=T["line"], indicatoron=False, width=22,
+                           anchor="w")
+        m = tk.Menu(mb, tearoff=0, bg=T["card"], fg=T["ink"], activebackground=T["accent"],
+                    activeforeground=T["accent_ink"], font=font(9))
+        for k, lab in self.choices:
+            m.add_command(label=lab, command=lambda l=lab: (self.src.set(l), self.apply_source()))
+            if k == "local":
+                m.add_separator()
+        mb.configure(menu=m)
+        mb.pack(side="left")
+        Pill(row, T, "Set my location...", command=self.app.place_win.open, small=True, kind="ghost").pack(
+            side="left", padx=8)
+        self.place = label(sec, T, "", 9, muted=True)
+        self.place.pack(anchor="w")
+        self.now = label(sec, T, "", 10, "bold")
+        self.now.pack(anchor="w", pady=(4, 0))
+        self.toggle(sec, "weather_sky", "Show weather effects", "Rain, snow and the rest, across the screen.")
+
+        # how it looks
+        sec = self.section(left, "How it looks")
+        self.slider(sec, "weather_amount", "Amount", 0.25, 2.0, lambda v: f"{v * 100:.0f}%", 0.05,
+                    ("a sprinkle", "a downpour"))
+        self.slider(sec, "weather_speed", "Falling speed", 0.5, 1.5, lambda v: f"{v * 100:.0f}%", 0.05,
+                    ("gentle", "fast"))
+        label(sec, T, "Depth", 10).pack(anchor="w", pady=(10, 2))
+        self.v["weather_depth"] = tk.StringVar(value=s["weather_depth"])
+        Segmented(sec, T, [("flat", "Flat"), ("normal", "Normal"), ("deep", "Deep")], self.v["weather_depth"],
+                  lambda v: self.set("weather_depth", v)).pack(anchor="w")
+        label(sec, T, "Deep adds lots of small, far-away drops and flakes.", 8, muted=True).pack(anchor="w")
+        label(sec, T, "Wind", 10).pack(anchor="w", pady=(10, 2))
+        self.v["weather_wind_mode"] = tk.StringVar(value=s["weather_wind_mode"])
+        Segmented(sec, T, [("auto", "Follow the forecast"), ("manual", "My own")], self.v["weather_wind_mode"],
+                  self.set_wind_mode).pack(anchor="w", pady=(0, 6))
+        self.wind = self.slider(sec, "weather_wind", "Direction and strength", -1.0, 1.0, self.wind_text, 0.05,
+                                ("\u2190 blowing left", "blowing right \u2192"))
+        self.wind.set_enabled(s["weather_wind_mode"] == "manual")
+
+        sec = self.section(left, "Mix in")
+        label(sec, T, "Add these to whatever the weather is doing.", 8, muted=True).pack(anchor="w", pady=(0, 4))
+        grid = tk.Frame(sec, bg=T["card"])
+        grid.pack(fill="x")
+        for i, (key, text) in enumerate((("mix_fog", "Fog"), ("mix_wind", "Wind"), ("mix_leaves", "Blowing leaves"),
+                                         ("mix_petals", "Blossom petals"))):
+            self.v[key] = tk.BooleanVar(value=bool(s[key]))
+            Toggle(grid, T, text, self.v[key], lambda on, k=key: self.set(k, on)).grid(
+                row=i // 2, column=i % 2, sticky="w", padx=(0, 20), pady=3)
+
+        # effects and extras
+        sec = self.section(right, "Effects")
+        self.toggle(sec, "weather_clouds", "Clouds", "A few, along the top of the screen.")
+        self.toggle(sec, "weather_splashes", "Splashes and spray", "Where rain and hail land.")
+        self.toggle(sec, "weather_glass", "Drops running down the screen")
+        self.toggle(sec, "weather_pile", "Snow piles up on the taskbar")
+        self.toggle(sec, "weather_windows", "Lands on my windows", "Rain drips, snow settles, leaves gather.")
+        self.toggle(sec, "weather_front", "Over my windows", "Only when pests live in front of everything.")
+
+        sec = self.section(right, "Extras")
+        label(sec, T, "Off unless you want them.", 8, muted=True).pack(anchor="w", pady=(0, 4))
+        self.toggle(sec, "weather_rays", "Sun rays on clear days")
+        self.toggle(sec, "weather_rainbow", "A rainbow after the rain")
+        self.toggle(sec, "weather_night", "Fireflies and shooting stars at night")
+
+        sec = self.section(right, "Performance")
+        self.toggle(sec, "weather_battery", "Lighter on battery or Energy Saver")
+        self.embed = label(sec, T, "", 8, muted=True, wraplength=360, justify="left")
+        self.embed.pack(anchor="w", pady=(4, 0))
+        foot = tk.Frame(right, bg=T["bg"])
+        foot.pack(fill="x")
+        Pill(foot, T, "Reset how the weather looks", command=self.reset, kind="ghost", bg=T["bg"]).pack(side="right")
+        self.refresh()
+
+    def section(self, col, title):
+        T = self.T
+        c = card(col, T, padx=16, pady=12)
+        c.pack(fill="x", pady=(0, 14))
+        label(c, T, title, 12, "bold").pack(anchor="w", pady=(0, 6))
+        return c
+
+    def toggle(self, parent, key, text, sub=None):
+        self.v[key] = tk.BooleanVar(value=bool(self.app.settings[key]))
+        Toggle(parent, self.T, text, self.v[key], lambda on, k=key: self.set(k, on), sub=sub).pack(fill="x", pady=4)
+
+    def slider(self, parent, key, text, lo, hi, fmt, step, ends):
+        sl = Slider(parent, self.T, text, lo, hi, float(self.app.settings[key]), fmt=fmt, step=step, ends=ends,
+                    on_change=lambda v, k=key: self.set(k, round(v, 2)))
+        sl.pack(fill="x", pady=(6, 0))
+        return sl
+
+    @staticmethod
+    def wind_text(v):
+        if abs(v) < 0.05:
+            return "still"
+        return f"{abs(v) * 100:.0f}% {'right' if v > 0 else 'left'}"
+
+    def set(self, key, value):
+        self.app.settings[key] = value
+        self.app.settings_changed()
+
+    def set_wind_mode(self, mode):
+        self.wind.set_enabled(mode == "manual")
+        self.set("weather_wind_mode", mode)
+
+    def apply_source(self):
+        s = self.app.settings
+        want = {lab: k for k, lab in self.choices}.get(self.src.get(), "off")
+        if want == "local" and s["weather_lat"] is None:
+            self.app.root.after(100, self.app.place_win.open)
+            return
+        if want != s["weather"]:
+            self.app.weather.refresh_now()
+        s["weather"] = want
+        if want != "off":
+            s["weather_sky"] = True
+        self.app.settings_changed()
+
+    def reset(self):
+        self.app.settings.update(WEATHER_LOOK_DEFAULTS)
+        self.app.settings_changed()
+        self.den.rebuild("weather")
+
+    def refresh(self):
+        s, app = self.app.settings, self.app
+        self.place.configure(text=f"Location: {s['weather_place'] or 'not set'}")
+        wx = app.weather.now()
+        if s["weather"] == "off":
+            text = "Weather is off."
+        elif wx is None:
+            text = app.weather.status() or "Looking up the weather..."
+        else:
+            text = app.weather.status() if s["weather"] == "local" else f"Now: {dict(self.choices)[s['weather']]}"
+            if wx.wind_x is not None and s["weather"] == "local" and abs(wx.wind_x) > 0.05:
+                arrow = "\u2192" if wx.wind_x > 0 else "\u2190"
+                text += f"  \u00b7  wind {arrow}"
+        self.now.configure(text=text or "")
+        self.embed.configure(text={
+            "on": "Weather and the trash can sit behind your desktop icons.",
+            "off": "Behind-the-icons is switched off (Settings > Where they live).",
+            "front": "Pests live in front of everything, so the weather may cover your icons.",
+            "failed": "Windows wouldn't let the weather go behind your desktop icons, so clouds stay along the "
+                      "very top of the screen.",
+        }.get(embed_status(self.app), ""))

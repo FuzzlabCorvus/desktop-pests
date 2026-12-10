@@ -318,3 +318,70 @@ BUBBLE = dict(BUBBLE_STYLES["pixel"])
 
 def apply_bubble_style(style):
     BUBBLE.update(BUBBLE_STYLES.get(style, BUBBLE_STYLES["pixel"]))
+
+
+class Slider(tk.Frame):
+    """A rounded slider with a label and a live value. Calls on_change(value) when you let go."""
+
+    def __init__(self, parent, T, text, lo, hi, value, fmt=lambda v: f"{v:.0f}", on_change=None, step=None,
+                 width=260, bg=None, ends=None):
+        bg = bg or T["card"]
+        super().__init__(parent, bg=bg)
+        self.T, self.lo, self.hi, self.fmt, self.on_change, self.step = T, lo, hi, fmt, on_change, step
+        self.value = value
+        self.enabled = True
+        top = tk.Frame(self, bg=bg)
+        top.pack(fill="x")
+        tk.Label(top, text=text, bg=bg, fg=T["ink"], font=font(10)).pack(side="left")
+        self.val = tk.Label(top, text=fmt(value), bg=bg, fg=T["muted"], font=font(9, "bold"))
+        self.val.pack(side="right")
+        self.W, self.H = width, 22
+        self.cv = tk.Canvas(self, width=width, height=self.H, bg=bg, highlightthickness=0, cursor="hand2")
+        self.cv.pack(fill="x", pady=(2, 0))
+        if ends:
+            row = tk.Frame(self, bg=bg)
+            row.pack(fill="x")
+            tk.Label(row, text=ends[0], bg=bg, fg=T["muted"], font=font(8)).pack(side="left")
+            tk.Label(row, text=ends[1], bg=bg, fg=T["muted"], font=font(8)).pack(side="right")
+        self.cv.bind("<Configure>", lambda e: self.draw())
+        self.cv.bind("<ButtonPress-1>", self.drag)
+        self.cv.bind("<B1-Motion>", self.drag)
+        self.cv.bind("<ButtonRelease-1>", self.release)
+        self.draw()
+
+    def frac(self):
+        return (self.value - self.lo) / (self.hi - self.lo)
+
+    def draw(self):
+        T, cv = self.T, self.cv
+        cv.delete("all")
+        w = max(cv.winfo_width(), 40)
+        x0, x1, y = 9, w - 9, self.H / 2
+        round_rect(cv, x0, y - 3, x1, y + 3, 3, fill=T["track"], outline="")
+        kx = x0 + (x1 - x0) * self.frac()
+        if self.enabled:
+            round_rect(cv, x0, y - 3, max(x0 + 6, kx), y + 3, 3, fill=T["accent"], outline="")
+        cv.create_oval(kx - 8, y - 8, kx + 8, y + 8, fill=T["card"], outline=T["accent"] if self.enabled else
+                       T["muted"], width=2)
+
+    def set_enabled(self, on):
+        self.enabled = on
+        self.draw()
+
+    def drag(self, e):
+        if not self.enabled:
+            return
+        w = max(self.cv.winfo_width(), 40)
+        f = max(0.0, min(1.0, (e.x - 9) / (w - 18)))
+        v = self.lo + f * (self.hi - self.lo)
+        if self.step:
+            v = round(v / self.step) * self.step
+        self.value = v
+        self.val.configure(text=self.fmt(v))
+        self.draw()
+
+    def release(self, e):
+        if self.enabled:
+            self.drag(e)
+            if self.on_change:
+                self.on_change(self.value)
