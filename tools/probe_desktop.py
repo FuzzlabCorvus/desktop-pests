@@ -1,77 +1,138 @@
-"""Windows: is a window tucked behind the desktop icons actually visible? (Used by the desktop-probe workflow.)
-
-Puts a red square behind the icons, a blue one stacked just above the desktop, takes a screenshot, and reports
-which colour shows at each spot. Needs Pillow (for the screenshot only)."""
+"""Windows: which ways of tucking a window behind the desktop icons actually show on screen?
+(Used by the desktop-probe workflow; prints one JSON line.) Needs Pillow for the screenshot."""
+import ctypes
 import json
 import os
 import sys
 import time
 import tkinter as tk
+from ctypes import wintypes
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import pestkit  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
+u = ctypes.windll.user32
+u.GetWindowLongW.restype = ctypes.c_long
+PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+QUIET = 0x0001 | 0x0002 | 0x0010   # NOSIZE | NOMOVE | NOACTIVATE
 
-def square(root, colour, x, y):
-    w = pestkit.make_overlay(root)
-    tk.Frame(w, bg=colour, width=160, height=160).pack()
-    w.geometry(f"160x160+{x}+{y}")
-    return w
+
+def cls(h):
+    buf = ctypes.create_unicode_buffer(64)
+    u.GetClassNameW(h, buf, 64)
+    return buf.value
 
 
 def minimise_others():
-    """Get the runner's console (and anything else) out of the way, so we can see the desktop."""
-    import ctypes
-    from ctypes import wintypes
-    u = ctypes.windll.user32
     keep = {"Shell_TrayWnd", "Progman", "WorkerW", "Shell_SecondaryTrayWnd"}
-    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     def cb(h, lp):
-        buf = ctypes.create_unicode_buffer(64)
-        u.GetClassNameW(h, buf, 64)
-        if u.IsWindowVisible(h) and buf.value not in keep and not buf.value.startswith("Tk"):
-            u.ShowWindow(h, 6)                            # SW_MINIMIZE
+        if u.IsWindowVisible(h) and cls(h) not in keep and not cls(h).startswith("Tk"):
+            u.ShowWindow(h, 6)
         return True
-    u.EnumWindows(proc(cb), 0)
+    u.EnumWindows(PROC(cb), 0)
+
+
+def children(parent):
+    out = []
+    h = u.GetWindow(parent, 5)            # GW_CHILD: top of the child z-order
+    while h:
+        r = wintypes.RECT()
+        u.GetWindowRect(h, ctypes.byref(r))
+        out.append({"cls": cls(h), "vis": bool(u.IsWindowVisible(h)),
+                    "ex": hex(u.GetWindowLongW(h, -20) & 0xFFFFFFFF), "rect": [r.left, r.top, r.right, r.bottom]})
+        h = u.GetWindow(h, 2)             # GW_HWNDNEXT
+    return out
 
 
 minimise_others()
 time.sleep(1.0)
 root = tk.Tk()
 root.withdraw()
-ctl = tk.Toplevel(root)                       # an ordinary window, to show the screenshot works at all
-tk.Frame(ctl, bg="#20e020", width=160, height=160).pack()
-ctl.geometry("160x160+600+520")
-red = square(root, "#ff2020", 0, 0)           # over the column of desktop icons
-blue = square(root, "#2040ff", 0, 200)
-root.update()
-host, below = pestkit.wallpaper_layer()
-embedded = pestkit.embed_behind_icons(red)
-if embedded:
-    ox, oy = pestkit.embed_offset(red)
-    red.geometry(f"160x160+{0 - ox}+{0 - oy}")
-pestkit.overlay_show(blue)
-pestkit.stack_on_desktop([blue])
-for _ in range(20):
+progman = u.FindWindowW("Progman", None)
+res = ctypes.c_size_t()
+u.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0x0002, 1000, ctypes.byref(res))
+time.sleep(0.5)
+defview = u.FindWindowExW(progman, None, "SHELLDLL_DefView", None)
+worker_child = u.FindWindowExW(progman, None, "WorkerW", None)
+top_workers = []
+
+
+def cb(h, lp):
+    if cls(h) == "WorkerW":
+        top_workers.append(h)
+    return True
+u.EnumWindows(PROC(cb), 0)
+info = {"windows": sys.getwindowsversion().build, "progman_children": children(progman),
+        "progman_ex": hex(u.GetWindowLongW(progman, -20) & 0xFFFFFFFF),
+        "top_level_workerw": [{"vis": bool(u.IsWindowVisible(h)), "kids": [c["cls"] for c in children(h)]}
+                              for h in top_workers]}
+
+
+def make(colour, x, y, layered=True):
+    w = pestkit.make_overlay(root)
+    tk.Frame(w, bg=colour, width=120, height=120).pack()
+    w.geometry(f"120x120+{x}+{y}")
+    root.update()
+    h = pestkit.overlay_hwnd(w)
+    if not layered:
+        ex = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
+        u.SetWindowLongW(h, -20, ctypes.c_long(ex & ~0x00080000).value)
+    return w, h
+
+
+def child_of(h, parent, after, x, y, layered=True):
+    style = u.GetWindowLongW(h, -16) & 0xFFFFFFFF
+    u.SetWindowLongW(h, -16, ctypes.c_long((style & ~0x80000000) | 0x40000000).value)
+    u.SetParent(h, parent)
+    if layered:
+        u.SetLayeredWindowAttributes(h, 0x00FF00FF, 0, 1)
+    pt = wintypes.POINT(0, 0)
+    u.ClientToScreen(parent, ctypes.byref(pt))
+    u.SetWindowPos(h, after, x - pt.x, y - pt.y, 120, 120, 0x0010 | 0x0040)   # NOACTIVATE | SHOWWINDOW
+    return [pt.x, pt.y]
+
+
+tests = {}
+spots = {}
+cases = [
+    ("progman_below_icons", "#ff2020", 300, 60, lambda h, x, y: child_of(h, progman, defview, x, y)),
+    ("progman_bottom", "#ff8000", 450, 60, lambda h, x, y: child_of(h, progman, 1, x, y)),
+    ("progman_top", "#e0e000", 600, 60, lambda h, x, y: child_of(h, progman, 0, x, y)),
+    ("in_child_workerw", "#00c0c0", 750, 60, lambda h, x, y: child_of(h, worker_child, 0, x, y) if worker_child else None),
+    ("progman_below_icons_plain", "#a000ff", 300, 240,
+     lambda h, x, y: child_of(h, progman, defview, x, y, layered=False)),
+    ("in_child_workerw_plain", "#00ff80", 450, 240,
+     lambda h, x, y: child_of(h, worker_child, 0, x, y, layered=False) if worker_child else None),
+    ("defview_child_bottom", "#ff60c0", 600, 240, lambda h, x, y: child_of(h, defview, 1, x, y)),
+]
+keep = []
+for name, colour, x, y, how in cases:
+    plain = name.endswith("_plain")
+    w, h = make(colour, x, y, layered=not plain)
+    keep.append(w)
+    try:
+        tests[name] = {"offset": how(h, x, y)}
+    except Exception as e:
+        tests[name] = {"error": repr(e)}
+    spots[name] = (x, y, colour)
+for _ in range(25):
     root.update()
     time.sleep(0.1)
-img = ImageGrab.grab()
-report = {"embedded": embedded, "screen": img.size, "control_spot": img.getpixel((680, 600))[:3]}
-px = img.convert("RGB").load()
+img = ImageGrab.grab().convert("RGB")
+px = img.load()
 
 
-def share(x0, y0, test):
-    pts = [(x, y) for x in range(x0 + 4, x0 + 156, 4) for y in range(y0 + 4, y0 + 156, 4)]
-    return round(sum(1 for p in pts if test(px[p])) / len(pts), 2)
+def share(x0, y0, colour):
+    want = tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    pts = [(x, y) for x in range(x0 + 6, x0 + 114, 6) for y in range(y0 + 6, y0 + 114, 6)]
+    return round(sum(1 for p in pts if sum(abs(a - b) for a, b in zip(px[p], want)) < 60) / len(pts), 2)
 
 
-report["red_share"] = share(0, 0, lambda c: c[0] > 200 and c[1] < 80 and c[2] < 80)       # red where no icon
-report["blue_share"] = share(0, 200, lambda c: c[2] > 200 and c[0] < 80)
-report["red_visible"] = report["red_share"] > 0.3
-report["icons_over_red"] = report["red_visible"] and report["red_share"] < 0.97
-small = img.convert("RGB").crop((0, 0, 320, 400)).resize((80, 100))
-report["grid"] = small.tobytes().hex()
-img.save("probe.png")
-print(json.dumps(report))
+for name, (x, y, colour) in spots.items():
+    tests[name]["visible"] = share(x, y, colour)
+info["tests"] = tests
+info["progman_children_after"] = [c["cls"] for c in children(progman)]
+info["grid"] = img.crop((0, 0, 900, 400)).resize((180, 80)).tobytes().hex()
+print(json.dumps(info))
