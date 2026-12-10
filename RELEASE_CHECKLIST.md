@@ -35,6 +35,14 @@
       heavy, `error.log` should say it switched to the lighter mode).
 - [ ] Send every pest home: a tray notification appears once, reminders keep arriving as notifications, the
       tray icon's menu brings pests back, and restarting the app starts with no pests.
+- [ ] With *Always on top* off (the default): open, click and drag other apps over the pests for a few
+      minutes; no pest, bubble, moss or weather should ever pop up in front of them, even while talking.
+- [ ] Behind mode: the trash can, moss and weather sit *behind* the desktop icons (never covering one).
+      Restart Explorer (Task Manager > Windows Explorer > Restart): they come back within a few seconds.
+- [ ] Weather on windows: *Always snowy* -- drifts build on window tops and move when you drag the window; a hard
+      shove knocks some off. *Always rainy* -- beads on the tops, drips down the sides. *Always cherry blossom
+      season* -- petals gather on window ledges. Snow swirls away from the mouse.
+- [ ] Unplug a laptop's charger: the weather gets lighter within ~20 seconds.
 - [ ] *Weather over my windows* off: effects only show on the desktop, behind your windows.
 - [ ] Switch *Always rainy* to *Always sunny* in the daytime: a rainbow appears for about a minute and a half.
 - [ ] Mossy taskbar on: it turns wet, snowy and leafy with the weather, and glows at night.

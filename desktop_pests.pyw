@@ -38,7 +38,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc12"
+VERSION = "1.0.0-rc13"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -103,7 +103,9 @@ DEFAULTS = {
     "calm": False, "setup_done": False, "style": "pixel", "container": "can", "ground": False,
     # weather: "off", "local" (Open-Meteo, for the place below) or a fixed mood: clear rain storm snow fog windy hot
     "weather": "off", "weather_place": "", "weather_lat": None, "weather_lon": None, "weather_sky": True,
-    "weather_front": True,      # weather effects over other windows (with Always on top), or only on the desktop
+    "weather_front": True,
+    "weather_windows": True,    # rain lands on windows, snow settles on them, leaves gather on their ledges
+    "weather_battery": True,    # lighter weather on battery / Energy Saver      # weather effects over other windows (with Always on top), or only on the desktop
     "can_x": None, "topmost": False, "hide_fullscreen": True,
     "decor_behind_icons": True,   # behind-windows mode: the can, moss and weather go behind the desktop icons
     "monitors": "all",                       # "all" = roam across every monitor, "primary" = stay on the main one
@@ -208,6 +210,72 @@ def work_area_at(root, x, y):
         except Exception as e:
             log_error(f"work_area_at: {e}")
     return (0, 0, root.winfo_screenwidth(), root.winfo_screenheight())
+
+
+if IS_WIN:
+    _user32.IsIconic.argtypes = [wintypes.HWND]
+    try:
+        _dwmapi = ctypes.windll.dwmapi
+        _dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    except OSError:
+        _dwmapi = None
+
+    class SYSTEM_POWER_STATUS(ctypes.Structure):
+        _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                    ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                    ("BatteryLifeTime", wintypes.DWORD), ("BatteryFullLifeTime", wintypes.DWORD)]
+
+
+def app_window_rects():
+    """Visible app windows, top of the stack first, as (hwnd, left, top, right, bottom) in screen pixels -- what
+    rain lands on and snow settles on. Reads only where windows are, never their titles or contents."""
+    if not IS_WIN:
+        return []
+    out = []
+    me = os.getpid()
+    buf = ctypes.create_unicode_buffer(64)
+
+    def cb(hwnd, lp):
+        try:
+            if not _user32.IsWindowVisible(hwnd) or _user32.IsIconic(hwnd):
+                return True
+            if _user32.GetWindowLongW(hwnd, -20) & 0x80:          # WS_EX_TOOLWINDOW (our overlays, palettes...)
+                return True
+            if _dwmapi is not None:
+                cloaked = wintypes.DWORD(0)
+                _dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)    # DWMWA_CLOAKED
+                if cloaked.value:
+                    return True
+            _user32.GetClassNameW(hwnd, buf, 64)
+            if buf.value in SHELL_CLASSES or buf.value in ("Shell_SecondaryTrayWnd", "WorkerW", "Progman"):
+                return True
+            r = wintypes.RECT()
+            # the visible frame, without the invisible resize borders
+            if _dwmapi is None or _dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
+                _user32.GetWindowRect(hwnd, ctypes.byref(r))
+            if r.right - r.left >= 80 and r.bottom - r.top >= 40:
+                out.append((int(hwnd), r.left, r.top, r.right, r.bottom))
+        except OSError:
+            pass
+        return True
+    try:
+        _user32.EnumWindows(WNDENUMPROC(cb), 0)
+    except OSError:
+        return []
+    return out
+
+
+def on_battery():
+    """True when running on battery or with Energy/Battery Saver on (so the weather goes lighter)."""
+    if not IS_WIN:
+        return False
+    try:
+        st = SYSTEM_POWER_STATUS()
+        if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+            return st.ACLineStatus == 0 or st.SystemStatusFlag == 1
+    except OSError:
+        pass
+    return False
 
 
 def fullscreen_monitor():
@@ -1458,6 +1526,18 @@ class Sky(Band):
         self.rainbow_until = 0.0
         self.lite = False          # set automatically if the PC can't keep up: half the particles, fewer frames
         self.lag = 0.0
+        self.battery = False       # on battery / Energy Saver: lighter too
+        self.next_power = 0.0
+        # window-aware weather (reads window positions only)
+        self.window_source = app_window_rects
+        self.wins = []             # [(hwnd, l, t, r, b)], top of the stack first
+        self.rects = {}            # hwnd -> (l, t, r, b)
+        self.exposed = {}          # hwnd -> [(x0, x1)]: stretches of its top edge no other window covers
+        self.piles = {}            # hwnd -> snow depth per 8 px along its top edge
+        self.wet = {}              # hwnd -> how wet its top edge is (beads and drips)
+        self.next_poll = 0.0
+        self.next_draw = 0.0
+        self.next_decay = 0.0
 
     def rainbow(self):
         self.rainbow_until = time.monotonic() + self.RAINBOW_SECS
@@ -1482,7 +1562,7 @@ class Sky(Band):
     def signature(self):
         wx = self.app.weather.now()
         w = (wx.kind, wx.windy, round(wx.intensity, 1), wx.night, wx.hot, wx.hail, wx.petals) if wx else None
-        return super().signature() + (w, self.app.settings["calm"], self.rainbow_on(), self.lite)
+        return super().signature() + (w, self.app.settings["calm"], self.rainbow_on(), self.lite or self.battery)
 
     # ------------------------------------------------------------ building
 
@@ -1498,7 +1578,12 @@ class Sky(Band):
         wx = self.app.weather.now()
         sc = self.app.scale
         # how much of everything: by screen area, weather intensity, calm mode
-        st["k"] = (w * h) / (1920 * 1032) * (0.5 if self.app.settings["calm"] else 1.0) * (0.5 if self.lite else 1.0)
+        st["k"] = (w * h) / (1920 * 1032) * (0.5 if self.app.settings["calm"] else 1.0) * \
+            (0.5 if (self.lite or self.battery) else 1.0)
+        st.update(cols={}, pile_ids=[], bead_ids=[], settled=[], extra=[])
+        if wx.wet():
+            self.pool(st, "drip", 16, lambda: c.create_oval(0, 0, 0, 0, fill="#d6e4f6", outline="#7d96bd",
+                                                             state="hidden"))
         st["wind"] = (0.5 if wx.kind == "snow" else 0.35) if wx.windy else 0.08
         st["gust"] = 0.6 if wx.windy else 0.15
         if self.rainbow_on():
@@ -1521,6 +1606,7 @@ class Sky(Band):
             self.add_litter(st, wx)
         if wx.petals:
             self.add_petals(st, wx)
+        self.index_strip(st)
         return st
 
     def n(self, st, base, intensity=1.0):
@@ -1659,7 +1745,8 @@ class Sky(Band):
             kind = R.random()
             col = R.choice(("#c8641e", "#b8361f", "#e0a92a", "#8a5a2b")) if kind < 0.7 else \
                 R.choice(("#f2efe6", "#e6e1d2", "#d8e6f0"))            # mostly leaves, some paper scraps
-            p = {"t": "leaf", "x": R.uniform(-w * 0.3, w), "base": R.uniform(0.1, 0.95) * h,
+            p = {"t": "leaf", "fall": R.random() < 0.35, "vy": h * R.uniform(0.04, 0.08),
+                 "x": R.uniform(-w * 0.3, w), "base": R.uniform(0.1, 0.95) * h,
                  "vx": R.uniform(180, 420) * sc / 3, "ph": R.uniform(0, 6.3), "f": R.uniform(1.0, 2.6),
                  "amp": R.uniform(10, 50) * sc / 3, "spin": R.uniform(0, 6.3), "spins": R.uniform(3, 8),
                  "size": (R.uniform(2.8, 4.4) if kind < 0.7 else R.uniform(3.8, 5.8)) * sc}
@@ -1696,6 +1783,181 @@ class Sky(Band):
             c.tag_lower(i)
         st["rainbow"] = ids
 
+    # ------------------------------------------------------------ windows: what the weather lands on
+
+    COLW = 24
+
+    def poll_windows(self):
+        wins = self.window_source() if self.app.settings["weather_windows"] else []
+        prev = self.rects
+        self.wins = wins
+        self.rects = {w[0]: w[1:] for w in wins}
+        self.exposed = {}
+        for i, (hw, l, t, r, b) in enumerate(wins):
+            segs = [(l, r)]
+            for (_, l2, t2, r2, b2) in wins[:i]:          # windows above it that cover its top edge
+                if t2 <= t < b2:
+                    cut = []
+                    for x0, x1 in segs:
+                        if r2 <= x0 or l2 >= x1:
+                            cut.append((x0, x1))
+                        else:
+                            if l2 > x0:
+                                cut.append((x0, l2))
+                            if r2 < x1:
+                                cut.append((r2, x1))
+                    segs = cut
+            self.exposed[hw] = [sg for sg in segs if sg[1] - sg[0] >= 12]
+        moved = {}
+        for hw, (l, t, r, b) in self.rects.items():
+            if hw in prev:
+                pl, pt, pr, pb = prev[hw]
+                if (l, t) != (pl, pt):
+                    moved[hw] = (l - pl, t - pt)
+                if (r - l) != (pr - pl) and hw in self.piles:          # resized: keep the snow that still fits
+                    n = (r - l) // 8 + 1
+                    old = self.piles[hw]
+                    self.piles[hw] = (old + [0.0] * n)[:n]
+        for d in (self.piles, self.wet):
+            for hw in [hw for hw in d if hw not in self.rects]:
+                del d[hw]
+        for st in self.strips:
+            self.index_strip(st)
+            for it in list(st["settled"]):
+                if it["hw"] is None:
+                    continue
+                if it["hw"] not in self.rects:
+                    st["canvas"].delete(it["id"])
+                    st["settled"].remove(it)
+                elif it["hw"] in moved:
+                    st["canvas"].move(it["id"], *moved[it["hw"]])
+        for hw, (dx, dy) in moved.items():                 # a big shove knocks some snow off
+            if abs(dx) + abs(dy) > 120 and hw in self.piles and max(self.piles[hw]) > 1:
+                self.shake_off(hw)
+        if moved:
+            self.next_draw = 0.0
+
+    def index_strip(self, st):
+        """Per 24-px column of this monitor: the windows there, top edge first, in canvas coordinates."""
+        cols = {}
+        ox, oy, w, h = st["gx"], st["gy"], st["w"], st["h"]
+        for hw, l, t, r, b in self.wins:
+            l, t, r, b = l - ox, t - oy, r - ox, b - oy
+            if r < 0 or l > w or b < 0 or t > h:
+                continue
+            for col in range(max(0, int(l)) // self.COLW, min(w, int(r)) // self.COLW + 1):
+                cols.setdefault(col, []).append((t, b, l, r, hw))
+        for v in cols.values():
+            v.sort()
+        st["cols"] = cols
+
+    def hit(self, st, x, y0, y1):
+        """Did something falling from y0 to y1 at x land on a window top, or is it inside a window?"""
+        lst = st["cols"].get(int(x) // self.COLW)
+        if lst:
+            for t, b, l, r, hw in lst:
+                if l <= x <= r:
+                    if y0 < t <= y1:
+                        return ("land", t, hw)
+                    if t < y1 < b:
+                        return ("in", t, hw)
+        return None
+
+    def add_snow_to(self, hw, x_screen, amount):
+        rect = self.rects.get(hw)
+        if not rect:
+            return
+        l, t, r, b = rect
+        n = (r - l) // 8 + 1
+        pile = self.piles.setdefault(hw, [0.0] * n)
+        i = int((x_screen - l) // 8)
+        cap = 18 * self.app.scale / 3
+        for j, f in ((i, 1.0), (i - 1, 0.5), (i + 1, 0.5)):
+            if 0 <= j < len(pile):
+                pile[j] = min(cap, pile[j] + amount * f)
+
+    def shake_off(self, hw):
+        pile = self.piles[hw]
+        l, t, r, b = self.rects[hw]
+        for st in self.strips:
+            c, sc = st["canvas"], self.app.scale
+            for _ in range(min(14, int(sum(pile) / 6) + 3)):
+                x = st["R"].uniform(l, r) - st["gx"]
+                if not 0 <= x <= st["w"]:
+                    continue
+                rr = st["R"].uniform(1.5, 2.6) * sc / 3 * 1.4
+                e = {"t": "clump", "x": x, "y": t - st["gy"] - rr, "vy": 0.0, "r": rr}
+                e["id"] = c.create_oval(0, 0, 0, 0, fill="#f4f7fd", outline="#b9c7e2")
+                st["extra"].append(e)
+        self.piles[hw] = [v * 0.35 for v in pile]
+
+    def settle(self, st, kind, p, x, y, hw):
+        """A leaf or petal comes to rest on a window ledge (it moves with the window) or on the taskbar."""
+        c = st["canvas"]
+        L = p["size"]
+        col = c.itemcget(p["id"], "fill")
+        sid = c.create_polygon(x - L, y - 1, x - L * 0.2, y - L * 0.45, x + L, y - 1, x - L * 0.1, y, fill=col,
+                               outline="")
+        st["settled"].append({"id": sid, "hw": hw, "until": st["t"] + st["R"].uniform(30, 90)})
+        mine = [it for it in st["settled"] if it["hw"] == hw]
+        if len(mine) > (60 if hw is None else 28):
+            old = mine[0]
+            c.delete(old["id"])
+            st["settled"].remove(old)
+
+    def draw_windows(self, st):
+        """Snow drifts and rain beads along the exposed tops of windows."""
+        c, sc = st["canvas"], self.app.scale
+        for i in st["pile_ids"] + st["bead_ids"]:
+            c.delete(i)
+        st["pile_ids"], st["bead_ids"] = [], []
+        ox, oy = st["gx"], st["gy"]
+        for hw, pile in self.piles.items():
+            if hw not in self.rects or max(pile) < 0.8:
+                continue
+            l, t, r, b = self.rects[hw]
+            for x0, x1 in self.exposed.get(hw, []):
+                i0, i1 = int((x0 - l) // 8), int((x1 - l) // 8)
+                pts = [x0 - ox, t - oy]
+                for i in range(i0, min(i1, len(pile) - 1) + 1):
+                    pts += [min(max(l + i * 8, x0), x1) - ox, t - oy - pile[i]]
+                pts += [x1 - ox, t - oy]
+                if len(pts) >= 8:
+                    st["pile_ids"].append(c.create_polygon(*pts, fill="#f4f7fd", outline="#b9c7e2", smooth=True))
+        bead_r = 1.4 * sc / 3 * 1.4
+        for hw, wet in self.wet.items():
+            if wet < 2 or hw not in self.rects:
+                continue
+            l, t, r, b = self.rects[hw]
+            rng = random.Random(hw)
+            for x0, x1 in self.exposed.get(hw, []):
+                x = x0 + rng.uniform(6, 30)
+                while x < x1 - 6 and len(st["bead_ids"]) < 90:
+                    if rng.random() < min(0.85, wet / 30):
+                        st["bead_ids"].append(c.create_oval(x - ox - bead_r, t - oy - bead_r * 2, x - ox + bead_r,
+                                                            t - oy, fill="#d6e4f6", outline="#7d96bd"))
+                    x += rng.uniform(18, 60)
+
+    def drips(self, st, dt, wet_weather):
+        """Water runs off the corners of wet windows, down their sides, and drops off the bottom."""
+        if "drip" not in st["pools"]:
+            return
+        R = st["R"]
+        for hw, wet in self.wet.items():
+            if wet < 3 or hw not in self.rects:
+                continue
+            l, t, r, b = self.rects[hw]
+            ex = self.exposed.get(hw, [])
+            for side, x, ok in (("l", l - 2, any(x0 <= l + 1 for x0, _ in ex)),
+                                ("r", r + 1, any(x1 >= r - 1 for _, x1 in ex))):
+                if ok and R.random() < min(1.0, wet / 25) * 0.7 * dt * (1 if wet_weather else 0.3):
+                    it = self.free(st, "drip")
+                    if it:
+                        it.update(x=x - st["gx"], y=t - st["gy"] + 6, vy=0.0, bottom=b - st["gy"], phase="slide",
+                                  until=1e9)
+                        st["canvas"].itemconfigure(it["id"], state="normal")
+                        self.wet[hw] = wet - 1
+
     # ------------------------------------------------------------ animating
 
     def step(self, dt):
@@ -1706,12 +1968,41 @@ class Sky(Band):
                 self.lite = True
                 log_error("weather effects: switched to the lighter mode (the PC was falling behind)")
         self.acc += dt
-        if self.acc < 1.0 / (self.FPS * (0.6 if self.lite else 1.0)):
+        if self.acc < 1.0 / (self.FPS * (0.6 if (self.lite or self.battery) else 1.0)):
             return
         dt, self.acc = min(self.acc, 0.2), 0.0
+        now = time.monotonic()
+        if now > self.next_power:
+            self.next_power = now + 20
+            self.battery = bool(self.app.settings["weather_battery"] and on_battery())
+        if not self.strips:
+            return
+        if now > self.next_poll:
+            self.next_poll = now + 0.15
+            self.poll_windows()
+        wx = self.app.weather.now()
+        if now > self.next_decay:                    # snow melts and windows dry when the weather moves on
+            self.next_decay = now + 1.0
+            snowing = bool(wx and wx.kind == "snow")
+            for hw in list(self.piles):
+                if not snowing:
+                    self.piles[hw] = [v * 0.97 for v in self.piles[hw]]
+                if max(self.piles[hw]) < 0.3:
+                    del self.piles[hw]
+                self.next_draw = 0.0
+            for hw in list(self.wet):
+                self.wet[hw] *= 0.985 if (wx and wx.wet()) else 0.9
+                if self.wet[hw] < 0.5:
+                    del self.wet[hw]
+        redraw = now > self.next_draw
+        if redraw:
+            self.next_draw = now + 0.3
         for st in self.strips:
             if st["shown"]:
                 self.step_strip(st, dt)
+                if redraw:
+                    self.draw_windows(st)
+                self.drips(st, dt, bool(wx and wx.wet()))
 
     def free(self, st, name):
         for it in st["pools"].get(name, []):
@@ -1727,13 +2018,30 @@ class Sky(Band):
         gust = 1.0 + st["gust"] * (0.5 + 0.5 * math.sin(t * 0.35)) * math.sin(t * 0.9 + 1.3)
         wind = st["wind"] * gust
         ground = h - sc
+        ptr = None
+        if self.app.ptr:
+            ptr = (self.app.ptr[0] - st["gx"], self.app.ptr[1] - st["gy"])
+            if not (-50 < ptr[0] < w + 50 and -50 < ptr[1] < h + 50):
+                ptr = None
+        swirl = 70 * sc / 3
+        swirl2 = swirl * swirl
         for p in st["parts"]:
             kind = p["t"]
             if kind == "rain":
+                y0 = p["y"]
                 p["y"] += p["vy"] * dt
                 vx = p["vy"] * wind
                 p["x"] += vx * dt
-                if p["y"] - p["len"] > ground:
+                hit = self.hit(st, p["x"], y0, p["y"]) if st["cols"] else None
+                if hit:
+                    if hit[0] == "land":
+                        if p["layer"] == 2:
+                            self.splash(st, p["x"], hit[1], t)
+                        hw = hit[2]
+                        self.wet[hw] = min(60.0, self.wet.get(hw, 0.0) + 0.5)
+                    p["y"] = R.uniform(-h * 0.3, 0)
+                    p["x"] = R.uniform(-w * 0.3, w)
+                elif p["y"] - p["len"] > ground:
                     if p["layer"] == 2:
                         self.splash(st, p["x"], ground, t, ripple=R.random() < 0.35)
                     p["y"] = R.uniform(-h * 0.3, 0)
@@ -1741,23 +2049,44 @@ class Sky(Band):
                 k = p["len"] / p["vy"]
                 c.coords(p["id"], p["x"], min(p["y"], ground), p["x"] - vx * k, p["y"] - p["len"])
             elif kind == "snow":
+                y0 = p["y"]
                 p["y"] += p["vy"] * dt
                 p["x"] += p["vy"] * wind * 6 * dt
                 x = (p["x"] + math.sin(t * p["f"] + p["ph"]) * p["amp"]) % (w + 40) - 20
-                if p["y"] > ground - p["r"]:
+                if ptr:                                   # flakes swirl away from the mouse pointer
+                    ddx, ddy = x - ptr[0], p["y"] - ptr[1]
+                    d2 = ddx * ddx + ddy * ddy
+                    if d2 < swirl2 and d2 > 1:
+                        d = math.sqrt(d2)
+                        push = (1 - d / swirl) * 320 * dt
+                        p["x"] += ddx / d * push
+                        p["y"] += ddy / d * push * 0.6
+                hit = self.hit(st, x, y0, p["y"]) if st["cols"] else None
+                if hit:
+                    if hit[0] == "land":
+                        self.add_snow_to(hit[2], x + st["gx"], p["r"] * 0.45)
+                    p["y"] = R.uniform(-h * 0.2, 0)
+                    p["x"] = R.uniform(0, w)
+                elif p["y"] > ground - p["r"]:
                     p["y"] = R.uniform(-h * 0.2, 0)
                     p["x"] = R.uniform(0, w)
                 r = p["r"]
                 c.coords(p["id"], x - r, p["y"] - r, x + r, p["y"] + r)
             elif kind == "hail":
                 p["vy"] += h * 1.4 * dt if p["bounced"] else 0.0
+                y0 = p["y"] + p["r"]
                 p["y"] += p["vy"] * dt
                 p["x"] += p["vx"] * dt
-                if p["y"] + p["r"] > ground:
+                hit = self.hit(st, p["x"], y0, p["y"] + p["r"]) if st["cols"] and p["vy"] > 0 else None
+                floor = hit[1] if hit and hit[0] == "land" else ground
+                if hit and hit[0] == "in":
+                    p.update(bounced=False, vy=h * R.uniform(1.1, 1.5), vx=0.0, y=R.uniform(-h * 0.3, 0),
+                             x=R.uniform(0, w))
+                elif p["y"] + p["r"] > floor:
                     if not p["bounced"]:
-                        p["bounced"], p["vy"] = True, -p["vy"] * R.uniform(0.18, 0.3)
+                        p["bounced"], p["vy"] = True, -abs(p["vy"]) * R.uniform(0.18, 0.3)
                         p["vx"] = R.uniform(-80, 80) * sc / 3
-                        p["y"] = ground - p["r"]
+                        p["y"] = floor - p["r"]
                     else:
                         p.update(bounced=False, vy=h * R.uniform(1.1, 1.5), vx=0.0, y=R.uniform(-h * 0.3, 0),
                                  x=R.uniform(0, w))
@@ -1812,23 +2141,80 @@ class Sky(Band):
                 c.coords(p["id"], p["x"] - r, p["y"] - r, p["x"] + r, p["y"] + r)
                 c.coords(p["halo"], p["x"] - r * 3, p["y"] - r * 3, p["x"] + r * 3, p["y"] + r * 3)
             elif kind in ("leaf", "petal"):
-                if kind == "leaf":
+                if kind == "leaf" and not p["fall"]:
                     p["x"] += p["vx"] * gust * dt
                     y = p["base"] + math.sin(t * p["f"] + p["ph"]) * p["amp"]
                     if p["x"] > w + 30:
                         p["x"], p["base"] = -30 - R.uniform(0, w * 0.3), R.uniform(0.1, 0.95) * h
                 else:
+                    if kind == "leaf" and "y" not in p:
+                        p["y"] = R.uniform(-h, h * 0.6)
+                    y0 = p["y"]
                     p["y"] += p["vy"] * dt
-                    p["x"] += p["vx"] * gust * dt
+                    p["x"] += p["vx"] * gust * dt * (0.35 if kind == "leaf" else 1.0)
                     y = p["y"]
-                    if p["y"] > ground or p["x"] > w + 30:
+                    xx = p["x"] + (math.sin(t * p["f"] + p["ph"]) * p["amp"] if kind == "petal" else 0)
+                    if kind == "petal" and ptr:
+                        ddx, ddy = xx - ptr[0], y - ptr[1]
+                        if ddx * ddx + ddy * ddy < swirl2:
+                            p["x"] += (1 if ddx > 0 else -1) * 200 * dt
+                    hit = self.hit(st, xx, y0, y) if st["cols"] else None
+                    landed = None
+                    if hit and hit[0] == "land":
+                        landed = (hit[1], hit[2])
+                    elif not hit and y > ground:
+                        landed = (ground, None)
+                    if landed and R.random() < (0.8 if kind == "leaf" else 0.55):
+                        self.settle(st, kind, p, xx, landed[0], landed[1])
+                    if hit or landed or p["x"] > w + 30:
                         p["y"], p["x"] = R.uniform(-h * 0.2, 0), R.uniform(-w * 0.3, w)
+                        y = p["y"]
                 x = p["x"] + (math.sin(t * p["f"] + p["ph"]) * p["amp"] if kind == "petal" else 0)
                 a = t * p["spins"] + p["spin"]
                 L = p["size"]
                 dx, dy = math.cos(a) * L, math.sin(a) * L * 0.45
                 c.coords(p["id"], x - dx, y - dy, x - dy * 0.5, y + dx * 0.35, x + dx, y + dy, x + dy * 0.5,
                          y - dx * 0.35)
+        # snow knocked off a window, falling
+        for e in list(st["extra"]):
+            y0 = e["y"] + e["r"]
+            e["vy"] += 700 * dt
+            e["y"] += e["vy"] * dt
+            hit = self.hit(st, e["x"], y0, e["y"] + e["r"]) if st["cols"] else None
+            if (hit and hit[0] == "land") or e["y"] + e["r"] > ground:
+                if hit:
+                    self.add_snow_to(hit[2], e["x"] + st["gx"], e["r"] * 1.2)
+                c.delete(e["id"])
+                st["extra"].remove(e)
+            else:
+                r = e["r"]
+                c.coords(e["id"], e["x"] - r, e["y"] - r, e["x"] + r, e["y"] + r)
+        # drips running down window sides, then dropping
+        for it in st["pools"].get("drip", []):
+            if not it["until"]:
+                continue
+            if it["phase"] == "slide":
+                it["vy"] = min(it["vy"] + 110 * dt, 170)
+                it["y"] += it["vy"] * dt
+                if it["y"] >= it["bottom"]:
+                    it["phase"] = "fall"
+            else:
+                y0 = it["y"]
+                it["vy"] += 900 * dt
+                it["y"] += it["vy"] * dt
+                hit = self.hit(st, it["x"], y0, it["y"]) if st["cols"] else None
+                if (hit and hit[0] == "land") or it["y"] > ground:
+                    self.splash(st, it["x"], hit[1] if hit else ground, t)
+                    c.itemconfigure(it["id"], state="hidden")
+                    it["until"] = 0.0
+                    continue
+            rx = 1.4 * sc / 3 * 1.4
+            c.coords(it["id"], it["x"] - rx, it["y"] - rx * 1.6, it["x"] + rx, it["y"] + rx)
+        # settled leaves and petals: they fade away in time, and a strong gust can lift them off
+        for it in list(st["settled"]):
+            if t > it["until"] or (gust > 1.45 and R.random() < 0.6 * dt):
+                c.delete(it["id"])
+                st["settled"].remove(it)
         # pools: splashes, ripples, shooting stars
         for it in st["pools"].get("splash", []):
             if it["until"] and t > it["until"]:
@@ -3271,6 +3657,8 @@ class SettingsWindow:
         tk.Label(f, text=f"My location: {place}", bg=bg, fg="#8a8590").pack(anchor="w")
         check(f, "weather_sky", "Show weather effects across the screen (rain, snow, sunshine, fog...)")
         check(f, "weather_front", "Weather over my windows (with Always on top), not just on the desktop")
+        check(f, "weather_windows", "Weather lands on windows: rain drips, snow settles, leaves gather")
+        check(f, "weather_battery", "Lighter weather on battery or Energy Saver")
         self.v["style"] = tk.StringVar(value=s["style"])
         row = tk.Frame(f, bg=bg)
         row.pack(fill="x")
@@ -3504,7 +3892,8 @@ class AboutWindow:
             f"{CREDITS}\n\n"
             "Privacy: Desktop Pests collects nothing. It only goes online if you turn on weather for your "
             "location: then it asks open-meteo.com for the weather at that town about every 30 minutes. "
-            "Settings and to-dos are stored only on this computer.\n\n"
+            "For weather to land on your windows it looks at where windows are on the screen -- never "
+            "their titles or contents. Settings and to-dos are stored only on this computer.\n\n"
             "Weather data by Open-Meteo.com (CC BY 4.0)."
         )
         tk.Label(w, text=body, font=ui_font(10), bg=BG, fg=INK, justify="left", wraplength=380).pack(anchor="w")
@@ -3988,6 +4377,7 @@ class App:
         v["weather"] = tk.StringVar(value=self.settings["weather"])
         v["weather_sky"] = tk.BooleanVar(value=self.settings["weather_sky"])
         v["weather_front"] = tk.BooleanVar(value=self.settings["weather_front"])
+        v["weather_windows"] = tk.BooleanVar(value=self.settings["weather_windows"])
         v["real"] = tk.BooleanVar(value=self.settings["real_trash"])
         v["chat"] = tk.BooleanVar(value=self.settings["chatty"])
         v["top"] = tk.BooleanVar(value=self.settings["topmost"])
@@ -4097,6 +4487,7 @@ class App:
         v["weather"].set(s["weather"])
         v["weather_sky"].set(s["weather_sky"])
         v["weather_front"].set(s["weather_front"])
+        v["weather_windows"].set(s["weather_windows"])
         wm.add_radiobutton(label="Off", value="off", variable=v["weather"], command=self.set_weather)
         place = s["weather_place"]
         wm.add_radiobutton(label=f"My location: {place}" if place else "My location...", value="local",
@@ -4109,6 +4500,9 @@ class App:
         wm.add_checkbutton(label="Show weather effects", variable=v["weather_sky"], command=self.toggle_weather_sky)
         wm.add_checkbutton(label="Weather over my windows (needs Always on top)", variable=v["weather_front"],
                            command=self.toggle_weather_front)
+        wm.add_checkbutton(label="Weather lands on my windows", variable=v["weather_windows"],
+                           command=lambda: (self.settings.update(weather_windows=v["weather_windows"].get()),
+                                            save_settings(self.settings)))
         status = self.weather.status()
         if status:
             wm.add_command(label=status, state="disabled")

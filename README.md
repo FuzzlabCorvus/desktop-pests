@@ -90,14 +90,18 @@ fullscreen app waits until you're back.
   taskbar, soft drifting clouds and fog, sun shafts and glints, blowing leaves and litter, falling petals,
   fireflies and shooting stars at night, and a rainbow when the rain stops. No lightning flashes, ever. Choose
   whether weather shows over your windows or only on the desktop; calm mode halves it, and it lightens itself
-  automatically on slower PCs. The mossy taskbar turns wet, snowy, leafy or glows at night to match.
+  automatically on slower PCs and on battery. The weather also lands on your windows: rain beads and drips
+  down their sides, snow settles on their tops and moves with them, and leaves and petals gather on ledges (it
+  only looks at where windows are, never at their titles or contents). The mossy taskbar turns wet, snowy, leafy
+  or glows at night to match.
 - **Art style**: *Pixel art* or *Painted*, a detailed, moonlit fantasy look for every pest and the trash can.
 - Also: size (small / medium / large), speech bubbles on or off, start with Windows (a per-user registry
   entry; untick it before uninstalling).
 
 ## Privacy
 
-Desktop Pests collects nothing. It only goes online if you set **Weather** to *My location*: then it asks
+Desktop Pests collects nothing. For the weather to land on your windows it looks at where windows are on the
+screen -- never their titles, contents or screenshots. It only goes online if you set **Weather** to *My location*: then it asks
 [Open-Meteo](https://open-meteo.com) for the current weather at the town you picked, about every 30 minutes.
 Only that town's rough coordinates are sent (rounded to about 1 km). The fixed weather moods (*Always rainy*
 and so on) work offline. Settings, to-dos and an error log are stored in `%APPDATA%\DesktopPests\`.

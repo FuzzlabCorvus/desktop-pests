@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0-rc13
+
+- **Behind your windows by default.** *Always on top* now starts off, and off means the pests live on the
+  desktop: every overlay is kept just above the desktop icons and below every app window (re-checked every
+  second and a half, and whenever a new window appears), and clicking a pest no longer brings it forward.
+  Right-click > *Where pests live* switches between *Behind my windows* and *In front of everything*.
+- In behind mode the **trash can, moss and weather sit behind the desktop icons** (on the wallpaper layer), so
+  they never cover an icon. They can't be clicked there -- use the tray icon, or switch it off under
+  *Where pests live*. They're rebuilt automatically if Explorer restarts.
+- **Weather lands on your windows:** rain splashes on window tops, beads along the edges and drips down the
+  sides; snow settles into drifts that move with the window (shove it hard and some falls off); hail bounces off;
+  leaves and petals gather on ledges and along the taskbar, and a strong gust lifts them off. Snowflakes and
+  petals swirl away from the mouse pointer. Only window positions are read -- never titles or contents.
+- Lighter weather automatically on battery or Energy Saver.
+
 ## 1.0.0-rc12
 
 - Every pest can be sent home, including the last one. Desktop Pests keeps running in the tray: click the tray
