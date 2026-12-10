@@ -105,15 +105,24 @@ target_py = os.path.join(tmp, "target.py")
 open(target_py, "w").write(f"""
 import tkinter as tk
 r = tk.Tk(); r.title('Probe target'); r.geometry('{TW[2]}x{TW[3]}+{TW[0]}+{TW[1]}'); r.configure(bg='#d8dee6')
+r.attributes('-topmost', True); r.lift()
 tk.Label(r, text='probe target', bg='#d8dee6', font=('Segoe UI', 14)).pack(pady=40)
 def hit(e): open(r'{clicks}', 'a').write('click\\n')
 r.bind_all('<Button-1>', hit)
 r.mainloop()
 """)
+# the runner's own console windows cover most of its small screen: minimise them (on GitHub's machine only)
+_cb = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+_wins = []
+u.EnumWindows(_cb(lambda h, _: (_wins.append(h) if u.IsWindowVisible(h) and u.GetWindowTextLengthW(h) > 0 else None) or True), 0)
+for h in _wins:
+    n = ctypes.create_unicode_buffer(64)
+    u.GetClassNameW(h, n, 64)
+    if n.value in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"):
+        u.ShowWindow(h, 6)                                      # SW_MINIMIZE
 target = subprocess.Popen([sys.executable, target_py])
 time.sleep(3)
-click(TW[0] + 60, TW[1] + 12)                                 # bring it forward once, before any overlay exists
-time.sleep(0.5)
+move(SW - 20, 20)
 base = ImageGrab.grab().convert("RGB")
 shot("baseline", base)
 
