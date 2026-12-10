@@ -63,28 +63,29 @@ later_host, _ = pestkit.wallpaper_layer()
 info["host_changed"] = bool(first_host and later_host and first_host != later_host)
 info["first_host_visible"] = bool(first_host and u.IsWindowVisible(first_host))
 info["first_host_alive"] = bool(first_host and u.IsWindow(first_host))
-# the app's embedding, followed by three different ways of positioning the window afterwards
+# hand-made and app-made variants on the classic host, all red (the default wallpapers are blue)
 variants = {}
 if host:
-    for i, name in enumerate(("tk_geometry", "setwindowpos_show", "show_redraw", "tk_then_show")):
+    for i, (name, lwa) in enumerate((("manual_plain", 0), ("manual_key", 1), ("manual_alpha", 2), ("app", None))):
         x, y = 480 + 150 * (i % 2), 40 + 150 * (i // 2)
-        w = square(root, "#2040ff", x, y)
+        w = square(root, "#ff2020", x, y)
         root.update()
-        pestkit.embed_behind_icons(w)
         h = pestkit.overlay_hwnd(w)
-        ox, oy = pestkit.embed_offset(w)
-        if name in ("tk_geometry", "tk_then_show"):
-            w.geometry(f"140x140+{x - ox}+{y - oy}")
-            root.update()
-        if name == "setwindowpos_show":
-            u.SetWindowPos(h, 0, x - ox, y - oy, 140, 140, 0x0010 | 0x0040)
-        if name in ("show_redraw", "tk_then_show"):
-            u.ShowWindow(h, 8)                                   # SW_SHOWNA
+        if lwa is None:
+            pestkit.embed_behind_icons(w)
+            w.geometry(f"140x140+{x}+{y}")
+        else:
+            style = u.GetWindowLongW(h, -16) & 0xFFFFFFFF
+            u.SetWindowLongW(h, -16, ctypes.c_long((style & ~0x80000000) | 0x40000000).value)
+            ex = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
+            ex = (ex | 0x00080000) if lwa else (ex & ~0x00080000)
+            u.SetWindowLongW(h, -20, ctypes.c_long(ex).value)
+            u.SetParent(h, host)
+            if lwa:
+                u.SetLayeredWindowAttributes(h, 0x00FF00FF, 255, lwa)
+            u.SetWindowPos(h, 0, x, y, 140, 140, 0x0010 | 0x0040 | 0x0020)
             u.RedrawWindow(h, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)
-        r = wintypes.RECT()
-        u.GetWindowRect(h, ctypes.byref(r))
         variants[name] = (x, y, w)
-        info["rect_" + name] = [r.left, r.top, r.right, r.bottom, bool(u.IsWindowVisible(h))]
 for _ in range(25):
     root.update()
     time.sleep(0.1)
@@ -99,7 +100,8 @@ def share(x0, y0):
 
 for name, (x, y, w) in variants.items():
     pts = [(xx, yy) for xx in range(x + 5, x + 135, 5) for yy in range(y + 5, y + 135, 5)]
-    info["variant_" + name] = round(sum(1 for p in pts if px[p][2] > 200 and px[p][0] < 80) / len(pts), 2)
+    info["variant_" + name] = round(sum(1 for p in pts if px[p][0] > 200 and px[p][1] < 80 and px[p][2] < 80)
+                                    / len(pts), 2)
 info["manifest_win10"] = sys.getwindowsversion().major >= 10
 info["red_over_icons"] = share(0, 0)
 info["red_on_wallpaper"] = share(320, 40)
