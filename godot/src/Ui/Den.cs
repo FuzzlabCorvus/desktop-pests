@@ -1,0 +1,836 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+using Godot;
+
+namespace DesktopPests;
+
+/// <summary>The Pest Den: the app's one home window. Tabs for your pests, the snack stash, tools (note, to-do,
+/// focus timer), weather, activity stats and settings. Its look follows the art style and light/dark.</summary>
+public sealed class PestDen
+{
+    static readonly (string id, string label)[] Tabs = { ("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("weather", "Weather"), ("stats", "Stats"), ("settings", "Settings") };
+    static readonly (string icon, string what, string gets)[] Earn = {
+        ("✓", "Finish a to-do", "+1 snack"), ("◷", "Finish a Pomodoro focus session", "+2 snacks"),
+        ("≈", "Click the hydration reminder after a drink", "+1 water"), ("★", "Every half hour you're active at the computer", "+1 snack"),
+        ("⌂", "Pests sometimes find one in the trash", "surprise") };
+
+    readonly App app;
+    Dialog d;
+    string tab = "pests";
+    Control page;
+    Label summary;
+    TabBar tabBar;
+    MarginContainer bodyHost;
+    readonly List<Action> refreshers = new();
+    readonly List<Action> onceRefreshers = new();
+    double nextRefresh;
+    Vector2I? lastSize, lastPos;
+    // drag a snack out of the Den
+    Window ghost;
+    string dragItem;
+    // tools
+    VBoxContainer todoList;
+    Label todoCount;
+    TextEdit note;
+    Dialog noteWin;
+    TextEdit noteWinText;
+    double noteSaveAt;
+
+    public PestDen(App app) { this.app = app; Look.Changed += Restyle; }
+
+    public bool IsOpen => d != null && d.Open;
+    public static string Mins(double m) { int n = (int)Math.Round(m); return n >= 60 ? $"{n / 60} h {n % 60:00} m" : $"{n} m"; }
+
+    public void Open(string t = null)
+    {
+        if (t != null) tab = t;
+        if (IsOpen) { d.Win.Show(); d.Focus(); ShowTab(tab); return; }
+        Build();
+        d.Show(0.2f);
+        var a = app.Primary;
+        var want = lastSize ?? new Vector2I(Math.Min(Kit.Px(1000), (int)a.W - 40), Math.Min(Kit.Px(680), (int)a.H - 40));
+        d.Win.Size = want;
+        if (lastPos == null) d.Win.Position = Overlays.GodotPos(new Vector2(a.L + (a.W - want.X) / 2, a.T + Math.Max(20, (a.H - want.Y) * 0.3f)));
+        if (lastPos is { } p) d.Win.Position = p;
+        Main.Event("den opened " + tab);
+    }
+
+    void Build()
+    {
+        float D = App.Dpi;
+        d = new Dialog("Pest Den", resizable: true, pad: 0);
+        d.Win.WrapControls = false;
+        d.Win.MinSize = new Vector2I(Kit.Px(860), Kit.Px(560));
+        d.Win.Size = new Vector2I(Kit.Px(1000), Kit.Px(680));
+        d.Closed += () => { lastSize = d.Win.Size; lastPos = d.Win.Position; d = null; refreshers.Clear(); };
+        var root = d.Body;
+        root.AddThemeConstantOverride("separation", 0);
+        var head = new MarginContainer();
+        foreach (var side in new[] { "left", "right" }) head.AddThemeConstantOverride("margin_" + side, Kit.Px(24));
+        head.AddThemeConstantOverride("margin_top", Kit.Px(16));
+        head.AddThemeConstantOverride("margin_bottom", Kit.Px(10));
+        root.AddChild(head);
+        var hr = Kit.Row(head, 14);
+        var badge = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(78), Kit.Px(62)) };
+        badge.AddThemeStyleboxOverride("panel", UiTheme.Box(Look.T.Soft, Kit.Px(18)));
+        hr.AddChild(badge);
+        var logo = Portrait("jimothy", 2);
+        if (logo != null) { var pic = Kit.Picture(badge, logo.Tex, 2f / logo.Draw * logo.Draw * D / Math.Max(1, logo.Draw)); pic.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd; }
+        var titles = Kit.Col(hr, 0);
+        titles.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        Kit.Title(titles, "Pest Den", 18);
+        summary = Kit.Text(titles, "", 9, muted: true);
+        var tm = new MarginContainer();
+        foreach (var side in new[] { "left", "right" }) tm.AddThemeConstantOverride("margin_" + side, Kit.Px(24));
+        root.AddChild(tm);
+        tabBar = new TabBar { FocusMode = Control.FocusModeEnum.None, TabAlignment = TabBar.AlignmentMode.Left };
+        tabBar.AddThemeFontSizeOverride("font_size", Look.Pt(10));
+        foreach (var (_, label) in Tabs) tabBar.AddTab(label);
+        tabBar.TabChanged += i => ShowTab(Tabs[i].id);
+        tm.AddChild(tabBar);
+        var line = new ColorRect { Color = Look.T.Line, CustomMinimumSize = new Vector2(0, 1) };
+        var lm = new MarginContainer();
+        foreach (var side in new[] { "left", "right" }) lm.AddThemeConstantOverride("margin_" + side, Kit.Px(24));
+        lm.AddChild(line);
+        root.AddChild(lm);
+        bodyHost = new MarginContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        foreach (var side in new[] { "left", "right" }) bodyHost.AddThemeConstantOverride("margin_" + side, Kit.Px(24));
+        bodyHost.AddThemeConstantOverride("margin_top", Kit.Px(14));
+        bodyHost.AddThemeConstantOverride("margin_bottom", Kit.Px(18));
+        root.AddChild(bodyHost);
+        root.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        ShowTab(tab);
+    }
+
+    void ShowTab(string key)
+    {
+        if (d == null) return;
+        tab = key;
+        int idx = Array.FindIndex(Tabs, x => x.id == key);
+        if (tabBar.CurrentTab != idx) { tabBar.CurrentTab = idx; return; }    // (TabChanged comes back here)
+        page?.QueueFree();
+        refreshers.Clear();
+        onceRefreshers.Clear();
+        todoList = null; note = null;
+        page = key switch
+        {
+            "pests" => PagePests(), "snacks" => PageSnacks(), "tools" => PageTools(), "weather" => PageWeather(),
+            "stats" => PageStats(), _ => PageSettings(),
+        };
+        bodyHost.AddChild(page);
+        Refresh(true);
+    }
+
+    public void Rebuild(string t = null)
+    {
+        if (!IsOpen) return;
+        lastSize = d.Win.Size; lastPos = d.Win.Position;
+        var keep = t ?? tab;
+        d.Close();
+        Open(keep);
+    }
+
+    void Restyle()
+    {
+        if (IsOpen) Rebuild();
+        if (noteWin != null && noteWin.Open) { noteWin.Close(); PopNote(); }
+    }
+
+    Frame Portrait(string pid, int zoom)
+    {
+        try { return new Sprites(pid, zoom, Settings.Str("style", "pixel")).Get("idle_0", 'r'); }
+        catch { return null; }
+    }
+
+    static ScrollContainer Scroll(out VBoxContainer inner)
+    {
+        var sc = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        inner = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        inner.AddThemeConstantOverride("separation", Kit.Px(12));
+        sc.AddChild(inner);
+        return sc;
+    }
+
+    static HBoxContainer TwoCols(Control parent, out VBoxContainer left, out VBoxContainer right)
+    {
+        var row = Kit.Row(parent, 14);
+        left = Kit.Col(row, 14); right = Kit.Col(row, 14);
+        left.SizeFlagsHorizontal = right.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        left.SizeFlagsStretchRatio = right.SizeFlagsStretchRatio = 1;
+        return row;
+    }
+
+    // ---------------------------------------------------------------- Pests
+    Control PagePests()
+    {
+        var pg = Kit.Col(null, 8);
+        pg.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        var bar = Kit.Row(pg, 10);
+        var snoozeCard = Kit.Card(bar, 8, Look.T.Soft);
+        var snoozeParent = (Control)snoozeCard.GetParent();
+        snoozeParent.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var sr = Kit.Row(snoozeCard);
+        var snoozeText = Kit.Text(sr, "", 10, true);
+        Kit.Spacer(sr);
+        Kit.Pill(sr, "Wake them up", app.Unsnooze, "primary", small: true);
+        var gap = Kit.Spacer(bar);
+        var crew = Kit.Pill(bar, "Send everyone home", () => { if (app.EveryoneHome()) app.BringAllBack(); else app.SendAllHome(); Refresh(true); }, "ghost");
+        refreshers.Add(() =>
+        {
+            bool home = app.EveryoneHome();
+            crew.Text = home ? "Bring everyone back" : "Send everyone home";
+            crew.ThemeTypeVariation = home ? "Primary" : "Ghost";
+            snoozeParent.Visible = app.Snoozed();
+            gap.Visible = !app.Snoozed();
+            if (app.Snoozed()) snoozeText.Text = $"zzz  Everyone's snoozing ({(int)((app.SnoozeUntil - Clock.Wall) / 60) + 1} min left)";
+        });
+        var sc = Scroll(out var inner);
+        pg.AddChild(sc);
+        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", Kit.Px(12));
+        grid.AddThemeConstantOverride("v_separation", Kit.Px(12));
+        inner.AddChild(grid);
+        foreach (var pid in app.Available) PestRow(grid, pid);
+        var add = Kit.Card(grid, 14, Look.T.Bg);
+        ((Control)add.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        Kit.Text(add, "+  Make a pet from a picture", 11, true);
+        Kit.Text(add, "Any PNG with a see-through background: a drawing, a sticker, your own pixel art. It gets idle, walk, hop, sleep and drag animations automatically.", 9, muted: true, wrap: 380);
+        var ar = Kit.Row(add);
+        Kit.Pill(ar, "Choose a picture...", () => PictureWizard.Open(app), "primary");
+        return pg;
+    }
+
+    void PestRow(GridContainer grid, string pid)
+    {
+        var T = Look.T;
+        var st = app.PestState(pid);
+        var card = Kit.Card(grid);
+        ((Control)card.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var row = Kit.Row(card, 12);
+        var picBox = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(92), Kit.Px(76)) };
+        picBox.AddThemeStyleboxOverride("panel", UiTheme.Box(T.Card2, Kit.Px(14)));
+        row.AddChild(picBox);
+        var portrait = Portrait(pid, 2);
+        if (portrait != null)
+        {
+            var pic = Kit.Picture(picBox, portrait.Tex, portrait.Draw * App.Dpi * 2f / Math.Max(2, portrait.Draw));
+            pic.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd;
+        }
+        var col = Kit.Col(row, 4);
+        col.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var top = Kit.Row(col);
+        string species = app.Names.GetValueOrDefault(pid) ?? ArtFiles.SpeciesName(pid);
+        var name = Kit.Entry(top, st.Nick.Length > 0 ? st.Nick : species, "", 150);
+        name.AddThemeFontOverride("font", Look.Bold);
+        name.AddThemeFontSizeOverride("font_size", Look.Pt(12));
+        name.AddThemeStyleboxOverride("normal", UiTheme.Box(Colors.Transparent, 6, null, 0, 2));
+        name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var sub = Kit.Text(null, "", 8, muted: true);
+        void Rename()
+        {
+            string nick = name.Text.Trim();
+            if (nick.Length > 24) nick = nick[..24];
+            var s2 = app.PestState(pid);
+            s2.Nick = nick == "" || nick == species ? "" : nick;
+            if (app.Critters.TryGetValue(pid, out var c)) c.Name = s2.Nick.Length > 0 ? s2.Nick : species;
+            sub.Text = s2.Nick.Length > 0 ? species : "";
+            Settings.Save();
+        }
+        name.TextSubmitted += _ => { Rename(); name.ReleaseFocus(); };
+        name.FocusExited += Rename;
+        var pers = Kit.Choice(top, Needs.Personalities.Select(p => (p.id, $"{p.label}  –  {p.blurb}")).ToList(), st.Pers, v => { app.PestState(pid).Pers = v; Settings.Save(); });
+        // show just the trait name on the button itself
+        for (int i = 0; i < pers.ItemCount; i++) if (i == pers.Selected) pers.Text = Needs.Personalities[i].label;
+        pers.ItemSelected += i => pers.Text = Needs.Personalities[(int)i].label;
+        pers.AddThemeFontSizeOverride("font_size", Look.Pt(9));
+        pers.FitToLongestItem = false;
+        sub.Text = st.Nick.Length > 0 && st.Nick != species ? species : "";
+        col.AddChild(sub);
+        var bars = Kit.Row(col, 12);
+        if (Settings.Bool("needs"))
+            foreach (var (label, colour, frac) in new (string, Color, Func<double>)[] {
+                ("Food", T.Food, () => 1 - app.PestState(pid).Hunger), ("Water", T.Water, () => 1 - app.PestState(pid).Thirst),
+                ("Energy", T.Energy, () => app.PestState(pid).Energy) })
+            {
+                var bc = Kit.Col(bars, 2);
+                Kit.Text(bc, label, 8, muted: true);
+                Kit.Bar(bc, colour, frac, 84, 8);
+            }
+        var hearts = Kit.Text(col, "", 10, color: T.Heart);
+        var foot = Kit.Row(col, 6);
+        var status = Kit.Text(foot, "", 9, muted: true);
+        status.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        Kit.Spacer(foot);
+        Kit.Pill(foot, "Pet", () => { if (app.Critters.TryGetValue(pid, out var c) && c.Departing == null) c.Petted(); }, "ghost", small: true);
+        if (ArtFiles.IsUser(pid)) Kit.Pill(foot, "Delete", () => PictureWizard.Delete(app, pid), "ghost", small: true);
+        var outB = Kit.Pill(foot, "Send home", () =>
+        {
+            bool on = !app.Critters.TryGetValue(pid, out var c) || c.Departing != null;
+            app.TogglePest(pid, on);
+            Refresh(true);
+        }, small: true);
+        outB.CustomMinimumSize = new Vector2(Kit.Px(92), 0);
+        refreshers.Add(() =>
+        {
+            bool isOut = app.Critters.TryGetValue(pid, out var c) && c.Departing == null;
+            outB.Text = isOut ? "Send home" : "Bring out";
+            outB.ThemeTypeVariation = isOut ? "Ghost" : "Primary";
+            int h = (int)Math.Round(app.PestState(pid).Fond * 5);
+            hearts.Text = new string('♥', h) + new string('♡', 5 - h);
+            status.Text = app.PestMood(pid, isOut ? c : null);
+        });
+    }
+
+    // ---------------------------------------------------------------- Snacks
+    Control PageSnacks()
+    {
+        var T = Look.T;
+        var pg = Kit.Row(null, 14);
+        var left = Kit.Card(pg, 16);
+        ((Control)left.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        Kit.Text(left, "Your stash", 13, true);
+        Kit.Text(left, "Drag a snack onto your desktop. Whoever wants it most comes running.", 9, muted: true);
+        var grid = new GridContainer { Columns = 4 };
+        grid.AddThemeConstantOverride("h_separation", Kit.Px(10));
+        grid.AddThemeConstantOverride("v_separation", Kit.Px(10));
+        left.AddChild(grid);
+        foreach (var kv in app.ItemMeta) Tile(grid, kv.Key);
+        var right = Kit.Col(pg, 14);
+        right.CustomMinimumSize = new Vector2(Kit.Px(340), 0);
+        var earn = Kit.Card(right, 16);
+        Kit.Text(earn, "How to earn more", 11, true);
+        foreach (var (icon, what, gets) in Earn)
+        {
+            var r = Kit.Row(earn, 6);
+            Kit.Text(r, icon, 11, true, color: T.Accent).CustomMinimumSize = new Vector2(Kit.Px(18), 0);
+            var w = Kit.Text(r, what, 9, wrap: 200);
+            w.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            Kit.Text(r, gets, 9, true, muted: true);
+        }
+        var nextLbl = Kit.Text(earn, "", 8, muted: true);
+        Kit.Bar(earn, T.Accent2, () => (Settings.S["stats"]?["earn"]?.GetValue<double>() ?? 0) / 1800, 300, 8);
+        refreshers.Add(() => nextLbl.Text = $"Next active-time snack in {Math.Max(1, (int)(30 - (Settings.S["stats"]?["earn"]?.GetValue<double>() ?? 0) / 60))} min");
+        var favs = Kit.Card(right, 16);
+        Kit.Text(favs, "Favourites", 11, true);
+        var fg = new GridContainer { Columns = 2 };
+        fg.AddThemeConstantOverride("h_separation", Kit.Px(16));
+        favs.AddChild(fg);
+        foreach (var kv in app.ItemMeta)
+            foreach (var pidN in (kv.Value?["favourite_of"] as JsonArray) ?? new JsonArray())
+            {
+                string pid = pidN.GetValue<string>();
+                if (!app.Available.Contains(pid)) continue;
+                var st = app.PestState(pid);
+                string nm = st.Nick.Length > 0 ? st.Nick : app.Names.GetValueOrDefault(pid, pid);
+                Kit.Text(fg, $"{nm.Split(' ')[^1]} ♥ {app.ItemLabel(kv.Key).Split(' ')[0].ToLowerInvariant()}", 9);
+            }
+        Kit.Text(favs, "The cat won't touch fruit or bread.", 8, muted: true);
+        return pg;
+    }
+
+    void Tile(GridContainer grid, string item)
+    {
+        var T = Look.T;
+        var f = app.ItemSprites.Get($"{item}_0", 'r');
+        if (f == null) return;
+        var tile = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(100), Kit.Px(126)), MouseDefaultCursorShape = Control.CursorShape.PointingHand };
+        tile.AddThemeStyleboxOverride("panel", UiTheme.Box(T.Card2, Kit.Px(10), null, 0, Kit.Px(6)));
+        grid.AddChild(tile);
+        var col = Kit.Col(tile, 2);
+        col.MouseFilter = Control.MouseFilterEnum.Ignore;
+        float zoom = f.W < 40 ? 2 : f.W > 70 ? 0.5f : 1;
+        var pic = Kit.Picture(col, f.Tex, f.Draw * zoom * App.Dpi / Math.Max(1, App.Dpi), smooth: Settings.Str("style") != "pixel");
+        pic.MouseFilter = Control.MouseFilterEnum.Ignore;
+        var lbl = Kit.Text(col, app.ItemLabel(item), 8, muted: true);
+        lbl.HorizontalAlignment = HorizontalAlignment.Center;
+        lbl.MouseFilter = Control.MouseFilterEnum.Ignore;
+        var cnt = Kit.Text(col, "0", 11, true);
+        cnt.HorizontalAlignment = HorizontalAlignment.Center;
+        cnt.MouseFilter = Control.MouseFilterEnum.Ignore;
+        tile.GuiInput += e => { if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left) DragStart(item); };
+        refreshers.Add(() =>
+        {
+            int n = app.InvCount(item);
+            cnt.Text = n.ToString();
+            cnt.AddThemeColorOverride("font_color", n > 0 ? Look.T.Ink : Look.T.Muted);
+        });
+    }
+
+    // dragging a snack out onto the desktop
+    void DragStart(string item)
+    {
+        if (app.InvCount(item) <= 0) return;
+        dragItem = item;
+        var f = app.ItemSprites.Get($"{item}_0", 'r');
+        ghost = new Window
+        {
+            Borderless = true, Transparent = true, TransparentBg = true, AlwaysOnTop = true, Unfocusable = true, Unresizable = true,
+            Size = new Vector2I(f.W, f.H), Title = "snack",
+        };
+        var s = new Sprite2D { Texture = f.Tex, Centered = false, Scale = Vector2.One * f.Draw };
+        ghost.AddChild(s);
+        app.Root.AddChild(ghost);
+        var h = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, ghost.GetWindowId());
+        if (Win32.IsWindows && h != IntPtr.Zero)
+        {
+            Win32.SetExStyle(h, Win32.GetExStyle(h) | Win32.WS_EX_TRANSPARENT | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE);
+            Win32.SetLayeredWindowAttributes(h, 0, 255, Win32.LWA_ALPHA);
+        }
+        DragMove();
+    }
+
+    void DragMove()
+    {
+        if (ghost == null) return;
+        var c = app.Cursor;
+        var h = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, ghost.GetWindowId());
+        if (Win32.IsWindows && h != IntPtr.Zero)
+            Win32.SetWindowPos(h, Win32.HWND_TOPMOST, (int)c.X - ghost.Size.X / 2, (int)c.Y - ghost.Size.Y / 2, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+        else ghost.Position = Overlays.GodotPos(c) - ghost.Size / 2;
+    }
+
+    void DragEnd()
+    {
+        var c = app.Cursor;
+        ghost.QueueFree();
+        ghost = null;
+        bool inside = false;
+        if (IsOpen)
+        {
+            var h = d.Hwnd;
+            if (Win32.IsWindows && h != IntPtr.Zero && Win32.GetWindowRect(h, out var r)) inside = c.X >= r.Left && c.X <= r.Right && c.Y >= r.Top && c.Y <= r.Bottom;
+        }
+        if (!inside) { app.DropSnack(dragItem, c.X, c.Y); Refresh(true); }
+    }
+
+    // ---------------------------------------------------------------- Tools
+    Control PageTools()
+    {
+        var T = Look.T;
+        var pg = TwoCols(null, out var left, out var right);
+        var todo = Kit.Card(left, 16);
+        ((Control)todo.GetParent()).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        var hdr = Kit.Row(todo);
+        Kit.Text(hdr, "To-do", 13, true);
+        Kit.Spacer(hdr);
+        todoCount = Kit.Text(hdr, "", 9, muted: true);
+        var add = Kit.Row(todo);
+        var entry = Kit.Entry(add, "", "Something to do...", 200);
+        entry.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        void Add() { app.Todo.Add(entry.Text); entry.Text = ""; }
+        entry.TextSubmitted += _ => Add();
+        Kit.Pill(add, "Add", Add, "primary");
+        var sc = Scroll(out todoList);
+        sc.CustomMinimumSize = new Vector2(0, Kit.Px(220));
+        todo.AddChild(sc);
+        todoList.AddThemeConstantOverride("separation", Kit.Px(4));
+        var foot = Kit.Row(todo);
+        Kit.Spacer(foot);
+        Kit.Pill(foot, "Clear done", app.Todo.ClearDone, "ghost", small: true);
+        onceRefreshers.Add(RefreshTodo);
+        // note
+        var nc = Kit.Card(right, 16);
+        var nh = Kit.Row(nc);
+        Kit.Text(nh, "Sticky note", 13, true);
+        Kit.Spacer(nh);
+        Kit.Pill(nh, "Pop out", PopNote, "ghost", small: true);
+        note = new TextEdit { Text = Settings.Str("notes"), WrapMode = TextEdit.LineWrappingMode.Boundary, CustomMinimumSize = new Vector2(0, Kit.Px(150)) };
+        note.AddThemeStyleboxOverride("normal", UiTheme.Box(T.Soft, Kit.Px(8), null, 0, Kit.Px(10)));
+        note.AddThemeStyleboxOverride("focus", UiTheme.Box(T.Soft, Kit.Px(8), T.Accent, 1, Kit.Px(10)));
+        note.AddThemeFontSizeOverride("font_size", Look.Pt(10));
+        note.TextChanged += () => SaveNote(note);
+        nc.AddChild(note);
+        // focus timer
+        var tm = Kit.Card(right, 16);
+        Kit.Text(tm, "Focus timer", 13, true);
+        var big = Kit.Title(tm, "", 26);
+        var subT = Kit.Text(tm, "", 9, muted: true);
+        var btns = Kit.Row(tm, 6);
+        string timerState = null;
+        refreshers.Add(() =>
+        {
+            var P = app.Pomo;
+            string state, bigT, sub;
+            if (!Settings.Bool("pomodoro_enabled")) { bigT = "--:--"; sub = "The Pomodoro timer is off (Settings)."; state = "off"; }
+            else if (P.Phase == "idle") { bigT = $"{P.Minutes("focus")}:00"; sub = P.Count > 0 ? $"{P.Count} done today" : "Ready when you are."; state = "idle"; }
+            else
+            {
+                int secs = (int)P.Remaining();
+                bigT = $"{secs / 60}:{secs % 60:00}";
+                sub = ArtFiles.Cap(Pomodoro.Labels[P.Phase].ToLowerInvariant()) + (P.Paused ? " (paused)" : "");
+                state = P.Paused ? "paused" : "running";
+            }
+            big.Text = bigT;
+            big.AddThemeColorOverride("font_color", state == "running" ? Look.T.Accent : Look.T.Ink);
+            subT.Text = sub;
+            if (state == timerState) return;
+            timerState = state;
+            foreach (var ch in btns.GetChildren()) ch.QueueFree();
+            if (state == "idle")
+            {
+                Kit.Pill(btns, "Start focus", () => P.Start("focus"), "primary");
+                Kit.Pill(btns, "Short break", () => P.Start("short"), "ghost");
+                Kit.Pill(btns, "Long break", () => P.Start("long"), "ghost");
+            }
+            else if (state is "running" or "paused")
+            {
+                Kit.Pill(btns, state == "paused" ? "Resume" : "Pause", P.Toggle, "primary");
+                Kit.Pill(btns, "Skip", P.Skip, "ghost");
+                Kit.Pill(btns, "Stop", P.Stop, "ghost");
+            }
+        });
+        return pg;
+    }
+
+    public void RefreshTodo()
+    {
+        if (todoList == null || !GodotObject.IsInstanceValid(todoList)) return;
+        var T = Look.T;
+        foreach (var ch in todoList.GetChildren()) ch.QueueFree();
+        var items = app.Todo.Items;
+        for (int i = 0; i < items.Count; i++)
+        {
+            int idx = i;
+            var it = items[i];
+            var r = Kit.Row(todoList, 8);
+            var box = new CheckBox { ButtonPressed = it.Done, FocusMode = Control.FocusModeEnum.None };
+            box.Toggled += on => app.Todo.SetDone(idx, on);
+            r.AddChild(box);
+            var l = Kit.Text(r, it.Done ? Strike(it.Text) : it.Text, 10, muted: it.Done, wrap: 300);
+            l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var x = Kit.Pill(r, "✕", () => app.Todo.Delete(idx), "ghost", small: true);
+        }
+        if (items.Count == 0) Kit.Text(todoList, "Nothing yet. Add something above;\na pest celebrates when you tick it off.", 9, muted: true);
+        int left = items.Count(i => !i.Done);
+        if (todoCount != null) todoCount.Text = items.Count > 0 ? $"{left} left" : "";
+    }
+
+    static string Strike(string s) => string.Concat(s.Select(c => c + "̶"));
+
+    void SaveNote(TextEdit from)
+    {
+        Settings.Set("notes", from.Text);
+        foreach (var other in new[] { note, noteWinText })
+            if (other != null && other != from && GodotObject.IsInstanceValid(other) && other.Text != from.Text) other.Text = from.Text;
+        noteSaveAt = Clock.Now + 1.5;
+    }
+
+    /// <summary>A small sticky note that stays on top of your windows.</summary>
+    void PopNote()
+    {
+        if (noteWin != null && noteWin.Open) { noteWin.Focus(); return; }
+        noteWin = new Dialog("Note", resizable: true, pad: 0);
+        noteWin.Win.WrapControls = false;
+        noteWin.Win.AlwaysOnTop = true;
+        noteWin.Win.Size = new Vector2I(Kit.Px(280), Kit.Px(240));
+        noteWinText = new TextEdit { Text = Settings.Str("notes"), WrapMode = TextEdit.LineWrappingMode.Boundary, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        noteWinText.AddThemeStyleboxOverride("normal", UiTheme.Box(Look.T.Soft, 0, null, 0, Kit.Px(10)));
+        noteWinText.AddThemeStyleboxOverride("focus", UiTheme.Box(Look.T.Soft, 0, null, 0, Kit.Px(10)));
+        noteWinText.TextChanged += () => SaveNote(noteWinText);
+        noteWin.Body.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        noteWin.Body.AddChild(noteWinText);
+        noteWin.Show();
+        noteWin.Win.Size = new Vector2I(Kit.Px(280), Kit.Px(240));
+    }
+
+    // ---------------------------------------------------------------- Stats
+    Control PageStats()
+    {
+        var T = Look.T;
+        var pg = Kit.Col(null, 14);
+        var tiles = Kit.Row(pg, 12);
+        var labels = new Dictionary<string, Label>();
+        foreach (var (key, title) in new[] { ("active", "Active today"), ("typing", "Typing today"), ("keys", "Keystrokes (about)"), ("clicks", "Clicks") })
+        {
+            var c = Kit.Card(tiles, 14);
+            ((Control)c.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            Kit.Text(c, title, 9, muted: true);
+            labels[key] = Kit.Title(c, "0", 22);
+        }
+        var chart = Kit.Card(pg, 16);
+        ((Control)chart.GetParent()).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        var hdr = Kit.Row(chart);
+        Kit.Text(hdr, "This week", 13, true);
+        Kit.Spacer(hdr);
+        foreach (var (col, txt) in new[] { (T.Accent, "typing"), (T.Track, "active") })
+        {
+            var sw = new ColorRect { Color = col, CustomMinimumSize = new Vector2(Kit.Px(12), Kit.Px(12)), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            hdr.AddChild(sw);
+            Kit.Text(hdr, txt, 9, muted: true);
+        }
+        var cv = new ChartControl { Stats = app.Stats, CustomMinimumSize = new Vector2(0, Kit.Px(260)), SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        chart.AddChild(cv);
+        Kit.Text(chart, "Counts only. Desktop Pests notices that you type or click, never what: nothing about your keys, windows or files is read or stored.", 8, muted: true);
+        refreshers.Add(() =>
+        {
+            var w = app.Stats.Week();
+            var today = w[^1];
+            labels["active"].Text = Mins(today.active);
+            labels["typing"].Text = Mins(today.typing);
+            labels["keys"].Text = today.keys.ToString("N0");
+            labels["clicks"].Text = today.clicks.ToString("N0");
+            cv.QueueRedraw();
+        });
+        return pg;
+    }
+
+    // ---------------------------------------------------------------- Weather
+    static readonly string[] WeatherLookKeys = { "weather_rain_look", "weather_amount", "weather_speed", "weather_wind_mode", "weather_wind", "weather_depth",
+        "weather_clouds", "weather_splashes", "weather_glass", "weather_pile", "mix_fog", "mix_wind", "mix_leaves", "mix_petals", "weather_frost", "weather_near", "weather_shelter" };
+
+    void Set(string key, object v) { Settings.Set(key, v); app.SettingsChanged(); app.Sky.Rebuild(); }
+
+    VBoxContainer Section(Control col, string title)
+    {
+        var c = Kit.Card(col, 14);
+        Kit.Text(c, title, 12, true);
+        return c;
+    }
+
+    void Toggle(Control parent, string key, string text, string sub = null) =>
+        Kit.Toggle(parent, text, Settings.Bool(key), on => Set(key, on), sub, 300);
+
+    void Segmented(Control parent, string label, (string id, string label)[] items, string current, Action<string> set)
+    {
+        if (label != null) Kit.Text(parent, label, 9, muted: true);
+        var row = Kit.Row(parent, 4);
+        var group = new ButtonGroup();
+        foreach (var (id, lab) in items)
+        {
+            var b = new Button { Text = lab, ToggleMode = true, ButtonGroup = group, ButtonPressed = id == current, FocusMode = Control.FocusModeEnum.None };
+            b.AddThemeFontSizeOverride("font_size", Look.Pt(9));
+            b.AddThemeStyleboxOverride("pressed", UiTheme.Box(Look.T.Accent, Kit.Px(14), null, 0, Kit.Px(6)));
+            b.AddThemeColorOverride("font_pressed_color", Look.T.AccentInk);
+            b.AddThemeColorOverride("font_hover_pressed_color", Look.T.AccentInk);
+            string i2 = id;
+            b.Pressed += () => set(i2);
+            row.AddChild(b);
+        }
+    }
+
+    Control PageWeather()
+    {
+        var sc = Scroll(out var inner);
+        TwoCols(inner, out var left, out var right);
+        var sec = Section(left, "Weather");
+        var choices = new List<(string id, string label)> { ("off", "Off"), ("local", "Live, for my location") };
+        choices.AddRange(Forecast.Modes);
+        var row = Kit.Row(sec);
+        Kit.Choice(row, choices, Settings.Str("weather", "off"), v =>
+        {
+            if (v == "local" && Settings.IsNull("weather_lat")) { PlaceWindow.Open(app); return; }
+            if (v != Settings.Str("weather")) app.Weather.RefreshNow();
+            Settings.Set("weather", v);
+            if (v != "off") Settings.Set("weather_sky", true);
+            app.SettingsChanged();
+            app.Sky.Rebuild();
+        });
+        Kit.Pill(row, "Set my location...", () => PlaceWindow.Open(app), "ghost", small: true);
+        var place = Kit.Text(sec, "", 9, muted: true);
+        var now = Kit.Text(sec, "", 10, true);
+        Toggle(sec, "weather_sky", "Show weather effects", "Rain, snow and the rest, across the screen.");
+        refreshers.Add(() =>
+        {
+            place.Text = $"Location: {(Settings.Str("weather_place") is { Length: > 0 } p ? p : "not set")}";
+            var wx = app.Weather.Now();
+            string m = Settings.Str("weather", "off");
+            string text;
+            if (m == "off") text = "Weather is off.";
+            else if (wx == null) text = app.Weather.Status() ?? "Looking up the weather...";
+            else
+            {
+                text = m == "local" ? app.Weather.Status() : $"Now: {choices.FirstOrDefault(c => c.id == m).label}";
+                if (wx.WindX is float wxw && m == "local" && Math.Abs(wxw) > 0.05f) text += $"  ·  wind {(wxw > 0 ? "→" : "←")}";
+            }
+            now.Text = text ?? "";
+        });
+        sec = Section(left, "How it looks");
+        Segmented(sec, "Rain looks like", new[] { ("streaks", "Soft streaks"), ("drops", "Drops") }, Settings.Str("weather_rain_look"), v => Set("weather_rain_look", v));
+        Kit.Slider(sec, "Amount", 0.25, 2, 0.05, Settings.Num("weather_amount", 1), v => Set("weather_amount", Math.Round(v, 2)), v => $"{v * 100:0}%");
+        Kit.Slider(sec, "Falling speed", 0.5, 1.5, 0.05, Settings.Num("weather_speed", 1), v => Set("weather_speed", Math.Round(v, 2)), v => $"{v * 100:0}%");
+        Segmented(sec, "Depth", new[] { ("flat", "Flat"), ("normal", "Normal"), ("deep", "Deep") }, Settings.Str("weather_depth"), v => Set("weather_depth", v));
+        Kit.Text(sec, "Deep adds lots of small, far-away drops and flakes.", 8, muted: true);
+        HSlider wind = null;
+        Segmented(sec, "Wind", new[] { ("auto", "Follow the forecast"), ("manual", "My own") }, Settings.Str("weather_wind_mode"), v => { wind.Editable = v == "manual"; Set("weather_wind_mode", v); });
+        wind = Kit.Slider(sec, "Direction and strength", -1, 1, 0.05, Settings.Num("weather_wind", 0.3), v => Set("weather_wind", Math.Round(v, 2)),
+            v => Math.Abs(v) < 0.05 ? "still" : $"{Math.Abs(v) * 100:0}% {(v > 0 ? "right" : "left")}");
+        wind.Editable = Settings.Str("weather_wind_mode") == "manual";
+        sec = Section(left, "Mix in");
+        Kit.Text(sec, "Add these to whatever the weather is doing.", 8, muted: true);
+        var grid = new GridContainer { Columns = 2 };
+        sec.AddChild(grid);
+        foreach (var (key, text) in new[] { ("mix_fog", "Fog"), ("mix_wind", "Wind"), ("mix_leaves", "Blowing leaves"), ("mix_petals", "Blossom petals") })
+            Toggle(grid, key, text);
+        sec = Section(right, "Effects");
+        Toggle(sec, "weather_clouds", "Clouds", "A few, along the top of the screen.");
+        Toggle(sec, "weather_splashes", "Splashes and spray", "Where rain and hail land.");
+        Toggle(sec, "weather_glass", "Drops running down the screen");
+        Toggle(sec, "weather_pile", "Snow piles up on the taskbar");
+        Toggle(sec, "weather_windows", "Lands on my windows", "Rain drips, snow settles, leaves gather.");
+        Toggle(sec, "weather_shelter", "Pests take shelter under open windows", "When it rains or snows, they go and stand under a window that hovers above the taskbar.");
+        Toggle(sec, "weather_front", "Over my windows", "Only when pests live in front of everything.");
+        Toggle(sec, "weather_frost", "Frost on freezing days", "Ice ferns creep in from the screen corners.");
+        Toggle(sec, "weather_near", "Near-camera particles", "A few big drops, flakes or leaves drift past in front of your windows, never over a maximised or full-screen app.");
+        sec = Section(right, "Performance");
+        Toggle(sec, "weather_battery", "Lighter on battery or Energy Saver");
+        Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain, snow, fog and clouds pass behind them.");
+        var embed = Kit.Text(sec, "", 8, muted: true, wrap: 360);
+        refreshers.Add(() =>
+        {
+            var rects = app.IconRects;
+            if (!Settings.Bool("clear_of_icons") || !app.Sky.Sky.HasStrips) embed.Text = "";
+            else if (Settings.Bool("topmost") && Settings.Bool("weather_front")) embed.Text = "While the weather is over your windows, it can cover icons too.";
+            else if (rects is { Count: > 0 }) embed.Text = $"Keeping clear of {rects.Count} desktop icon{(rects.Count != 1 ? "s" : "")}.";
+            else if (rects is { Count: 0 }) embed.Text = "No desktop icons showing.";
+            else embed.Text = "";
+        });
+        var foot = Kit.Row(right);
+        Kit.Spacer(foot);
+        Kit.Pill(foot, "Reset how the weather looks", () =>
+        {
+            var defs = JsonNode.Parse(DefaultsProbe())!.AsObject();
+            foreach (var k in WeatherLookKeys) if (defs[k] != null) Settings.S[k] = defs[k].DeepClone();
+            app.SettingsChanged();
+            app.Sky.Rebuild();
+            Rebuild("weather");
+        }, "ghost");
+        return sc;
+    }
+
+    static string DefaultsProbe() => """
+        {"weather_rain_look": "streaks", "weather_amount": 1.0, "weather_speed": 1.0, "weather_wind_mode": "auto", "weather_wind": 0.3,
+         "weather_depth": "normal", "weather_clouds": true, "weather_splashes": true, "weather_glass": true, "weather_pile": true,
+         "mix_fog": false, "mix_wind": false, "mix_leaves": false, "mix_petals": false, "weather_frost": true, "weather_near": false, "weather_shelter": true}
+        """;
+
+    // ---------------------------------------------------------------- Settings
+    Control PageSettings()
+    {
+        var sc = Scroll(out var inner);
+        TwoCols(inner, out var left, out var right);
+        var sec = Section(left, "Look");
+        Segmented(sec, "Appearance", new[] { ("auto", "Match Windows"), ("light", "Light"), ("dark", "Dark") }, Settings.Str("appearance"),
+            v => Callable.From(() => app.SetAppearance(v)).CallDeferred());
+        Segmented(sec, "Art style (the whole app follows it)", ArtFiles.Styles, Settings.Str("style"), v => Callable.From(() => app.SetStyle(v)).CallDeferred());
+        Segmented(sec, "Size", new[] { ("small", "Small"), ("medium", "Medium"), ("large", "Large") }, Settings.Str("size"), v => app.SetSize(v));
+        sec = Section(left, "Your pests");
+        Toggle(sec, "chatty", "Speech bubbles");
+        Toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.");
+        Toggle(sec, "react_input", "React to typing and clicks", "They type along and glance at clicks. Only notices that you type, never what.");
+        Toggle(sec, "needs", "Needs", "Hunger, thirst and energy. Feed them from the Snacks tab.");
+        if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
+        sec = Section(left, "Where they live");
+        Segmented(sec, null, new[] { ("behind", "Behind my windows"), ("front", "In front of everything") }, Settings.Bool("topmost") ? "front" : "behind", v => Set("topmost", v == "front"));
+        Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain, snow, fog and clouds pass behind them.");
+        Toggle(sec, "ground", "Mossy taskbar");
+        Segmented(sec, $"Monitors ({app.Monitors.Count} found)", new[] { ("primary", "Main monitor"), ("all", "All monitors") }, Settings.Str("monitors"), v => Set("monitors", v));
+        sec = Section(left, "Ambient music");
+        Toggle(sec, "music", "Play ambient music", "A soft, ever-changing soundtrack that follows the weather and the time of day.");
+        Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => { Settings.Set("music_volume", Math.Round(v, 2)); app.Music.Apply(); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
+        Toggle(sec, "music_follows", "Follow the weather and time of day", "Otherwise it keeps to the palette below.");
+        Kit.Choice(sec, Music.Palettes.Select((p, i) => (i.ToString(), p)).ToList(), Settings.Int("music_palette").ToString(), v => Set("music_palette", int.Parse(v)));
+        sec = Section(right, "Pomodoro timer");
+        Toggle(sec, "pomodoro_enabled", "Enabled");
+        Num(sec, "pomo_work", "Focus for", " min");
+        Num(sec, "pomo_short", "Short break", " min");
+        Num(sec, "pomo_long", "Long break", " min");
+        Num(sec, "pomo_long_every", "Long break after every", " pomodoros", 1, 12);
+        Toggle(sec, "pomo_auto_breaks", "Start breaks automatically");
+        Toggle(sec, "pomo_auto_focus", "Start the next focus automatically");
+        Toggle(sec, "pomo_quiet", "Pests stay quiet while you focus");
+        Toggle(sec, "pomo_badge", "Show the timer badge");
+        sec = Section(right, "Reminders");
+        Toggle(sec, "hydration_enabled", "Hydration reminder");
+        Num(sec, "hydration_minutes", "Every", " min");
+        Toggle(sec, "hydration_on_clock", "Line up with the clock", "60 = the top of every hour.");
+        Toggle(sec, "movement_enabled", "Movement reminder");
+        Num(sec, "movement_minutes", "Every", " min");
+        Toggle(sec, "movement_on_clock", "Line up with the clock", "30 = on the hour and half hour.");
+        Toggle(sec, "todo_enabled", "To-do list");
+        Num(sec, "todo_nag_minutes", "Nudge me about open tasks every", " min (0 = never)", 0, 480);
+        sec = Section(right, "Startup");
+        if (OperatingSystem.IsWindows()) Kit.Toggle(sec, "Start with Windows", App.StartupEnabled(), App.SetStartup);
+        Toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.");
+        Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests and Cancel.");
+        return sc;
+    }
+
+    void Num(Control parent, string key, string before, string after, int lo = 1, int hi = 480) =>
+        Kit.Number(parent, before, lo, hi, Settings.Int(key), v => { if (v != Settings.Int(key)) { Settings.Set(key, v); app.SettingsChanged(); } }, after);
+
+    // ---------------------------------------------------------------- refresh
+    public void Refresh() => Refresh(true);
+
+    void Refresh(bool once)
+    {
+        if (!IsOpen) return;
+        var outN = app.Critters.Values.Count(c => c.Departing == null);
+        int snacks = app.ItemMeta.Sum(kv => app.InvCount(kv.Key));
+        var today = app.Stats.Week()[^1];
+        summary.Text = string.Join("  ·  ", new[] { app.Snoozed() ? "snoozing" : $"{outN} pest{(outN != 1 ? "s" : "")} out", $"{snacks} snacks", $"{Mins(today.active)} active today" });
+        foreach (var r in refreshers.ToList()) { try { r(); } catch (Exception e) { Log.Error("den refresh: " + e.Message); } }
+        if (once) foreach (var r in onceRefreshers) r();
+    }
+
+    /// <summary>Called a few times a second by the app.</summary>
+    public void Tick()
+    {
+        if (noteSaveAt > 0 && Clock.Now > noteSaveAt) { noteSaveAt = 0; Settings.Save(); }
+        if (ghost != null)
+        {
+            DragMove();
+            if (!Win32.IsWindows || !Win32.MouseDown()) DragEnd();
+        }
+        if (IsOpen && Clock.Now > nextRefresh) { nextRefresh = Clock.Now + 1; Refresh(false); }
+    }
+
+    public void FrameTick() { if (ghost != null) DragMove(); }
+}
+
+/// <summary>The week's activity: active minutes (soft bars) with typing minutes in front (accent bars).</summary>
+public partial class ChartControl : Control
+{
+    public ActivityStats Stats;
+
+    public override void _Draw()
+    {
+        var T = Look.T;
+        var week = Stats.Week();
+        float W = Math.Max(Size.X, 300), H = Math.Max(Size.Y, 160);
+        double topM = Math.Max(60, week.Max(w => w.active));
+        int n = week.Count;
+        float slot = W / n, bw = Math.Min(46 * App.Dpi, slot * 0.5f), bas = H - 26 * App.Dpi;
+        var f = Look.UiFont;
+        int fs = Look.Pt(8), fs9 = Look.Pt(9);
+        foreach (var frac in new[] { 0.5f, 1f })
+        {
+            float y = bas - (bas - 18) * frac;
+            for (float x = 0; x < W; x += 6) DrawLine(new Vector2(x, y), new Vector2(x + 2, y), T.Line);
+            string lab = PestDen.Mins(topM * frac);
+            var sz = f.GetStringSize(lab, HorizontalAlignment.Left, -1, fs);
+            DrawString(f, new Vector2(W - sz.X, y - 4), lab, HorizontalAlignment.Left, -1, fs, T.Muted);
+        }
+        for (int i = 0; i < n; i++)
+        {
+            var (day, active, typing, _, _) = week[i];
+            float x = slot * i + slot / 2;
+            float ha = (float)((bas - 18) * active / topM), ht = (float)((bas - 18) * typing / topM);
+            float r = Math.Min(10, bw / 2);
+            if (ha > 1) DrawStyleBox(UiTheme.Box(T.Track, r), new Rect2(x - bw / 2, bas - ha, bw, ha));
+            if (ht > 1) DrawStyleBox(UiTheme.Box(T.Accent, r), new Rect2(x - bw / 2, bas - ht, bw, ht));
+            bool today = i == n - 1;
+            string lab = today ? "Today" : day;
+            var font = today ? Look.Bold : f;
+            var sz = font.GetStringSize(lab, HorizontalAlignment.Left, -1, fs9);
+            DrawString(font, new Vector2(x - sz.X / 2, bas + 18 * App.Dpi), lab, HorizontalAlignment.Left, -1, fs9, today ? T.Ink : T.Muted);
+            if (active >= 1)
+            {
+                string m = PestDen.Mins(active);
+                var ms = f.GetStringSize(m, HorizontalAlignment.Left, -1, fs);
+                DrawString(f, new Vector2(x - ms.X / 2, bas - ha - 6), m, HorizontalAlignment.Left, -1, fs, T.Muted);
+            }
+        }
+    }
+}

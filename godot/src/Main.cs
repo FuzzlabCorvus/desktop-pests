@@ -52,6 +52,18 @@ public partial class Main : Node2D
             foreach (var id in ps.Split(',')) app.AddCritter(id, false);
         }
         GetWindow().CloseRequested += () => app.Quit();
+        if (Args.TryGetValue("open", out var what))          // tests: open a window straight away
+            app.After(1.0, () =>
+            {
+                var parts = what.Split(':');
+                switch (parts[0])
+                {
+                    case "den": app.Den.Open(parts.Length > 1 ? parts[1] : null); break;
+                    case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
+                    case "about": AboutWindow.Open(app); break;
+                    case "place": PlaceWindow.Open(app); break;
+                }
+            });
     }
 
     /// <summary>The main window is only an anchor: tiny, off screen, see-through and out of the taskbar.</summary>
@@ -77,15 +89,19 @@ public partial class Main : Node2D
         life += delta;
         try { app.Tick(delta); }
         catch (Exception e) { Log.Error(e.ToString()); }
-        if (shotPath != null && !shotDone && life > 4 && app.Ovs.List.Count > 0)
+        if (shotPath != null && !shotDone && life > double.Parse(Args.GetValueOrDefault("shot-at", "4"), CultureInfo.InvariantCulture) && app.Ovs.List.Count > 0)
         {
             shotDone = true;
             try
             {
                 app.Ovs.List[0].Win.GetTexture().GetImage().SavePng(shotPath);
-                int i = 0;     // the weather windows too (shot.sky0.png, ...)
-                foreach (var w in GetTree().Root.FindChildren("Overlay1*", "Window", true, false).Cast<Window>())
-                    w.GetTexture().GetImage().SavePng(shotPath.Replace(".png", $".sky{i++}.png"));
+                int i = 0;     // every other window too (shot.1-Title.png, ...)
+                foreach (var w in GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>())
+                    if (w.Visible && w != app.Ovs.List[0].Win)
+                    {
+                        string t = new string(w.Title.Where(char.IsLetterOrDigit).ToArray());
+                        w.GetTexture().GetImage().SavePng(shotPath.Replace(".png", $".{i++}-{t}.png"));
+                    }
             }
             catch (Exception e) { GD.PrintErr(e.Message); }
         }

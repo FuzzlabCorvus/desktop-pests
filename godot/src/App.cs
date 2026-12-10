@@ -952,6 +952,7 @@ public sealed class App
         LayerUpkeep(now);
         if (canBubble != null && canBubble.Until > 0) canBubble.Follow(Can.Cx, Can.Y + 4 * Can.S.Scale, Can.Area);
         Sky.Step(dt);
+        Den.FrameTick();
         Music.Tick(dt);
         if (now - slowChecked > 0.25)
         {
