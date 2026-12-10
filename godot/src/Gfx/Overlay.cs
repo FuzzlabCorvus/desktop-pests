@@ -30,7 +30,7 @@ public sealed class Overlay
         {
             Title = title,
             Borderless = true, Transparent = true, TransparentBg = true, Unfocusable = true, Unresizable = true,
-            AlwaysOnTop = Settings.Bool("topmost"),
+            AlwaysOnTop = !Win32.IsWindows && Settings.Bool("topmost"),      // on Windows: set below, Windows' own way
             Position = Overlays.GodotPos(new Vector2(a.L, a.T)), Size = new Vector2I((int)a.W, (int)a.H),
             Name = "Overlay" + index,
         };
@@ -45,11 +45,11 @@ public sealed class Overlay
         Hwnd = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, Win.GetWindowId());
         if (Win32.IsWindows && Hwnd != IntPtr.Zero)
         {
-            baseEx = Win32.GetExStyle(Hwnd) | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
-            baseEx &= ~Win32.WS_EX_APPWINDOW;
-            Win32.SetExStyle(Hwnd, baseEx | Win32.WS_EX_TRANSPARENT);
+            baseEx = (Win32.GetExStyle(Hwnd) | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE) & ~Win32.WS_EX_APPWINDOW & ~Win32.WS_EX_TOPMOST;
+            Win32.SetExStyle(Hwnd, (Win32.GetExStyle(Hwnd) & Win32.WS_EX_TOPMOST) | baseEx | Win32.WS_EX_TRANSPARENT);
             Win32.SetLayeredWindowAttributes(Hwnd, 0, 255, Win32.LWA_ALPHA);
             Place();
+            SetTopmost(Settings.Bool("topmost"));
         }
     }
 
@@ -72,6 +72,16 @@ public sealed class Overlay
     public void Measure()
     {
         if (!Win32.IsWindows || Hwnd == IntPtr.Zero) { Origin = new Vector2(Area.L, Area.T); return; }
+        // Godot rewrites a window's style when some of its settings change: keep ours (see-through, click-through,
+        // out of the taskbar), and keep it shown
+        long ex = Win32.GetExStyle(Hwnd);
+        long want = Clickable ? baseEx : baseEx | Win32.WS_EX_TRANSPARENT;
+        if ((ex & (Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_TRANSPARENT)) != (want & (Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_TRANSPARENT)))
+        {
+            Win32.SetExStyle(Hwnd, (ex & Win32.WS_EX_TOPMOST) | (want & ~Win32.WS_EX_TOPMOST));
+            Win32.SetLayeredWindowAttributes(Hwnd, 0, 255, Win32.LWA_ALPHA);
+        }
+        if (Win.Visible && !Win32.IsWindowVisible(Hwnd)) Win32.ShowWindow(Hwnd, 4);      // SW_SHOWNOACTIVATE
         if (Win32.GetWindowRect(Hwnd, out var r) && r.Right > r.Left)
         {
             Origin = new Vector2(r.Left, r.Top);
@@ -86,13 +96,18 @@ public sealed class Overlay
         if (on == Clickable) return;
         Clickable = on;
         if (Win32.IsWindows && Hwnd != IntPtr.Zero)
-            Win32.SetExStyle(Hwnd, on ? baseEx : baseEx | Win32.WS_EX_TRANSPARENT);
+        {
+            long top = Win32.GetExStyle(Hwnd) & Win32.WS_EX_TOPMOST;
+            Win32.SetExStyle(Hwnd, top | (on ? baseEx : baseEx | Win32.WS_EX_TRANSPARENT));
+        }
     }
 
+    /// <summary>In front of everything, or not. Done with Windows' own call: changing Godot's always-on-top setting
+    /// on a live window makes Godot rebuild its style, which hides it and drops the see-through flags.</summary>
     public void SetTopmost(bool on)
     {
-        Win.AlwaysOnTop = on;
-        if (Win32.IsWindows && Hwnd != IntPtr.Zero)
+        if (!Win32.IsWindows) { Win.AlwaysOnTop = on; return; }
+        if (Hwnd != IntPtr.Zero)
             Win32.SetWindowPos(Hwnd, on ? Win32.HWND_TOPMOST : Win32.HWND_NOTOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
     }
 

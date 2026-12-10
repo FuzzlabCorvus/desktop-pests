@@ -77,7 +77,7 @@ public sealed class PestDen
         badge.AddThemeStyleboxOverride("panel", UiTheme.Box(Look.T.Soft, Kit.Px(18)));
         hr.AddChild(badge);
         var logo = Portrait("jimothy", 2);
-        if (logo != null) { var pic = Kit.Picture(badge, logo.Tex, 2f / logo.Draw * logo.Draw * D / Math.Max(1, logo.Draw)); pic.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd; }
+        if (logo != null) { var pic = Kit.Picture(badge, logo.Tex, logo.Draw * D); pic.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd; }
         var titles = Kit.Col(hr, 0);
         titles.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         Kit.Title(titles, "Pest Den", 18);
@@ -215,7 +215,7 @@ public sealed class PestDen
         var portrait = Portrait(pid, 2);
         if (portrait != null)
         {
-            var pic = Kit.Picture(picBox, portrait.Tex, portrait.Draw * App.Dpi * 2f / Math.Max(2, portrait.Draw));
+            var pic = Kit.Picture(picBox, portrait.Tex, portrait.Draw * App.Dpi);
             pic.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd;
         }
         var col = Kit.Col(row, 4);
