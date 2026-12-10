@@ -64,6 +64,42 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "weather-tour":        // tests: drizzle, rain, storm, windy, snow, clear; 8 s each, recorded
+                    {
+                        var kinds = new[] { "drizzle", "rain", "storm", "windy", "snow", "clear" };
+                        for (int i = 0; i < kinds.Length; i++)
+                        {
+                            string k = kinds[i];
+                            app.After(i * 8.0, () => { Settings.Set("weather", k); app.SettingsChanged(); app.Sky.Rebuild(); Event("weather " + k); });
+                        }
+                        app.After(kinds.Length * 8.0, () => { app.Sfx.SaveRecording(Args["sfx-wav"]); Event("recorded"); });
+                        break;
+                    }
+                    case "churn":               // flip through Den tabs and settings quickly, like someone trying everything
+                    {
+                        var tabs = new[] { "pests", "snacks", "tools", "weather", "music", "stats", "settings" };
+                        var acts = new List<Action>
+                        {
+                            () => app.Den.Open(Rng.Pick(tabs)),
+                            () => { Settings.Set("music", !Settings.Bool("music")); app.SettingsChanged(); },
+                            () => { Settings.Set("music", true); app.SettingsChanged(); },
+                            () => { Settings.Set("music_style", Rng.Pick(new[] { "weather", "0", "3", "5", "8", "10" })); app.Music.Apply(); },
+                            () => { Settings.Set("music_rhythm", Rng.Chance(0.5)); app.Music.Apply(); },
+                            () => { Settings.Set("music_space", Rng.U(0, 1)); app.Music.Apply(); },
+                            () => { Settings.Set("music_tempo", Rng.U(0.5, 1.5)); app.Music.Apply(); },
+                            () => app.Music.NewPiece(),
+                            () => { Settings.Set("weather", Rng.Pick(new[] { "rain", "snow", "storm", "fog", "clear" })); app.SettingsChanged(); app.Sky.Rebuild(); },
+                            () => { Settings.Set("moss", !Settings.Bool("moss")); app.SettingsChanged(); app.Sky.Rebuild(); },
+                            () => { Settings.Set("monitors", Rng.Pick(new[] { "all", "primary" })); app.SettingsChanged(); },
+                            () => { Settings.Set("sfx", Rng.Chance(0.7)); app.SettingsChanged(); },
+                            () => { var a = app.Primary; app.Ovs.Build(new List<Area> { new Area(a.L, a.T, a.R - 40, a.B) }); app.After(0.2, app.ApplyMonitorMode); },   // like a monitor change
+                        };
+                        double t = 0;
+                        Settings.Set("ground", true);
+                        for (int i = 0; i < 60; i++) { t += 0.3; app.After(t, () => { try { Rng.Pick(acts.ToArray())(); } catch (Exception e) { Event("churn threw: " + e.GetType().Name + " " + e.Message); } }); }
+                        app.After(t + 0.5, () => { Settings.Set("music", true); Settings.Set("weather", "rain"); app.SettingsChanged(); app.Sky.Rebuild(); Event("churn done"); });
+                        break;
+                    }
                     case "den-reopen":          // open, close, open again (twice), from the menu's code path
                         app.Den.Open();
                         app.After(1.0, () => { app.Den.CloseForTest(); Event("den closed, open=" + app.Den.IsOpen); });

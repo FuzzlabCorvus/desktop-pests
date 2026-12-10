@@ -36,7 +36,7 @@ public static class Settings
       "movement_enabled": true, "movement_minutes": 30, "movement_on_clock": false,
       "music": false, "music_volume": 0.5, "music_palette": 0, "music_follows": true, "music_style": "weather",
       "music_texture": true, "music_melody": true, "music_rhythm": true, "music_tempo": 1.0, "music_space": 0.5,
-      "music_autoplay": true, "sfx": true, "sfx_volume": 0.5, "sfx_pests": true, "sfx_bubbles": true, "sfx_alerts": true
+      "music_autoplay": true, "sfx": true, "sfx_volume": 0.5, "sfx_pests": true, "sfx_bubbles": true, "sfx_alerts": true, "sfx_weather": true, "sfx_weather_volume": 0.5
     }
     """;
 
@@ -133,10 +133,25 @@ public static class Clock
 
 public static class Log
 {
+    static readonly Dictionary<string, (DateTime at, int skipped)> recent = new();
+
     public static void Error(string msg)
     {
+        // an error that repeats every frame is written once a minute, with a count of how many were skipped
+        string key = msg.Length > 300 ? msg[..300] : msg;
+        var now = DateTime.Now;
+        if (recent.TryGetValue(key, out var r) && (now - r.at).TotalSeconds < 60) { recent[key] = (r.at, r.skipped + 1); return; }
+        if (r.skipped > 0) msg += $"\n   (repeated {r.skipped} more times in the last minute)";
+        recent[key] = (now, 0);
+        if (recent.Count > 200) recent.Clear();
         Godot.GD.PrintErr(msg);
-        try { File.AppendAllText(Path.Combine(Settings.Dir, "error.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + msg + "\n"); }
+        try
+        {
+            string path = Path.Combine(Settings.Dir, "error.log");
+            var fi = new FileInfo(path);
+            if (fi.Exists && fi.Length > 512 * 1024) File.Move(path, Path.Combine(Settings.Dir, "error.old.log"), true);
+            File.AppendAllText(path, now.ToString("yyyy-MM-dd HH:mm:ss ") + msg + "\n");
+        }
         catch { }
     }
     public static void Info(string msg) => Godot.GD.Print(msg);

@@ -63,12 +63,14 @@ public sealed class Sfx
 
     public void Tick()
     {
-        if (player == null) return;
+        AirTargets();
+        if (player == null) { if (rainT > 0 || windT > 0) Ensure(); else return; }
         player.VolumeDb = Mathf.LinearToDb(Mathf.Pow(Math.Max(0.001f, Settings.F("sfx_volume", 0.5f)), 1.5f));
         int n = pb.GetFramesAvailable();
         if (n <= 0) return;
         if (buf.Length != n) buf = new Vector2[n];
         Array.Clear(buf);
+        RenderAir(buf, n);
         for (int j = playing.Count - 1; j >= 0; j--)
         {
             var p = playing[j];
@@ -79,6 +81,116 @@ public sealed class Sfx
         }
         for (int i = 0; i < n; i++) buf[i] = new Vector2(MathF.Tanh(buf[i].X), MathF.Tanh(buf[i].Y));    // never clip
         pb.PushBuffer(buf);
+        if (Main.Args.ContainsKey("sfx-wav")) foreach (var v in buf) recorded.Add(v);       // tests: keep what was played
+    }
+
+    readonly List<Vector2> recorded = new();
+
+    /// <summary>Tests: write what the sound effects played to a WAV file (16-bit stereo).</summary>
+    public void SaveRecording(string path)
+    {
+        using var f = System.IO.File.Create(path);
+        using var w = new System.IO.BinaryWriter(f);
+        int bytes = recorded.Count * 4;
+        w.Write("RIFF"u8.ToArray()); w.Write(36 + bytes); w.Write("WAVEfmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)2);
+        w.Write(SR); w.Write(SR * 4); w.Write((short)4); w.Write((short)16); w.Write("data"u8.ToArray()); w.Write(bytes);
+        foreach (var v in recorded) { w.Write((short)Math.Clamp(v.X * 32767, -32768, 32767)); w.Write((short)Math.Clamp(v.Y * 32767, -32768, 32767)); }
+    }
+
+    // ---------------------------------------------------------------- rain and wind
+    // A bed that plays as long as the weather does: rain as soft hiss plus drops (how heavy follows the forecast's
+    // intensity and the amount setting), wind as a breathy band of noise that swells with the same gusts that push
+    // the rain and snow on screen. Fades in and out over a few seconds; quiet while snoozing or hidden.
+    float rainT, windT, rain, wind, gustT = 1, gust = 1, dropRate;
+    double airChecked;
+    // filter states (left, right)
+    float rLpL, rLpR, rHpL, rHpR, wBp1L, wBp2L, wBp1R, wBp2R, pinkL, pinkR;
+    double windPh;
+    readonly List<(int pos, int len, float f, float ph, float amp, float pan)> drops = new();
+
+    void AirTargets()
+    {
+        double now = Clock.Now;
+        if (now - airChecked < 0.1) return;
+        airChecked = now;
+        rainT = windT = 0;
+        if (!Settings.Bool("sfx") || !Settings.Bool("sfx_weather") || app.Snoozed() || app.Quitting) return;
+        var wx = app.Weather.Now();
+        var air = app.Sky.Sky.Air();
+        if (wx == null || air is not var (amount, w, g)) return;
+        float vol = Settings.F("sfx_weather_volume", 0.5f) * 2;               // 50% is as designed
+        float amt = MathF.Sqrt(Math.Clamp(amount, 0.25f, 2f));               // twice the drops isn't twice as loud
+        if (wx.Wet)
+        {
+            float k = Math.Clamp(0.2f + 0.8f * wx.Intensity, 0.15f, 1.2f) * (wx.Kind == "storm" ? 1.25f : 1f);
+            rainT = 0.36f * k * amt * vol;
+            dropRate = (40 + 420 * k) * amt;                                  // drops a second
+        }
+        // wind: subtle, louder when it's actually windy or storming; snow brings a soft hush of it
+        float wk = wx.Windy || wx.Kind == "storm" ? 0.35f + 0.65f * w : wx.Kind == "snow" ? 0.25f + 0.3f * w : 0.12f * w;
+        windT = 0.065f * wk * vol;
+        gustT = g;
+    }
+
+    void RenderAir(Vector2[] o, int n)
+    {
+        float dt = n / (float)SR;
+        float fade = Math.Min(1, dt / 2.5f);
+        rain += (rainT - rain) * fade;
+        wind += (windT - wind) * fade;
+        gust += (gustT - gust) * Math.Min(1, dt / 0.4f);
+        if (rain < 1e-4f && wind < 1e-4f && drops.Count == 0) return;
+        // the hiss: brighter and fuller as it gets heavier
+        float rk = Math.Clamp(rain / 0.36f, 0, 1.5f);
+        float lpA = 1 - MathF.Exp(-MathF.Tau * (800 + 2000 * rk) / SR), hpA = 1 - MathF.Exp(-MathF.Tau * 350 / SR);
+        // the wind: a band that rises and opens with the gusts
+        float g = Math.Max(0.2f, gust);
+        float wf = 180 + 420 * (g - 0.4f), wq = 1.4f + 1.2f * Math.Clamp(windT / 0.065f, 0, 1);
+        float wgv = MathF.Tan(MathF.PI * wf / SR), wkk = 1 / wq, wa1 = 1 / (1 + wgv * (wgv + wkk)), wa2 = wgv * wa1;
+        float wAmp = wind * g * g;
+        // new drops for this block
+        int count = (int)(dropRate * dt * Math.Min(1, rk) + rnd.NextDouble());
+        for (int i = 0; i < count && rain > 1e-3f && drops.Count < 300; i++)
+        {
+            bool big = rnd.NextDouble() < 0.12;
+            drops.Add((rnd.Next(0, n), (int)(SR * (big ? 0.03 : 0.012)), (float)(big ? 600 + rnd.NextDouble() * 1000 : 1500 + rnd.NextDouble() * 2500), 0,
+                rain * (big ? 0.8f : 0.35f) * (0.4f + 0.6f * (float)rnd.NextDouble()), (float)rnd.NextDouble()));
+        }
+        for (int i = 0; i < n; i++)
+        {
+            // pink-ish noise per channel (one-pole tilt), so left and right don't sound like one mono source
+            pinkL = 0.97f * pinkL + 0.03f * N() * 6; pinkR = 0.97f * pinkR + 0.03f * N() * 6;
+            float nl = N() * 0.3f + pinkL * 0.7f, nr = N() * 0.3f + pinkR * 0.7f;
+            rLpL += lpA * (nl - rLpL); rLpR += lpA * (nr - rLpR);
+            rHpL += hpA * (rLpL - rHpL); rHpR += hpA * (rLpR - rHpR);
+            float l = (rLpL - rHpL) * rain, r = (rLpR - rHpR) * rain;
+            // wind (the two sides breathe slightly apart)
+            float v1 = wa1 * wBp1L + wa2 * (nl - wBp2L), v2 = wBp2L + wgv * v1; wBp1L = 2 * v1 - wBp1L; wBp2L = 2 * v2 - wBp2L;
+            float u1 = wa1 * wBp1R + wa2 * (nr - wBp2R), u2 = wBp2R + wgv * u1; wBp1R = 2 * u1 - wBp1R; wBp2R = 2 * u2 - wBp2R;
+            windPh += 0.13 / SR;
+            float sway = 0.5f + 0.5f * (float)Math.Sin(windPh * Math.Tau);
+            l += v1 * wAmp * (0.7f + 0.6f * sway) * 2.2f;
+            r += u1 * wAmp * (1.3f - 0.6f * sway) * 2.2f;
+            o[i] += new Vector2(l, r);
+        }
+        // the drops: tiny decaying blips, scattered left to right
+        for (int j = drops.Count - 1; j >= 0; j--)
+        {
+            var d = drops[j];
+            float gl = MathF.Cos(d.pan * MathF.PI / 2), gr = MathF.Sin(d.pan * MathF.PI / 2);
+            int start = Math.Max(0, d.pos), i0 = d.pos < 0 ? -d.pos : 0;
+            int k = 0;
+            for (int i = start; i < n && i0 + k < d.len; i++, k++)
+            {
+                int age = i0 + k;
+                float t = age / (float)SR;
+                float x = MathF.Sin(MathF.Tau * d.f * t * (1 - 0.3f * age / d.len)) * MathF.Exp(-age / (d.len * 0.25f)) * d.amp;
+                o[i] += new Vector2(x * gl, x * gr);
+            }
+            int left = d.len - (i0 + k);
+            if (left <= 0) drops.RemoveAt(j);
+            else drops[j] = (d.pos - n, d.len, d.f, d.ph, d.amp, d.pan);
+        }
     }
 
     // ---------------------------------------------------------------- the sounds

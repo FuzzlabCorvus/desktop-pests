@@ -765,6 +765,8 @@ public sealed class PestDen
         MusicToggle(sec, "sfx_pests", "Pests", "Petting, picking up and landing, the trash can, crunching snacks, crows.");
         MusicToggle(sec, "sfx_bubbles", "Speech bubbles", "A soft pop when a pest starts to talk.");
         MusicToggle(sec, "sfx_alerts", "Reminders and rewards", "A chime for reminders, a blip when you earn a snack.");
+        MusicToggle(sec, "sfx_weather", "Rain and wind", "Plays with the weather on screen: heavier rain is louder, and the wind swells with the gusts.");
+        Kit.Slider(sec, "Rain and wind volume", 0, 1, 0.05, Settings.Num("sfx_weather_volume", 0.5), v => { Settings.Set("sfx_weather_volume", Math.Round(v, 2)); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
         var tr = Kit.Row(sec, 6);
         Kit.Pill(tr, "Try one", () => app.Sfx.Play(Rng.Pick(new[] { "pet", "squeak", "rattle", "chime", "caw", "crunch" })), "ghost", small: true);
         Kit.Text(sec, "Notes are in the music's key while it plays.", 8, muted: true);

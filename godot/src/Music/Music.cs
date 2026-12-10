@@ -15,6 +15,7 @@ public sealed class Music
 {
     readonly App app;
     AudioStreamPlayer player;
+    long pushed; float level;
     AudioStreamGeneratorPlayback pb;
     bool amelia;                      // which engine is running
     AmbientEngine classic;
@@ -288,6 +289,9 @@ public sealed class Music
             if (buf.Length != got) buf = new Vector2[got];
             for (int i = 0; i < got; i++) buf[i] = new Vector2(pcm[2 * i] / 32768f, pcm[2 * i + 1] / 32768f);
             pb.PushBuffer(buf);
+            pushed += got;
+            float pk = 0; for (int i = 0; i < got; i++) pk = Math.Max(pk, Math.Abs(buf[i].X));
+            level = level * 0.9f + pk * 0.1f;
         }
         else
         {
@@ -306,6 +310,6 @@ public sealed class Music
     public object Status() => player == null ? null : new Dictionary<string, object>
     {
         ["playing"] = player.Playing, ["engine"] = EngineName, ["piece"] = NowPlaying(), ["style"] = appliedStyle,
-        ["error"] = AmeliaLib.LoadError,
+        ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
     };
 }

@@ -882,6 +882,14 @@ public sealed class App
     }
 
     // ---- the main loop
+    /// <summary>Run one part of the frame; if it fails, log it and carry on with the rest (so a bug in, say, the
+    /// weather can't also stop the music, the pests and every setting from applying).</summary>
+    static void Guard(string what, Action a)
+    {
+        try { a(); }
+        catch (Exception e) { Log.Error(what + ": " + e); }
+    }
+
     public void Tick(double frameDt)
     {
         double now = Clock.Now;
@@ -915,9 +923,10 @@ public sealed class App
         if (Snoozed())
         {
             Snoozing = true;
-            if (now - slowChecked > 0.25) { slowChecked = now; Pomo.Tick(Clock.Wall); SnoozeTag.Update(); Sky.Sync(); }
-            LayerUpkeep(now);
-            Music.Tick(dt);
+            if (now - slowChecked > 0.25) { slowChecked = now; Guard("pomodoro", () => Pomo.Tick(Clock.Wall)); Guard("snooze", SnoozeTag.Update); Guard("weather sync", Sky.Sync); }
+            Guard("layers", () => LayerUpkeep(now));
+            Guard("music", () => Music.Tick(dt));
+            Guard("sounds", Sfx.Tick);
             return;
         }
         if (Snoozing) Unsnooze();
@@ -937,10 +946,13 @@ public sealed class App
                         if (away > 5) c.Say(c.Line("back"), 2.5);
                     }
                 }
-                c.WatchPointer(px, py, speed);
-                c.Update(dt);
-                var (bx, btop, barea) = c.BubbleAnchor();
-                c.Bubble.Follow(bx, btop, barea);
+                Guard("pest " + c.Id, () =>
+                {
+                    c.WatchPointer(px, py, speed);
+                    c.Update(dt);
+                    var (bx, btop, barea) = c.BubbleAnchor();
+                    c.Bubble.Follow(bx, btop, barea);
+                });
             }
             else if (c.ShySince == null)        // duck out and freeze until it's gone
             {
@@ -949,29 +961,29 @@ public sealed class App
                 c.Bubble.Hush();
             }
         }
-        InputReactions(now, px, py);
-        Can.Update(dt);
-        foreach (var sn in Snacks.ToList()) sn.Update(dt);
-        LayerUpkeep(now);
+        Guard("input", () => InputReactions(now, px, py));
+        Guard("can", () => Can.Update(dt));
+        Guard("snacks", () => { foreach (var sn in Snacks.ToList()) sn.Update(dt); });
+        Guard("layers", () => LayerUpkeep(now));
         if (canBubble != null && canBubble.Until > 0) canBubble.Follow(Can.Cx, Can.Y + 4 * Can.S.Scale, Can.Area);
-        Sky.Step(dt);
-        Den.FrameTick();
-        Music.Tick(dt);
-        Sfx.Tick();
+        Guard("weather", () => Sky.Step(dt));
+        Guard("den", Den.FrameTick);
+        Guard("music", () => Music.Tick(dt));
+        Guard("sounds", Sfx.Tick);
         if (now - slowChecked > 0.25)
         {
             slowChecked = now;
             double wall = Clock.Wall;
-            Pomo.Tick(wall);
-            Reminders.Tick(wall);
-            Weather.Tick();
-            NeedsTick(wall);
+            Guard("pomodoro", () => Pomo.Tick(wall));
+            Guard("reminders", () => Reminders.Tick(wall));
+            Guard("forecast", Weather.Tick);
+            Guard("needs", () => NeedsTick(wall));
             if (Stats.Tick(now, now - statsAt, Watcher) && Critters.Values.Any(c => c.Departing == null)) EarnSnack(reason: "active");
             statsAt = now;
-            Sky.Sync();
-            Den.Tick();
+            Guard("weather sync", Sky.Sync);
+            Guard("den", Den.Tick);
         }
-        if (now - monChecked > 5)         // monitors plugged in / unplugged / taskbar moved
+        if (now - monChecked > 1.5)       // monitors plugged in / unplugged / switched (Win+P) / taskbar moved
         {
             monChecked = now;
             var oldM = Monitors; var oldP = Primary;
@@ -979,19 +991,23 @@ public sealed class App
             if (!oldM.SequenceEqual(Monitors) || oldP != Primary)
             {
                 Ovs.Build(OverlayAreas());
-                foreach (var c in Critters.Values)
-                    if (!Monitors.Contains(c.Area) && !c.Hidden && !c.Dragging)
+                foreach (var c in Critters.Values.Concat(Flock))          // everyone on a screen that changed or went away
+                    if (!Monitors.Contains(c.Area) && !c.Dragging)
                     {
                         var ctr = c.Center();
-                        c.Area = AreaAt(ctr.X, ctr.Y);
-                        c.Y = c.GroundY();
+                        var na = AreaAt(ctr.X, ctr.Y);
+                        c.Area = na;
+                        if (c.Hidden) continue;                        // tucked away (in the can, out for a while): placed when they come back
+                        c.X = Math.Clamp(c.X, na.L, Math.Max(na.L, na.R - c.W));
+                        c.Y = Math.Min(c.Y, c.GroundY());
+                        if (c.State is "walk" or "idle" or "sleep" or "sit" || c.Y > c.GroundY() - 2) { c.Y = c.GroundY(); c.Land(); }
                     }
                 Can.Ground();
                 ApplyMonitorMode();
                 Sky.Rebuild();
             }
         }
-        if (Settings.Bool("real_trash")) Trash.Refresh();
+        if (Settings.Bool("real_trash")) Guard("trash", () => Trash.Refresh());
     }
 
     // ---- start with Windows (HKCU\...\Run; per-user, no admin rights needed)

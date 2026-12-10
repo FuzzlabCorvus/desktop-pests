@@ -101,6 +101,18 @@ public sealed class SkyLayer
 
     int Sc => app.Scale;
     public bool HasStrips => strips.Count > 0;
+    /// <summary>For the weather sounds: whether any weather is on screen, how much rain or snow there is (the
+    /// amount setting), the wind's strength (0..1) and the gust right now (about 0.4..1.6, the same gusts that push
+    /// the rain and snow on screen). Null when nothing is showing.</summary>
+    public (float amount, float wind, float gust)? Air()
+    {
+        var st = strips.FirstOrDefault(s => s.Shown);
+        if (st == null) return null;
+        float tf = (float)st.T;
+        float gust = 1f + st.Gust * (0.5f + 0.5f * MathF.Sin(tf * 0.35f)) * MathF.Sin(tf * 0.9f + 1.3f);
+        return (st.Amount, Math.Min(1, Math.Abs(st.Wind) / 0.6f), gust);
+    }
+
     public IEnumerable<IntPtr> Hwnds => strips.Where(s => s.OwnWindow).Select(s => s.Ov.Hwnd);
 
     List<Area> Areas() => app.MultiMonitor() ? app.Monitors.ToList() : new List<Area> { app.Primary };
@@ -1230,6 +1242,8 @@ public sealed class WeatherFx
     {
         Sky.Step(dt);
         Near.Step(dt);
+        // an overlay that was rebuilt (monitor setting, a monitor unplugged) takes its moss with it: start again
+        if (moss.Any(m => !GodotObject.IsInstanceValid(m) || m.IsQueuedForDeletion())) { ClearMoss(); SyncMoss(); }
         foreach (var m in moss)                // duck out on a monitor showing a full-screen app
         {
             var v = m.GetMeta("area").AsVector4();
@@ -1255,7 +1269,7 @@ public sealed class WeatherFx
 
     void ClearMoss()
     {
-        foreach (var m in moss) m.QueueFree();
+        foreach (var m in moss) if (GodotObject.IsInstanceValid(m)) m.QueueFree();
         moss.Clear();
         mossSig = null;
     }
@@ -1263,7 +1277,7 @@ public sealed class WeatherFx
     void SyncMoss()
     {
         if (!Settings.Bool("ground") || app.Snoozed() || app.Quitting) { if (moss.Count > 0) ClearMoss(); return; }
-        string sig = string.Join("|", app.Ovs.List.Select(o => o.Area.ToString())) + app.Scale + Settings.Str("style") + Variant();
+        string sig = string.Join("|", app.Ovs.List.Select(o => o.Area.ToString() + "#" + o.GetHashCode())) + app.Scale + Settings.Str("style") + Variant();
         if (sig == mossSig) return;
         ClearMoss();
         mossSig = sig;

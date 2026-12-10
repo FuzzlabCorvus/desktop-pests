@@ -1117,6 +1117,7 @@ public sealed class Critter
             if (State is "perch" or "perch_loot" && app.Can.Percher == this) app.Can.Percher = null;
             if (State == "in_can") return;
             Dragging = true;
+            Main.Event("picked up " + Id);
             app.Sfx.Play("squeak", p.X);
             Anim.Play("dangle");
             Go("dangle");
@@ -1161,6 +1162,7 @@ public sealed class Critter
         if (State == "sleep") { Say(Line("wake", "mrrf"), 2, reply: true); Anim.Play("stand"); Go("look", 2); return; }
         if (State == "dead") { Say(Line("still_dead", "(still dead)"), 1.8, reply: true); Dur = Math.Max(Dur, T + 3); return; }
         if (!Temp) St.Fond = Math.Min(1, St.Fond + 0.03);
+        Main.Event("petted " + Id);
         app.Sfx.Play("pet", X + W / 2f);
         app.Music.Pet();
         Anim.Play("happy");
