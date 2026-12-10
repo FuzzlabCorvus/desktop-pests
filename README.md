@@ -130,7 +130,8 @@ fullscreen app waits until you're back.
   it lightens itself automatically on slower PCs and on battery. The weather also lands on your windows: rain
   beads and drips down their sides, snow settles on their tops and moves with them, and leaves and petals gather
   on ledges (it only looks at where windows are, never at their titles or contents). The mossy taskbar turns
-  wet, snowy, leafy or glows at night to match. Clouds and fog keep off your desktop icons.
+  wet, snowy, leafy or glows at night to match. The weather passes behind your desktop icons, wherever you've
+  put them (it asks the desktop where each icon sits -- positions only, never names).
 
   **Pest Den > Weather** has the controls: the amount (a sprinkle to a downpour), falling speed, depth (flat,
   normal or deep), wind (follow the forecast, or set your own direction and strength), things to mix in (fog,

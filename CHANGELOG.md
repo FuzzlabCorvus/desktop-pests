@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0-rc18
+
+- **The weather now passes behind your desktop icons, wherever they are.** rc17 guessed where the icons were from
+  their number, assuming Windows' default column on the left, so with icons on the right or dragged into the middle
+  clouds and fog still covered them (and the setting seemed to do nothing). Now Desktop Pests asks the desktop where
+  each icon actually sits (the documented, read-only way: positions only, never names), re-checking every 15
+  seconds, and leaves a see-through gap over each one, so rain, snow, fog and clouds all look like they go behind
+  the icons instead of vanishing. Checked on real Windows 11 24H2 and Server 2022 desktops with an icon moved to
+  the middle of the screen, including switching the setting off and on.
+
 ## 1.0.0-rc17
 
 - **Better rain, snow and hail.** Rain now falls in four depths (far drops short, dim and slow; near ones long and

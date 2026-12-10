@@ -37,8 +37,10 @@
       tray icon's menu brings pests back, and restarting the app starts with no pests.
 - [ ] With *Always on top* off (the default): open, click and drag other apps over the pests for a few
       minutes; no pest, bubble, moss or weather should ever pop up in front of them, even while talking.
-- [ ] "Always cloudy" and "Always foggy": no cloud or fog bank ever sits over the desktop icons (they slip out of
-      sight there). The desktop-probe workflow checks this automatically on Windows 11 24H2 and Server 2022.
+- [ ] "Always foggy" and "Always snowy", with icons in the default column *and* some dragged elsewhere (right side,
+      middle): nothing is ever drawn over an icon; move an icon and within ~15 s the weather avoids its new spot.
+      Settings > *Keep the weather off my desktop icons* off: the weather crosses them again. The desktop-probe
+      workflow checks all of this automatically on Windows 11 24H2 and Server 2022.
 - [ ] Pest Den > Weather: every slider and toggle changes the weather within a second or so; wind *My own* at
       full left slants the rain left; *Reset* puts everything back.
 - [ ] Live weather on a windy day: the rain slants the way the wind is actually blowing.
