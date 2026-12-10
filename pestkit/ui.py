@@ -91,6 +91,7 @@ class Tray:
         self.ok = False
         self.tip = None
         self.balloon_action = None
+        self.pending = []           # clicks waiting for the app's main loop (see _wndproc)
         if not IS_WIN:
             return
         try:
@@ -152,22 +153,22 @@ class Tray:
             return False
 
     def _wndproc(self, hwnd, msg, wparam, lparam):
+        # Runs inside Tk's own wait for Windows messages. Calling Tk from here crashes Python (Tk is mid-call),
+        # so this only notes what happened; the app's main loop picks it up within a tick (see drain()).
         try:
             if msg == self.CALLBACK:
                 event = lparam & 0xFFFF
-                if event == 0x0202 and self.app.snoozed():    # left-click while snoozing: wake them up
-                    self.app.root.after(0, self.app.unsnooze)
-                elif event in (0x0202, 0x0205):               # WM_LBUTTONUP, WM_RBUTTONUP
-                    self.app.root.after(0, self.app.open_tray_menu)
+                if event == 0x0202:                           # WM_LBUTTONUP
+                    self.pending.append("left")
+                elif event == 0x0205:                         # WM_RBUTTONUP
+                    self.pending.append("menu")
                 elif event == 0x0405:                         # NIN_BALLOONUSERCLICK
                     act, self.balloon_action = self.balloon_action, None
-                    if act == "wake" and self.app.snoozed():
-                        self.app.root.after(0, self.app.unsnooze)
-                    elif act == "back":
-                        self.app.root.after(0, self.app.bring_all_back)
+                    if act:
+                        self.pending.append(act)
                 return 0
             if msg == self.WAKE:                              # Desktop Pests was started again
-                self.app.root.after(0, self.app.wake_from_outside)
+                self.pending.append("outside")
                 return 0
             if self.ok and msg == self.taskbar_created:      # Explorer restarted: put the icon back
                 self._notify(0)
@@ -175,6 +176,25 @@ class Tray:
         except Exception as e:
             log_error(f"tray msg: {e}")
         return _user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    def drain(self):
+        """Called from the app's main loop: act on tray clicks and notification clicks."""
+        while self.pending:
+            act = self.pending.pop(0)
+            app = self.app
+            try:
+                if act == "left":
+                    app.unsnooze() if app.snoozed() else app.open_tray_menu()
+                elif act == "menu":
+                    app.open_tray_menu()
+                elif act == "wake" and app.snoozed():
+                    app.unsnooze()
+                elif act == "back":
+                    app.bring_all_back()
+                elif act == "outside":
+                    app.wake_from_outside()
+            except Exception as e:
+                log_error(f"tray action {act}: {e!r}")
 
     def remove(self):
         if self.ok:
@@ -192,9 +212,10 @@ def already_running():
     if not IS_WIN:
         return False
     try:
-        _kernel32.CreateMutexW.restype = ctypes.c_void_p
-        already_running.mutex = _kernel32.CreateMutexW(None, False, "Local\\DesktopPests.SingleInstance")
-        if _kernel32.GetLastError() != 183:                  # ERROR_ALREADY_EXISTS
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        already_running.mutex = k32.CreateMutexW(None, False, "Local\\DesktopPests.SingleInstance")
+        if ctypes.get_last_error() != 183:                  # ERROR_ALREADY_EXISTS
             return False
         hwnd = _user32.FindWindowW("DesktopPestsTray", None)
         if hwnd:

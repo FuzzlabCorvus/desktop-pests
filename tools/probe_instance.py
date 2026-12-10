@@ -32,6 +32,14 @@ except subprocess.TimeoutExpired:
 time.sleep(2)
 info["den_after"] = bool(u.FindWindowW(None, "Pest Den"))
 info["first_still_running"] = first.poll() is None
+# a right-click on the tray icon should open the menu (and not crash anything)
+tray = u.FindWindowW("DesktopPestsTray", None)
+info["tray_window"] = bool(tray)
+if tray:
+    u.PostMessageW(tray, 0x8000 + 1, 1, 0x0205)                 # WM_RBUTTONUP on our icon
+    time.sleep(2)
+    info["menu_open"] = bool(u.FindWindowW("#32768", None)) and bool(u.IsWindowVisible(u.FindWindowW("#32768", None)))
+    info["alive_after_tray_click"] = first.poll() is None
 info["first_exit_code"] = first.poll()
 first.kill()
 log.close()

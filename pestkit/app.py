@@ -566,6 +566,7 @@ class App:
             speed = 0.0 if self.ptr is None else math.hypot(px - self.ptr[0], py - self.ptr[1]) / max(dt, 1e-3)
             self.ptr = (px, py)
             self.watcher.poll(now, (px, py))
+            self.tray.drain()
             if self.snoozed():
                 self.snoozing = True
                 if now - self.slow_checked > 0.25:
