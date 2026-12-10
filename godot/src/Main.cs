@@ -62,6 +62,13 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
+                    case "den-reopen":          // open, close, open again (twice), from the menu's code path
+                        app.Den.Open();
+                        app.After(1.0, () => { app.Den.CloseForTest(); Event("den closed, open=" + app.Den.IsOpen); });
+                        app.After(2.0, () => { app.Den.Open(); Event("den reopened, open=" + app.Den.IsOpen); });
+                        app.After(3.0, () => { app.Den.CloseForTest(); });
+                        app.After(4.0, () => { app.Den.Open("snacks"); Event("den reopened again, open=" + app.Den.IsOpen); });
+                        break;
                 }
             });
     }

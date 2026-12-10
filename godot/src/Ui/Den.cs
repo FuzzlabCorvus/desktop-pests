@@ -41,12 +41,18 @@ public sealed class PestDen
     public PestDen(App app) { this.app = app; Look.Changed += Restyle; }
 
     public bool IsOpen => d != null && d.Open;
+    public void CloseForTest() => d?.Close();
     public static string Mins(double m) { int n = (int)Math.Round(m); return n >= 60 ? $"{n / 60} h {n % 60:00} m" : $"{n} m"; }
 
     public void Open(string t = null)
     {
         if (t != null) tab = t;
-        if (IsOpen) { d.Win.Show(); d.Focus(); ShowTab(tab); return; }
+        if (IsOpen)
+        {
+            if (d.Win.Mode == Window.ModeEnum.Minimized) d.Win.Mode = Window.ModeEnum.Windowed;
+            d.Win.Show(); d.Focus(); ShowTab(tab);
+            return;
+        }
         Build();
         d.Show(0.2f);
         var a = app.Primary;
@@ -64,7 +70,14 @@ public sealed class PestDen
         d.Win.WrapControls = false;
         d.Win.MinSize = new Vector2I(Kit.Px(860), Kit.Px(560));
         d.Win.Size = new Vector2I(Kit.Px(1000), Kit.Px(680));
-        d.Closed += () => { lastSize = d.Win.Size; lastPos = d.Win.Position; d = null; refreshers.Clear(); };
+        var me = d;
+        d.Closed += () =>
+        {
+            if (GodotObject.IsInstanceValid(me.Win)) { lastSize = me.Win.Size; lastPos = me.Win.Position; }
+            if (d == me) d = null;
+            page = null; todoList = null; note = null;          // they went with the window
+            refreshers.Clear(); onceRefreshers.Clear();
+        };
         var root = d.Body;
         root.AddThemeConstantOverride("separation", 0);
         var head = new MarginContainer();
@@ -110,7 +123,7 @@ public sealed class PestDen
         tab = key;
         int idx = Array.FindIndex(Tabs, x => x.id == key);
         if (tabBar.CurrentTab != idx) { tabBar.CurrentTab = idx; return; }    // (TabChanged comes back here)
-        page?.QueueFree();
+        if (page != null && GodotObject.IsInstanceValid(page)) page.QueueFree();
         refreshers.Clear();
         onceRefreshers.Clear();
         todoList = null; note = null;

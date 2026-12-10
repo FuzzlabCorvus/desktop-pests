@@ -65,6 +65,24 @@ public static class Win32
     [StructLayout(LayoutKind.Sequential)]
     struct LASTINPUTINFO { public uint cbSize, dwTime; }
 
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr h, ref POINT p);
+
+    /// <summary>Bring one of our windows to the front and give it focus (see Dialog.Focus).</summary>
+    public static void BringToFront(IntPtr h, bool dropTopmost)
+    {
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        if (dropTopmost) SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        var fg = GetForegroundWindow();
+        uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0, me = GetCurrentThreadId();
+        bool joined = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+        SetForegroundWindow(h);
+        BringWindowToTop(h);
+        if (joined) AttachThreadInput(me, fgThread, false);
+    }
+
     public static long GetExStyle(IntPtr h) => (long)GetWindowLongPtr(h, GWL_EXSTYLE);
     public static void SetExStyle(IntPtr h, long v) => SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr(v));
     public static bool MouseDown(int vk = 0x01) => IsWindows && (GetAsyncKeyState(vk) & 0x8000) != 0;
@@ -76,9 +94,20 @@ public static class Win32
         return sb.ToString();
     }
 
+    /// <summary>A window's visible frame (without the invisible resize borders), in the same coordinates as our
+    /// overlays and the cursor. DWM reports the frame in physical pixels; when a monitor's scaling differs from
+    /// the main monitor's, Windows hands this app scaled coordinates, so the frame is converted to match.</summary>
     public static RECT FrameOf(IntPtr h)
     {
-        if (DwmGetWindowAttribute(h, 9, out RECT r, Marshal.SizeOf<RECT>()) != 0) GetWindowRect(h, out r);
+        if (DwmGetWindowAttribute(h, 9, out RECT r, Marshal.SizeOf<RECT>()) != 0) { GetWindowRect(h, out r); return r; }
+        var a = new POINT { X = r.Left, Y = r.Top };
+        var b = new POINT { X = r.Right, Y = r.Bottom };
+        try
+        {
+            if (PhysicalToLogicalPointForPerMonitorDPI(h, ref a) && PhysicalToLogicalPointForPerMonitorDPI(h, ref b))
+                return new RECT { Left = a.X, Top = a.Y, Right = b.X, Bottom = b.Y };
+        }
+        catch (EntryPointNotFoundException) { }      // Windows 7
         return r;
     }
 

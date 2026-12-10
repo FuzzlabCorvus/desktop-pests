@@ -219,22 +219,23 @@ public class Dialog
             Win32.DwmSetWindowAttributeInt(h, 20, ref dark, 4);      // DWMWA_USE_IMMERSIVE_DARK_MODE
             int round = 2;
             Win32.DwmSetWindowAttributeInt(h, 33, ref round, 4);     // DWMWCP_ROUND (Windows 11)
-            if (Win.Borderless)                                      // a borderless window gets a taskbar button too
-            {
-                long ex = Win32.GetExStyle(h);
-                Win32.SetExStyle(h, (ex | Win32.WS_EX_APPWINDOW) & ~Win32.WS_EX_TOOLWINDOW);
-            }
+            // a taskbar button, so a window that opens behind others can always be found
+            long ex = Win32.GetExStyle(h);
+            Win32.SetExStyle(h, (ex | Win32.WS_EX_APPWINDOW) & ~Win32.WS_EX_TOOLWINDOW);
         }
         Focus();
     }
 
     public IntPtr Hwnd => GodotObject.IsInstanceValid(Win) ? (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, Win.GetWindowId()) : IntPtr.Zero;
 
+    /// <summary>In front, with focus. Windows only lets the app that owns the foreground window hand it on, so
+    /// briefly join that app's input queue; a quick topmost on/off brings the window up even if that fails.</summary>
     public void Focus()
     {
         if (!Open) return;
         Win.GrabFocus();
-        if (Win32.IsWindows && Hwnd != IntPtr.Zero) Win32.SetForegroundWindow(Hwnd);
+        var h = Hwnd;
+        if (Win32.IsWindows && h != IntPtr.Zero) Win32.BringToFront(h, !Win.AlwaysOnTop);
     }
 
     public virtual void Close()
