@@ -126,6 +126,7 @@ public sealed class Snack
     public bool Bite()
     {
         Bites++;
+        app.Sfx.Play("crunch", Cx);
         if (Bites >= 3) { Remove(); return true; }
         Win.Show(s.Get($"{Item}_{Bites}", 'r'));
         return false;

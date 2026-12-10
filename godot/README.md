@@ -37,7 +37,8 @@ particles, and C# for both the Windows calls the app needs and the music engine.
 | `src/Weather` | the forecast (Open-Meteo), the weather effects, the sprite batcher |
 | `src/Shell` | tray icon and single instance, input watcher and stats, Recycle Bin names, desktop icon positions, reminders, focus timer, to-do |
 | `src/Ui` | the right-click menu, the Pest Den, splash, setup, about, location, the UI kit |
-| `src/Music` | the Ambient Machine engine (a line-for-line port, bit-exact with the JS original) and how the desktop drives it |
+| `src/Music` | the music: AMELIA's engine (`native/`, the AmbientAMY firmware on the AMY synth, called through `Amelia.cs`), the Ambient Machine engine in C# as the fallback, how the desktop drives them, and the sound effects (`Sfx.cs`, synthesized, in the music's key) |
+| `native` | AMELIA's engine as a library: firmware sources, AMY build script, prebuilt `amelia.dll` / `libamelia.so` (see `native/README.md`) |
 
 ## Open it in the Godot editor
 
@@ -81,4 +82,8 @@ and the D3D12 renderer. **Godot build** exports `DesktopPests.exe` and uploads a
   clouds, wind, leaves, petals, frost, the near-camera layer, water and drips on windows, pests sheltering under
   windows, the mossy taskbar. (Sky extras such as rainbows, stars and the moon are left out for now.)
 - [x] **6. Music:** the Ambient Machine engine in C#, driven by weather, time of day and activity.
+- [x] **6b. AMELIA:** AMELIA's engine (AmbientAMY 0.7.9 on AMY 1.2.210) plays the music: the weather picks the palette and
+  air sound, temperature and humidity go in as its room inputs, typing drives the energy. A Music tab in the Den
+  (style, parts, tempo, space, following, sound effects). Sound effects for the pests, bubbles and reminders. The
+  build puts `amelia.dll` next to the exe; without it the Ambient Machine engine plays.
 - [ ] **7. Ship:** Cyberpunk art (being redesigned), MSIX package for the Microsoft Store.

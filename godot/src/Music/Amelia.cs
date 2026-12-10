@@ -1,0 +1,96 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace DesktopPests;
+
+/// <summary>AMELIA's music engine (the AmbientAMY firmware on the AMY synthesizer, built as native/bin/amelia.dll).
+/// See native/README.md. The library sits next to DesktopPests.exe in the exported game, and in native/bin when
+/// running from the editor.</summary>
+public static class AmeliaLib
+{
+    const string L = "amelia";
+    static bool resolverSet;
+    static bool? available;
+    public static string LoadError;
+
+    public static bool Available
+    {
+        get
+        {
+            if (available != null) return available.Value;
+            SetResolver();
+            try { available = amelia_block_size() > 0; }
+            catch (Exception e) { available = false; LoadError = e.Message; Log.Error("AMELIA engine not loaded: " + e.Message); }
+            return available.Value;
+        }
+    }
+
+    static void SetResolver()
+    {
+        if (resolverSet) return;
+        resolverSet = true;
+        try
+        {
+            NativeLibrary.SetDllImportResolver(typeof(AmeliaLib).Assembly, (name, asm, path) =>
+            {
+                if (name != L) return IntPtr.Zero;
+                string file = OperatingSystem.IsWindows() ? "amelia.dll" : OperatingSystem.IsMacOS() ? "libamelia.dylib" : "libamelia.so";
+                string exeDir = Path.GetDirectoryName(Godot.OS.GetExecutablePath()) ?? "";
+                foreach (var dir in new[] { exeDir, Godot.ProjectSettings.GlobalizePath("res://native/bin"), AppContext.BaseDirectory })
+                {
+                    var p = Path.Combine(dir, file);
+                    if (File.Exists(p) && NativeLibrary.TryLoad(p, out var h)) return h;
+                }
+                return IntPtr.Zero;
+            });
+        }
+        catch (InvalidOperationException) { }       // already set
+    }
+
+    [DllImport(L)] public static extern int amelia_block_size();
+    [DllImport(L)] public static extern int amelia_sample_rate();
+    [DllImport(L)] public static extern int amelia_start(uint seed, [MarshalAs(UnmanagedType.LPUTF8Str)] string settings);
+    [DllImport(L)] public static extern int amelia_render(short[] interleaved, int frames);
+    [DllImport(L)] public static extern void amelia_exec([MarshalAs(UnmanagedType.LPUTF8Str)] string line);
+    [DllImport(L)] public static extern void amelia_room(float tempC, float rh);
+    [DllImport(L)] public static extern void amelia_input(int n, float v);
+    [DllImport(L)] public static extern float amelia_param([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(L)] static extern void amelia_state(out int key, out int mode, out int style, out int palette, out float bpm, byte[] name, int nameLen);
+    [DllImport(L)] public static extern int amelia_palette_count();
+    [DllImport(L)] static extern int amelia_palette_name(int i, byte[] buf, int len);
+    [DllImport(L)] static extern int amelia_output(byte[] buf, int len);
+    [DllImport(L)] public static extern void amelia_stop();
+
+    public static (int key, int mode, int style, int palette, float bpm, string name) State()
+    {
+        var b = new byte[64];
+        amelia_state(out int k, out int m, out int s, out int p, out float bpm, b, b.Length);
+        return (k, m, s, p, bpm, Str(b));
+    }
+
+    public static string PaletteName(int i)
+    {
+        var b = new byte[64];
+        return amelia_palette_name(i, b, b.Length) != 0 ? Str(b) : "";
+    }
+
+    public static string Output()
+    {
+        var b = new byte[8192];
+        int n = amelia_output(b, b.Length);
+        return n > 0 ? Encoding.UTF8.GetString(b, 0, n) : "";
+    }
+
+    static string Str(byte[] b) { int n = Array.IndexOf(b, (byte)0); return Encoding.UTF8.GetString(b, 0, n < 0 ? b.Length : n); }
+
+    public static readonly string[] Keys = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+    public static readonly string[] ModeNames = { "Phrygian", "Aeolian", "Dorian", "Mixolydian", "Ionian", "Lydian" };
+    public static readonly string[] StyleNames = { "Ambient", "Groove", "Adventure", "Industrial", "Epic", "Glitch Hop", "Lo-Fi" };
+    /// <summary>Scale steps of each mode (for sound effects in key with the music).</summary>
+    public static readonly int[][] Modes = {
+        new[] { 0, 1, 3, 5, 7, 8, 10 }, new[] { 0, 2, 3, 5, 7, 8, 10 }, new[] { 0, 2, 3, 5, 7, 9, 10 },
+        new[] { 0, 2, 4, 5, 7, 9, 10 }, new[] { 0, 2, 4, 5, 7, 9, 11 }, new[] { 0, 2, 4, 6, 7, 9, 11 } };
+}

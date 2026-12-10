@@ -119,7 +119,9 @@ public sealed class Critter
             if (!Settings.Bool("chatty") || State == "announce") return;
             if (app.Quiet() && !reply) return;
         }
+        bool fresh = !Bubble.Shown;
         Bubble.Say(text, seconds);
+        if (fresh) app.Sfx.Play("pop", X + W / 2f);
     }
 
     // ---- reminders are delivered by a critter
@@ -129,6 +131,7 @@ public sealed class Critter
         Anim.Play("alert");
         Go("announce", seconds);
         Say(text, seconds, force: true);
+        app.Sfx.Play("chime", X + W / 2f);
         Bubble.OnDismiss = EndAnnounce;
     }
 
@@ -678,6 +681,7 @@ public sealed class Critter
         float tx = edge == 'l' ? Area.L - W - 20 : Area.R + 20;
         float ty = Area.T + Area.H * Rng.U(0.05, 0.35);
         FlyTo(tx, ty, Offscreen, fast: true);
+        app.Sfx.Play("whoosh", X + W / 2f);
     }
 
     void PlayDead()
@@ -1066,6 +1070,7 @@ public sealed class Critter
         {
             Y = GroundY();
             bool hard = Vy > 1500 * Sc / 3f;
+            app.Sfx.Play(hard ? "thud" : "plop", X + W / 2f);
             Vx = Vy = 0;
             var can = app.Can;
             if (CanStyle == "dig" && CanHere() && Math.Abs(Center().X - can.Cx) < can.Win.W * 0.3f)
@@ -1112,6 +1117,7 @@ public sealed class Critter
             if (State is "perch" or "perch_loot" && app.Can.Percher == this) app.Can.Percher = null;
             if (State == "in_can") return;
             Dragging = true;
+            app.Sfx.Play("squeak", p.X);
             Anim.Play("dangle");
             Go("dangle");
             Bubble.Hush();
@@ -1155,6 +1161,8 @@ public sealed class Critter
         if (State == "sleep") { Say(Line("wake", "mrrf"), 2, reply: true); Anim.Play("stand"); Go("look", 2); return; }
         if (State == "dead") { Say(Line("still_dead", "(still dead)"), 1.8, reply: true); Dur = Math.Max(Dur, T + 3); return; }
         if (!Temp) St.Fond = Math.Min(1, St.Fond + 0.03);
+        app.Sfx.Play("pet", X + W / 2f);
+        app.Music.Pet();
         Anim.Play("happy");
         Go("happy", 1.3);
         Say(Line("pet", "♥"), 1.5, reply: true);

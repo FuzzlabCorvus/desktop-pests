@@ -36,6 +36,7 @@ jobs:
           & $g --headless --path godot --import 2>&1 | Select-Object -Last 3
           New-Item -ItemType Directory -Force build/godot | Out-Null
           & $g --headless --path godot --export-release "Windows Desktop" ../build/godot/DesktopPests.exe 2>&1 | Select-Object -Last 15
+          Copy-Item godot/native/bin/amelia.dll build/godot/    # AMELIA's music engine sits next to the exe
           Get-ChildItem build/godot -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
           if (-not (Test-Path build/godot/DesktopPests.exe)) { exit 1 }
       - name: Start it once
@@ -44,13 +45,14 @@ jobs:
           # its own settings folder, so the check never touches anyone's real one
           $env:APPDATA = "$PWD\smoke"
           New-Item -ItemType Directory -Force "$env:APPDATA\DesktopPests" | Out-Null
-          '{"splash": false, "setup_done": true, "weather": "rain", "topmost": true, "pests": ["jimothy", "crow"]}' | Set-Content "$env:APPDATA\DesktopPests\settings.json"
+          '{"splash": false, "setup_done": true, "weather": "rain", "topmost": true, "music": true, "pests": ["jimothy", "crow"]}' | Set-Content "$env:APPDATA\DesktopPests\settings.json"
           $st = "$PWD\status.json"
           $p = Start-Process -PassThru -FilePath build/godot/DesktopPests.exe -ArgumentList "--", "--status=$st", "--quit-after=12", "--no-intro"
           $p.WaitForExit(60000) | Out-Null
           Get-Content $st
           $s = Get-Content $st | ConvertFrom-Json
           if ($s.fps -lt 20 -or $s.pests.Count -lt 2 -or $s.sky.sky.drawn -lt 100) { exit 1 }
+          if ($s.music.engine -ne "AMELIA") { "music engine: $($s.music.engine) $($s.music.error)"; exit 1 }
       - name: Zip
         shell: pwsh
         run: |

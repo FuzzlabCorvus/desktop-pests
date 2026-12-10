@@ -46,6 +46,8 @@ public partial class Main : Node2D
         app = new App(this);
         if (Args.ContainsKey("no-splash") && app.Splash != null) app.Splash.Release();
         if (Args.TryGetValue("weather", out var wx)) { Settings.Set("weather", wx); app.Sky.Rebuild(); }
+        if (Args.TryGetValue("music", out var mu)) { Settings.Set("music", mu != "0"); app.Music.Apply(); }
+        if (Args.TryGetValue("music-style", out var ms)) { Settings.Set("music_style", ms); app.Music.Apply(); }
         if (Args.TryGetValue("pests", out var ps))
         {
             foreach (var id in app.Critters.Keys.ToList()) app.RemoveCritter(id);

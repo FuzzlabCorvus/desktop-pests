@@ -10,7 +10,7 @@ namespace DesktopPests;
 /// focus timer), weather, activity stats and settings. Its look follows the art style and light/dark.</summary>
 public sealed class PestDen
 {
-    static readonly (string id, string label)[] Tabs = { ("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("weather", "Weather"), ("stats", "Stats"), ("settings", "Settings") };
+    static readonly (string id, string label)[] Tabs = { ("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("weather", "Weather"), ("music", "Music"), ("stats", "Stats"), ("settings", "Settings") };
     static readonly (string icon, string what, string gets)[] Earn = {
         ("✓", "Finish a to-do", "+1 snack"), ("◷", "Finish a Pomodoro focus session", "+2 snacks"),
         ("≈", "Click the hydration reminder after a drink", "+1 water"), ("★", "Every half hour you're active at the computer", "+1 snack"),
@@ -129,7 +129,7 @@ public sealed class PestDen
         todoList = null; note = null;
         page = key switch
         {
-            "pests" => PagePests(), "snacks" => PageSnacks(), "tools" => PageTools(), "weather" => PageWeather(),
+            "pests" => PagePests(), "snacks" => PageSnacks(), "tools" => PageTools(), "weather" => PageWeather(), "music" => PageMusic(),
             "stats" => PageStats(), _ => PageSettings(),
         };
         bodyHost.AddChild(page);
@@ -718,6 +718,65 @@ public sealed class PestDen
          "mix_fog": false, "mix_wind": false, "mix_leaves": false, "mix_petals": false, "weather_frost": true, "weather_near": false, "weather_shelter": true}
         """;
 
+    // ---------------------------------------------------------------- Music and sound effects
+    /// <summary>A music setting: applied straight away, saved a moment later (sliders send many changes).</summary>
+    void MusicSet(string key, object v)
+    {
+        Settings.Set(key, v);
+        app.Music.Apply();
+        noteSaveAt = Clock.Now + 1;
+    }
+
+    void MusicToggle(Control parent, string key, string text, string sub = null) =>
+        Kit.Toggle(parent, text, Settings.Bool(key), on => MusicSet(key, on), sub, 300);
+
+    Control PageMusic()
+    {
+        var T = Look.T;
+        var sc = Scroll(out var inner);
+        TwoCols(inner, out var left, out var right);
+        var sec = Section(left, "Music");
+        MusicToggle(sec, "music", "Play ambient music", "AMELIA's generative music: a drone, pad chords, an arpeggio, bells and soft air, with bass and drums in the beat styles. It never repeats.");
+        var now = Kit.Text(sec, "", 10, true, color: T.Accent);
+        refreshers.Add(() => now.Text = app.Music.NowPlaying());
+        Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => MusicSet("music_volume", Math.Round(v, 2)), v => $"{v * 100:0}%");
+        Kit.Text(sec, "Style", 9, muted: true);
+        Kit.Choice(sec, app.Music.StyleChoices(), Settings.Str("music_style", "weather"), v => MusicSet("music_style", v));
+        Kit.Text(sec, "Follow the weather picks a palette for the sky (rain, snow, fog, heat, night). The others are AMELIA's own: five ambient palettes and six beat styles (Groove, Adventure, Industrial, Epic, Glitch Hop, Lo-Fi).", 8, muted: true, wrap: 340);
+        var row = Kit.Row(sec, 6);
+        Kit.Pill(row, "New piece", () => { app.Music.NewPiece(); Refresh(true); }, "primary", small: true);
+        Kit.Pill(row, "Ring a bell", app.Music.Pet, "ghost", small: true);
+
+        sec = Section(left, "Parts");
+        MusicToggle(sec, "music_texture", "Texture", "The drone, the pad chords and the air.");
+        MusicToggle(sec, "music_melody", "Melody", "The arpeggio and the bells.");
+        MusicToggle(sec, "music_rhythm", "Rhythm", "Bass and drums, in the beat styles.");
+
+        sec = Section(right, "Feel");
+        Kit.Slider(sec, "Tempo", 0.5, 1.5, 0.05, Settings.Num("music_tempo", 1), v => MusicSet("music_tempo", Math.Round(v, 2)), v => $"{v * 100:0}%");
+        Kit.Slider(sec, "Space", 0, 1, 0.05, Settings.Num("music_space", 0.5), v => MusicSet("music_space", Math.Round(v, 2)),
+            v => v < 0.05 ? "dry" : v > 0.95 ? "a wash" : Math.Abs(v - 0.5) < 0.03 ? "as designed" : $"{v * 100:0}%");
+        MusicToggle(sec, "music_follows", "Follow the weather and what you're doing", "Warmer weather is brighter and a little quicker, damp weather brings more reverb and rain or wind in the air, a change in the weather rings the bells, and the beats get busier while you type.");
+        MusicToggle(sec, "music_autoplay", "Let it change by itself", "Every minute or two: a new chord colour, a key change, a part resting.");
+
+        sec = Section(right, "Sound effects");
+        MusicToggle(sec, "sfx", "Play sound effects");
+        Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("sfx_volume", 0.5), v => { Settings.Set("sfx_volume", Math.Round(v, 2)); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
+        MusicToggle(sec, "sfx_pests", "Pests", "Petting, picking up and landing, the trash can, crunching snacks, crows.");
+        MusicToggle(sec, "sfx_bubbles", "Speech bubbles", "A soft pop when a pest starts to talk.");
+        MusicToggle(sec, "sfx_alerts", "Reminders and rewards", "A chime for reminders, a blip when you earn a snack.");
+        var tr = Kit.Row(sec, 6);
+        Kit.Pill(tr, "Try one", () => app.Sfx.Play(Rng.Pick(new[] { "pet", "squeak", "rattle", "chime", "caw", "crunch" })), "ghost", small: true);
+        Kit.Text(sec, "Notes are in the music's key while it plays.", 8, muted: true);
+
+        var credit = Kit.Card(right, 14);
+        var engine = Kit.Text(credit, "", 8, muted: true, wrap: 340);
+        refreshers.Add(() => engine.Text = AmeliaLib.Available
+            ? "Music by AMELIA's engine: the AmbientAMY firmware 0.7.9 (amelia.fuzzlab.net) on the AMY synthesizer by shorepine. Both MIT licensed."
+            : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
+        return sc;
+    }
+
     // ---------------------------------------------------------------- Settings
     Control PageSettings()
     {
@@ -739,11 +798,6 @@ public sealed class PestDen
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain, snow, fog and clouds pass behind them.");
         Toggle(sec, "ground", "Mossy taskbar");
         Segmented(sec, $"Monitors ({app.Monitors.Count} found)", new[] { ("primary", "Main monitor"), ("all", "All monitors") }, Settings.Str("monitors"), v => Set("monitors", v));
-        sec = Section(left, "Ambient music");
-        Toggle(sec, "music", "Play ambient music", "A soft, ever-changing soundtrack that follows the weather and the time of day.");
-        Kit.Slider(sec, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => { Settings.Set("music_volume", Math.Round(v, 2)); app.Music.Apply(); noteSaveAt = Clock.Now + 1; }, v => $"{v * 100:0}%");
-        Toggle(sec, "music_follows", "Follow the weather and time of day", "Otherwise it keeps to the palette below.");
-        Kit.Choice(sec, Music.Palettes.Select((p, i) => (i.ToString(), p)).ToList(), Settings.Int("music_palette").ToString(), v => Set("music_palette", int.Parse(v)));
         sec = Section(right, "Pomodoro timer");
         Toggle(sec, "pomodoro_enabled", "Enabled");
         Num(sec, "pomo_work", "Focus for", " min");

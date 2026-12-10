@@ -34,7 +34,9 @@ public static class Settings
       "badge_x": null, "badge_y": null,
       "hydration_enabled": true, "hydration_minutes": 60, "hydration_on_clock": true,
       "movement_enabled": true, "movement_minutes": 30, "movement_on_clock": false,
-      "music": false, "music_volume": 0.5, "music_palette": 0, "music_follows": true
+      "music": false, "music_volume": 0.5, "music_palette": 0, "music_follows": true, "music_style": "weather",
+      "music_texture": true, "music_melody": true, "music_rhythm": true, "music_tempo": 1.0, "music_space": 0.5,
+      "music_autoplay": true, "sfx": true, "sfx_volume": 0.5, "sfx_pests": true, "sfx_bubbles": true, "sfx_alerts": true
     }
     """;
 

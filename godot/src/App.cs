@@ -47,6 +47,7 @@ public sealed class App
     public PestDen Den;
     public PestMenu Menu;
     public Music Music;
+    public Sfx Sfx;
     public bool Quitting, Released, Snoozing, Away, ToldEmpty;
     public double SnoozeUntil;           // wall clock
     int murderId;
@@ -90,6 +91,7 @@ public sealed class App
         Menu = new PestMenu(this);
         Tray = new Tray(this);
         Music = new Music(this);
+        Sfx = new Sfx(this);
         last = statsAt = monChecked = lookChecked = Clock.Now;
         if (Settings.Bool("splash")) Splash = new Splash(this, Release, CancelStart);
         else Release();
@@ -470,7 +472,7 @@ public sealed class App
             inv[it] = InvCount(it) + 1;
             got = it;
         }
-        if (got != null) { Settings.Save(); Den.Refresh(); }
+        if (got != null) { Settings.Save(); Den.Refresh(); Sfx.Play("earn"); }
         return got;
     }
 
@@ -481,6 +483,7 @@ public sealed class App
         Settings.Save();
         var sn = new Snack(this, item, x, y);
         Snacks.Add(sn);
+        Sfx.Play("plop", x);
         lastLayer = 0;
         After(0.9, () => CallToSnack(sn));
         return sn;
@@ -639,6 +642,7 @@ public sealed class App
         crow.Anim.Play("alert");
         crow.Go("idle", 2.0);
         crow.Say(crow.Line("murder", "CAW CAW CAW!!"), 2.5, reply: true);
+        Sfx.Play("caw", crow.Center().X);
         var a = crow.Area;
         int n = Math.Clamp((int)(a.W / (crow.W * 0.9f)), 10, 26);
         int mid = ++murderId;
@@ -660,7 +664,7 @@ public sealed class App
         c.FlyTo(sx, sy, () => c.FlyTo(landX, c.GroundY()), fast: true);
         c.LeaveAt = Clock.Now + Rng.U(15, 80);
         c.SpookCooldown = Clock.Now + 3;
-        if (Rng.Chance(0.3)) c.Say(Rng.Pick(new[] { "CAW!", "caw caw", "CAW CAW", "*flap flap*" }), 1.5);
+        if (Rng.Chance(0.3)) { c.Say(Rng.Pick(new[] { "CAW!", "caw caw", "CAW CAW", "*flap flap*" }), 1.5); Sfx.Play("caw", c.X); }
         Flock.Add(c);
         lastLayer = 0;
     }
@@ -694,7 +698,6 @@ public sealed class App
         if (list.Count == 0) return;
         var c = Rng.Pick(list);
         if (!c.Hidden && c.State is not ("announce" or "dead" or "cower")) c.Say(c.WeatherLine(), 3);
-        Music.WeatherChanged();
     }
 
     // ---- toggles (from the menu and the Den)
@@ -954,6 +957,7 @@ public sealed class App
         Sky.Step(dt);
         Den.FrameTick();
         Music.Tick(dt);
+        Sfx.Tick();
         if (now - slowChecked > 0.25)
         {
             slowChecked = now;

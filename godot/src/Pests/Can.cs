@@ -111,6 +111,7 @@ public sealed class TrashCan
         Percher?.LeavePerch();
         fireUntil = Clock.Now + seconds;
         smokeUntil = fireUntil + 6;
+        app.Sfx.Play("fire", Cx);
         app.FireAlarm();
     }
 
@@ -132,7 +133,11 @@ public sealed class TrashCan
     }
 
     public void Vacate() { Occupant = null; Mode = null; occAnim = null; }
-    public void Rattle(double seconds = 0.5) => rattleUntil = Clock.Now + seconds;
+    public void Rattle(double seconds = 0.5)
+    {
+        rattleUntil = Clock.Now + seconds;
+        if (Visible) app.Sfx.Play("rattle", Cx);
+    }
 
     public void Update(double dt)
     {

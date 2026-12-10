@@ -219,6 +219,8 @@ public sealed class PestMenu
         lf.Check("Speech bubbles", Settings.Bool("chatty"), app.ToggleChat);
         lf.Check("Calm mode (less moving and talking)", Settings.Bool("calm"), on => app.SetFeature("calm", on));
         lf.Check("Ambient music", Settings.Bool("music"), on => app.SetFeature("music", on));
+        lf.Check("Sound effects", Settings.Bool("sfx"), on => app.SetFeature("sfx", on));
+        lf.Cmd("Music and sounds...", () => app.Den.Open("music"));
 
         // -- where they live
         var lm = m.Sub("Where they live");
