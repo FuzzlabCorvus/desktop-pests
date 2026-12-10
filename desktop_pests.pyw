@@ -30,5 +30,21 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # so pestkit is
 from pestkit import *            # noqa: F401,F403  (re-exported for tools and tests)
 from pestkit.app import App
 
+def selftest(out):
+    """Used by the release build: the packaged app can import every module and find its art."""
+    import json
+    import pestkit
+    mods = sorted(m for m in sys.modules if m.startswith("pestkit."))
+    pests = pestkit.available_pests()
+    styles = [s for s, _ in pestkit.available_styles()]
+    ok = len(mods) >= 12 and "jimothy" in pests and "cyber" in styles and \
+        os.path.exists(os.path.join(pestkit.pets_dir(), "_items", "pet.json"))
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump({"ok": ok, "version": pestkit.VERSION, "modules": mods, "pests": pests, "styles": styles}, f)
+
+
 if __name__ == "__main__":
-    App().run()
+    if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
+        selftest(sys.argv[2])
+    else:
+        App().run()

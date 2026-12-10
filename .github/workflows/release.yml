@@ -27,7 +27,13 @@ jobs:
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name DesktopPests
           --icon pets/_trashcan/app.ico --version-file build/version_info.txt
-          --add-data "pets;pets" desktop_pests.pyw
+          --add-data "pets;pets" --paths . --collect-submodules pestkit desktop_pests.pyw
+      - name: Self-test the build
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath dist/DesktopPests/DesktopPests.exe -ArgumentList "--selftest", "$PWD/selftest.json"
+          Get-Content selftest.json
+          if (-not (Get-Content selftest.json | ConvertFrom-Json).ok) { exit 1 }
       - name: Zip
         run: python tools/package.py zip
       - uses: actions/upload-artifact@v4

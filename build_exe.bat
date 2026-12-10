@@ -11,6 +11,7 @@ where py >nul 2>nul || set PY=python
     --icon pets\_trashcan\app.ico ^
     --version-file build\version_info.txt ^
     --add-data "pets;pets" ^
+    --paths . --collect-submodules pestkit ^
     desktop_pests.pyw || goto :fail
 %PY% tools\package.py zip || goto :fail
 echo.
