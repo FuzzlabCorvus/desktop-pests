@@ -1,0 +1,14 @@
+{
+  "name": "Painted",
+  "smooth": true,
+  "scales": [
+    2,
+    3,
+    4,
+    6
+  ],
+  "big_scales": [
+    2,
+    3
+  ]
+}

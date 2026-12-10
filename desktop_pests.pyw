@@ -38,7 +38,7 @@ IS_WIN = sys.platform.startswith("win")
 KEY = "#ff00ff"            # colour that becomes see-through (never used in sprites)
 TICK_MS = 30
 APP_NAME = "Desktop Pests"
-VERSION = "1.0.0-rc13"
+VERSION = "1.0.0-rc14"
 ITCH_URL = ""              # set to your itch.io page once it exists; adds a button to the About box
 AUTHOR = "FUZZLAB Interactive"   # shown in the About box
 CREDITS = ("Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic). "
@@ -1510,6 +1510,68 @@ class Ground(Band):
         return {"win": win, "img": img, "gx": gx, "gy": gy}
 
 
+class WeatherArt:
+    """The weather's sprites (pets/_weather) in the current art style: crisp pixel art zoomed up like the pests,
+    or painted sprites at the nearest painted scale. Big see-through ones (clouds, fog, sun shafts, rainbow) only
+    come at painted scales 2 and 3 and are zoomed for larger sizes."""
+
+    def __init__(self):
+        self.key = None
+        self.cache = {}
+        self.style = "pixel"
+        self.slants = [0.0, 0.15, 0.3, 0.45, 0.6]
+
+    def load(self, style, scale):
+        if (style, scale) == self.key:
+            return
+        self.key, self.cache = (style, scale), {}
+        base = os.path.join(pets_dir(), "_weather")
+        try:
+            with open(os.path.join(base, "pet.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            meta = {}
+        self.slants = meta.get("slants", self.slants)
+        self.big = set(meta.get("big", []))
+        self.scale = scale
+        pdir = os.path.join(base, "styles", "painted")
+        self.style = "painted" if style == "painted" and os.path.isdir(pdir) else "pixel"
+        self.base = base
+        if self.style == "painted":
+            try:
+                with open(os.path.join(pdir, "style.json"), encoding="utf-8") as f:
+                    sj = json.load(f)
+            except (OSError, ValueError):
+                sj = {}
+            self.small_scales = sj.get("scales", [2, 3, 4, 6])
+            self.big_scales = sj.get("big_scales", [2, 3])
+
+    def pick(self, scales):
+        """(painted scale, zoom) closest to the wanted size, preferring no zoom."""
+        best = min(((ps, z) for ps in scales for z in (1, 2, 3)),
+                   key=lambda pz: (abs(pz[0] * pz[1] - self.scale), pz[1]))
+        return best
+
+    def get(self, name):
+        if name in self.cache:
+            return self.cache[name]
+        img = None
+        try:
+            if self.style == "pixel":
+                path, zoom = os.path.join(self.base, "frames", f"{name}.png"), self.scale
+            else:
+                ps, zoom = self.pick(self.big_scales if name in self.big else self.small_scales)
+                path = os.path.join(self.base, "styles", "painted", "frames", str(ps), f"{name}.png")
+            if os.path.exists(path):
+                img = tk.PhotoImage(file=path)
+                if zoom > 1:
+                    img = img.zoom(zoom)
+        except tk.TclError as e:
+            log_error(f"weather sprite {name}: {e}")
+        self.cache[name] = img
+        return img
+
+
 class Sky(Band):
     """Weather effects over the whole screen (each monitor's work area), behind the pests and click-through:
     rain with splashes, ripples and drops running down the glass; hail that bounces; snow in three depths that
@@ -1530,6 +1592,7 @@ class Sky(Band):
         self.next_power = 0.0
         # window-aware weather (reads window positions only)
         self.window_source = app_window_rects
+        self.art = WeatherArt()
         self.wins = []             # [(hwnd, l, t, r, b)], top of the stack first
         self.rects = {}            # hwnd -> (l, t, r, b)
         self.exposed = {}          # hwnd -> [(x0, x1)]: stretches of its top edge no other window covers
@@ -1581,9 +1644,9 @@ class Sky(Band):
         st["k"] = (w * h) / (1920 * 1032) * (0.5 if self.app.settings["calm"] else 1.0) * \
             (0.5 if (self.lite or self.battery) else 1.0)
         st.update(cols={}, pile_ids=[], bead_ids=[], settled=[], extra=[])
-        if wx.wet():
-            self.pool(st, "drip", 16, lambda: c.create_oval(0, 0, 0, 0, fill="#d6e4f6", outline="#7d96bd",
-                                                             state="hidden"))
+        self.art.load(self.app.settings["style"], sc)
+        if wx.wet() and self.img("drip") is not None:
+            self.pool(st, "drip", 16, lambda: c.create_image(0, 0, image=self.img("drip"), state="hidden"))
         st["wind"] = (0.5 if wx.kind == "snow" else 0.35) if wx.windy else 0.08
         st["gust"] = 0.6 if wx.windy else 0.15
         if self.rainbow_on():
@@ -1615,173 +1678,170 @@ class Sky(Band):
     def pool(self, st, name, size, make):
         st["pools"][name] = [{"id": make(), "until": 0.0} for _ in range(size)]
 
+    def img(self, name):
+        return self.art.get(name)
+
+    def slant_bin(self, wind, current=None):
+        slants = self.art.slants
+        k = min(range(len(slants)), key=lambda i: abs(slants[i] - wind))
+        if current is not None and k != current and abs(slants[current] - wind) < 0.1:
+            return current                      # a little hysteresis, so gusts don't flicker the sprites
+        return k
+
     def add_rain(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         storm = wx.kind == "storm"
         drizzle = wx.intensity < 0.4
         n = self.n(st, 620 if storm else 450, wx.intensity)
-        for layer, (share, col, spd, ln, wd) in enumerate((
-                (0.35, "#7e93b4", 0.7, 0.6, 1), (0.4, "#9fb8da", 0.9, 0.85, 1),
-                (0.25, "#c3d4ec", 1.15, 1.15, max(1, round(sc * 0.45))))):
+        st["rain_bin"] = self.slant_bin(st["wind"])
+        shares = ((0.5, 0.7), (0.4, 0.9), (0.1, 1.15)) if drizzle else ((0.35, 0.7), (0.4, 0.9), (0.25, 1.15))
+        for layer, (share, spd) in enumerate(shares):
+            im = self.img(f"rain_{layer}_{st['rain_bin']}")
+            if im is None:
+                continue
             for _ in range(max(1, int(n * share))):
                 vy = h * R.uniform(0.95, 1.25) * spd * (1.25 if storm else 0.8 if drizzle else 1.0)
-                p = {"t": "rain", "layer": layer, "x": R.uniform(-w * 0.2, w), "y": R.uniform(-h, h), "vy": vy,
-                     "len": (5 if drizzle else 10) * sc / 3 * ln * (1.4 if storm else 1.0) * R.uniform(0.8, 1.2)}
-                p["id"] = c.create_line(0, 0, 0, 0, fill=col, width=wd)
+                p = {"t": "rain", "layer": layer, "x": R.uniform(-w * 0.2, w), "y": R.uniform(-h, h), "vy": vy}
+                p["id"] = c.create_image(p["x"], p["y"], image=im, anchor="se")
                 st["parts"].append(p)
-        col = "#b8cbe6"
-        self.pool(st, "splash", 24, lambda: c.create_line(0, 0, 0, 0, fill=col, width=max(1, round(sc * 0.4)),
-                                                           state="hidden"))
-        self.pool(st, "ripple", 14, lambda: c.create_oval(0, 0, 0, 0, outline="#a9c0e0", state="hidden"))
+        sp = self.img("splash_0")
+        if sp is not None:
+            self.pool(st, "splash", 24, lambda: c.create_image(0, 0, image=sp, anchor="s", state="hidden"))
+        pixel = self.art.style == "pixel"
+        self.pool(st, "ripple", 14, lambda: c.create_oval(0, 0, 0, 0, outline="#9fb6dc" if pixel else "#b4c8e6",
+                                                           width=max(1, sc // 3) if pixel else 1, state="hidden"))
         # drops on the glass: sit for a moment, then run down
         for _ in range(self.n(st, 14, wx.intensity)):
-            r = R.uniform(2.0, 4.0) * sc / 3
-            p = {"t": "glass", "x": R.uniform(0, w), "y": R.uniform(0, h * 0.85), "r": r, "vy": 0.0,
+            im = self.img(R.choice(("glass_s", "glass_m")))
+            if im is None:
+                break
+            p = {"t": "glass", "x": R.uniform(0, w), "y": R.uniform(0, h * 0.85), "vy": 0.0,
                  "wait": R.uniform(0.5, 5.0), "run": R.uniform(60, 260) * sc / 3, "ran": 0.0}
-            p["id"] = c.create_oval(0, 0, 0, 0, fill="#d6e4f6", outline="#7d96bd")
+            p["id"] = c.create_image(p["x"], p["y"], image=im)
             st["parts"].append(p)
 
     def add_hail(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         for _ in range(self.n(st, 120, wx.intensity)):
-            r = R.uniform(1.0, 2.0) * sc / 3 * 1.4
-            p = {"t": "hail", "x": R.uniform(0, w), "y": R.uniform(-h, h), "vy": h * R.uniform(1.1, 1.5), "r": r,
-                 "vx": 0.0, "bounced": False}
-            p["id"] = c.create_oval(0, 0, 0, 0, fill="#f2f6fb", outline="#a8b8cc")
+            im = self.img(R.choice(("hail_s", "hail_m", "hail_m")))
+            if im is None:
+                return
+            p = {"t": "hail", "x": R.uniform(0, w), "y": R.uniform(-h, h), "vy": h * R.uniform(1.1, 1.5),
+                 "r": im.height() / 2, "vx": 0.0, "bounced": False}
+            p["id"] = c.create_image(p["x"], p["y"], image=im)
             st["parts"].append(p)
 
     def add_snow(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         n = self.n(st, 520 if wx.windy else 360, wx.intensity)
-        for layer, (share, rr, spd, col) in enumerate(((0.4, (0.45, 0.75), 0.55, "#c9d3e6"),
-                                                       (0.4, (0.8, 1.25), 0.8, "#e9eef8"),
-                                                       (0.2, (1.4, 2.2), 1.1, "#ffffff"))):
+        for layer, (share, spd) in enumerate(((0.4, 0.55), (0.4, 0.8), (0.2, 1.1))):
             for _ in range(max(1, int(n * share))):
-                r = sc * R.uniform(*rr) * 0.9
+                name = f"snow_{layer}" if layer < 2 else ("snow_3" if R.random() < 0.35 else "snow_2")
+                im = self.img(name)
+                if im is None:
+                    continue
                 p = {"t": "snow", "layer": layer, "x": R.uniform(0, w), "y": R.uniform(-h, h),
-                     "vy": h * R.uniform(0.06, 0.11) * spd * (1.8 if wx.windy else 1.0), "r": r,
+                     "vy": h * R.uniform(0.06, 0.11) * spd * (1.8 if wx.windy else 1.0), "r": im.width() / 2,
                      "ph": R.uniform(0, 6.3), "f": R.uniform(0.5, 1.4), "amp": R.uniform(10, 30) * sc / 3 * spd}
-                p["id"] = c.create_oval(0, 0, 0, 0, fill=col, outline="")
+                p["id"] = c.create_image(p["x"], p["y"], image=im)
                 st["parts"].append(p)
         # snow building up along the taskbar
         cols = max(8, w // 6)
         seeds = [(R.uniform(0.004, 0.02), R.uniform(0, 6.3)) for _ in range(3)]
         bumps = [sum(math.sin(i * 6 * f + ph) for f, ph in seeds) / 3 for i in range(cols + 1)]
-        st["pile"] = {"id": c.create_polygon(0, 0, 0, 0, 0, 0, fill="#f4f7fd", outline="#b9c7e2"),
+        st["pile"] = {"id": c.create_polygon(0, 0, 0, 0, 0, 0, **self.snow_style()),
                       "bumps": bumps, "max": 9 * sc / 3 * (0.6 + wx.intensity), "grow": 150.0, "next": 0.0}
+
+    def snow_style(self):
+        """How settled snow is drawn: stepped and outlined in the pixel style, smooth in the painted one."""
+        sc = self.app.scale
+        if self.art.style == "pixel":
+            return {"fill": "#f2f5fc", "outline": "#8fa3c8", "width": max(1, sc // 2), "smooth": False}
+        return {"fill": "#f4f7fd", "outline": "#c3d0ea", "width": 1, "smooth": True}
+
+    def snap(self, v):
+        """Pixel style: settled snow lines up with the art's pixel grid."""
+        if self.art.style != "pixel":
+            return v
+        sc = self.app.scale
+        return round(v / sc) * sc
 
     def add_fog(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         for _ in range(self.n(st, 16, wx.intensity)):
-            pw, ph = R.uniform(0.18, 0.4) * w, R.uniform(0.06, 0.16) * h
-            y = h * (0.15 + 0.85 * R.random() ** 0.6) - ph * 0.5          # thicker towards the bottom
-            vx = R.uniform(8, 26) * R.choice((-1, 1))
-            x = R.uniform(-pw, w)
-            self.soft_blob(st, x, y, pw, ph, vx, "#dfe3ea", ("gray12", "gray25", "gray50"))
+            im = self.img(f"fog_{R.randrange(3)}")
+            if im is None:
+                return
+            pw, ph = im.width(), im.height()
+            y = h * (0.12 + 0.88 * R.random() ** 0.6) - ph * 0.5          # thicker towards the bottom
+            p = {"t": "drift", "x": R.uniform(-pw, w), "y": y, "pw": pw, "vx": R.uniform(8, 26) * R.choice((-1, 1))}
+            p["id"] = c.create_image(p["x"], p["y"], image=im, anchor="nw")
+            st["parts"].append(p)
 
     def add_clouds(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
-        dark = wx.wet() or wx.hail
-        col = "#7d8696" if wx.kind == "storm" else "#a3acba" if dark else "#eef1f6"
-        for _ in range(self.n(st, 6 if wx.kind == "cloudy" else 5, max(0.5, wx.intensity))):
-            cw = R.uniform(0.16, 0.3) * w
-            cx, cy = R.uniform(-cw, w), R.uniform(0.0, 0.22) * h
-            vx = R.uniform(6, 18) * (2.5 if wx.windy else 1.0)
-            for _ in range(R.randint(4, 6)):                 # a cloud is a few overlapping soft puffs
-                pw, ph = cw * R.uniform(0.35, 0.6), cw * R.uniform(0.18, 0.3)
-                self.soft_blob(st, cx + R.uniform(0, cw - pw), cy + R.uniform(-ph * 0.4, ph * 0.4), pw, ph, vx, col,
-                               ("gray25", "gray50") if dark else ("gray12", "gray25", "gray50"))
-
-    def soft_blob(self, st, x, y, pw, ph, vx, col, stipples):
-        """A fuzzy-edged shape: nested ovals, densest in the middle (the dither patterns nest, so it reads as a
-        soft gradient even though every pixel is either fully drawn or fully see-through)."""
-        n = len(stipples)
-        for i, stip in enumerate(stipples):
-            f = 1 - i * 0.22
-            p = {"t": "drift", "x": x + pw * (1 - f) / 2, "y": y + ph * (1 - f) / 2, "pw": pw * f, "ph": ph * f,
-                 "vx": vx}
-            p["id"] = st["canvas"].create_oval(0, 0, 0, 0, fill=col, outline="", stipple=stip)
+        shade = "dark" if (wx.wet() or wx.hail) else "light"
+        for _ in range(self.n(st, 7 if wx.kind == "cloudy" else 6, max(0.5, wx.intensity))):
+            im = self.img(f"cloud_{shade}_{R.randrange(3)}")
+            if im is None:
+                return
+            pw = im.width()
+            p = {"t": "drift", "x": R.uniform(-pw, w), "y": R.uniform(-0.04, 0.2) * h, "pw": pw,
+                 "vx": R.uniform(6, 18) * (2.5 if wx.windy else 1.0)}
+            p["id"] = c.create_image(p["x"], p["y"], image=im, anchor="nw")
             st["parts"].append(p)
 
     def add_sun(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
-        left = R.random() < 0.5
-        sx = -0.05 * w if left else 1.05 * w
-        for i in range(6 if wx.hot else 4):
-            p = {"t": "ray", "sx": sx, "sy": -0.08 * h, "a": math.radians((35 if left else 145) + (i - 1.5) * 11
-                                                                         * (1 if left else -1) + R.uniform(-3, 3)),
-                 "spread": math.radians(R.uniform(2.5, 5.0)), "len": R.uniform(0.9, 1.4) * h,
-                 "ph": R.uniform(0, 6.3)}
-            p["id"] = c.create_polygon(0, 0, 0, 0, 0, 0, fill="#fff1c0" if not wx.hot else "#ffe39a", outline="",
-                                       stipple="gray12")
-            st["parts"].append(p)
-            core = dict(p, spread=p["spread"] * 0.55, len=p["len"] * 0.5)          # brighter near the sun
-            core["id"] = c.create_polygon(0, 0, 0, 0, 0, 0, fill="#fff6d8", outline="", stipple="gray25")
-            st["parts"].append(core)
+        side = R.choice("lr")
+        im = self.img(f"rays{'_hot' if wx.hot else ''}_{side}")
+        if im is not None:
+            c.create_image(0 if side == "l" else w, 0, image=im, anchor="nw" if side == "l" else "ne")
         for _ in range(self.n(st, 40 if wx.hot else 28)):
             p = {"t": "glint", "x": R.uniform(0, w), "y": R.uniform(0, h), "ph": R.uniform(0, 6.3),
-                 "f": R.uniform(1.2, 3.0), "size": R.uniform(4.0, 9.0) * sc / 3,
-                 "vx": R.uniform(-6, 6), "vy": R.uniform(-10, -3)}
-            p["id"] = c.create_line(0, 0, 0, 0, 0, 0, fill="#fff6cf", width=max(1, round(sc * 0.4)))
-            p["id2"] = c.create_line(0, 0, 0, 0, fill="#fff6cf", width=max(1, round(sc * 0.4)))
+                 "f": R.uniform(1.2, 3.0), "vx": R.uniform(-6, 6), "vy": R.uniform(-10, -3), "fr": -1}
+            p["id"] = c.create_image(p["x"], p["y"], image=self.img("glint_0"), state="hidden")
             st["parts"].append(p)
 
     def add_night(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         for _ in range(self.n(st, 46)):
             p = {"t": "firefly", "x": R.uniform(0, w), "y": R.uniform(0.55, 0.98) * h, "ph": R.uniform(0, 6.3),
-                 "f": R.uniform(0.4, 1.1), "r": R.uniform(2.0, 3.0) * sc / 3, "dx": R.uniform(-1, 1),
-                 "dy": R.uniform(-1, 1), "on": True}
-            p["halo"] = c.create_oval(0, 0, 0, 0, fill="#e6ee6a", outline="", stipple="gray25")
-            p["id"] = c.create_oval(0, 0, 0, 0, fill="#f6f29a", outline="")
+                 "f": R.uniform(0.4, 1.1), "dx": R.uniform(-1, 1), "dy": R.uniform(-1, 1), "on": None}
+            p["id"] = c.create_image(p["x"], p["y"], image=self.img("firefly_off"))
             st["parts"].append(p)
         st["star_every"] = (5, 12) if self.app.settings["weather"] == "starry" else (15, 45)
-        self.pool(st, "star", 2, lambda: c.create_line(0, 0, 0, 0, fill="#ffffff", width=max(1, round(sc * 0.5)),
-                                                        state="hidden"))
+        self.pool(st, "star", 2, lambda: c.create_image(0, 0, image=self.img("star_r"), state="hidden"))
 
     def add_litter(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         for _ in range(self.n(st, 80)):
-            kind = R.random()
-            col = R.choice(("#c8641e", "#b8361f", "#e0a92a", "#8a5a2b")) if kind < 0.7 else \
-                R.choice(("#f2efe6", "#e6e1d2", "#d8e6f0"))            # mostly leaves, some paper scraps
-            p = {"t": "leaf", "fall": R.random() < 0.35, "vy": h * R.uniform(0.04, 0.08),
+            base = f"leaf_{R.randrange(4)}_" if R.random() < 0.75 else f"paper_{R.randrange(2)}_"
+            p = {"t": "leaf", "base_name": base, "fr": 0, "fall": R.random() < 0.35, "vy": h * R.uniform(0.04, 0.08),
                  "x": R.uniform(-w * 0.3, w), "base": R.uniform(0.1, 0.95) * h,
                  "vx": R.uniform(180, 420) * sc / 3, "ph": R.uniform(0, 6.3), "f": R.uniform(1.0, 2.6),
-                 "amp": R.uniform(10, 50) * sc / 3, "spin": R.uniform(0, 6.3), "spins": R.uniform(3, 8),
-                 "size": (R.uniform(2.8, 4.4) if kind < 0.7 else R.uniform(3.8, 5.8)) * sc}
-            p["id"] = c.create_polygon(0, 0, 0, 0, 0, 0, 0, 0, fill=col, outline="")
+                 "amp": R.uniform(10, 50) * sc / 3, "spin": R.uniform(0, 6.3), "spins": R.uniform(3, 8)}
+            p["id"] = c.create_image(p["x"], p["base"], image=self.img(base + "0"))
             st["parts"].append(p)
 
     def add_petals(self, st, wx):
         c, R, sc, w, h = st["canvas"], st["R"], self.app.scale, st["w"], st["h"]
         for _ in range(self.n(st, 170)):
-            p = {"t": "petal", "x": R.uniform(-w * 0.2, w), "y": R.uniform(-h, h), "vy": h * R.uniform(0.05, 0.1),
-                 "vx": R.uniform(25, 70) * sc / 3, "ph": R.uniform(0, 6.3), "f": R.uniform(0.8, 2.0),
-                 "amp": R.uniform(10, 30) * sc / 3, "spin": R.uniform(0, 6.3), "spins": R.uniform(1.5, 4),
-                 "size": R.uniform(2.2, 3.4) * sc}
-            p["id"] = c.create_polygon(0, 0, 0, 0, 0, 0, 0, 0, fill=R.choice(("#f6c1d1", "#f9d8e2", "#f2a9bf")),
-                                       outline="")
+            base = f"petal_{R.randrange(2)}_"
+            p = {"t": "petal", "base_name": base, "fr": 0, "x": R.uniform(-w * 0.2, w), "y": R.uniform(-h, h),
+                 "vy": h * R.uniform(0.05, 0.1), "vx": R.uniform(25, 70) * sc / 3, "ph": R.uniform(0, 6.3),
+                 "f": R.uniform(0.8, 2.0), "amp": R.uniform(10, 30) * sc / 3, "spin": R.uniform(0, 6.3),
+                 "spins": R.uniform(1.5, 4)}
+            p["id"] = c.create_image(p["x"], p["y"], image=self.img(base + "0"))
             st["parts"].append(p)
 
     def add_rainbow(self, st):
-        c, w, h, sc = st["canvas"], st["w"], st["h"], self.app.scale
-        cx, cy, r0 = w * 0.62, h * 1.02, min(w, h * 1.6) * 0.55
-        band = max(6, 9 * sc / 3)
-        ids = []
-        for i, col in enumerate(("#e8505b", "#f39a3d", "#f5d547", "#69c26b", "#4f9be0", "#5b62c9", "#9a5bc7")):
-            ro, ri = r0 - i * band, r0 - (i + 1) * band
-            pts = []
-            for k in range(41):
-                a = math.pi * (1 + k / 40)
-                pts += [cx + ro * math.cos(a), cy + ro * math.sin(a)]
-            for k in range(40, -1, -1):
-                a = math.pi * (1 + k / 40)
-                pts += [cx + ri * math.cos(a), cy + ri * math.sin(a)]
-            ids.append(c.create_polygon(*pts, fill=col, outline="", stipple="gray12"))
-        for i in ids:
+        c, w, h = st["canvas"], st["w"], st["h"]
+        im = self.img("rainbow")
+        if im is not None:
+            i = c.create_image(w * 0.62, h, image=im, anchor="s")
             c.tag_lower(i)
-        st["rainbow"] = ids
+            st["rainbow"] = [i]
 
     # ------------------------------------------------------------ windows: what the weather lands on
 
@@ -1887,17 +1947,14 @@ class Sky(Band):
                     continue
                 rr = st["R"].uniform(1.5, 2.6) * sc / 3 * 1.4
                 e = {"t": "clump", "x": x, "y": t - st["gy"] - rr, "vy": 0.0, "r": rr}
-                e["id"] = c.create_oval(0, 0, 0, 0, fill="#f4f7fd", outline="#b9c7e2")
+                e["id"] = c.create_image(x, e["y"], image=self.img("snow_2"))
                 st["extra"].append(e)
         self.piles[hw] = [v * 0.35 for v in pile]
 
     def settle(self, st, kind, p, x, y, hw):
         """A leaf or petal comes to rest on a window ledge (it moves with the window) or on the taskbar."""
         c = st["canvas"]
-        L = p["size"]
-        col = c.itemcget(p["id"], "fill")
-        sid = c.create_polygon(x - L, y - 1, x - L * 0.2, y - L * 0.45, x + L, y - 1, x - L * 0.1, y, fill=col,
-                               outline="")
+        sid = c.create_image(x, y + self.app.scale, image=self.img(p["base_name"] + "0"), anchor="s")
         st["settled"].append({"id": sid, "hw": hw, "until": st["t"] + st["R"].uniform(30, 90)})
         mine = [it for it in st["settled"] if it["hw"] == hw]
         if len(mine) > (60 if hw is None else 28):
@@ -1920,11 +1977,11 @@ class Sky(Band):
                 i0, i1 = int((x0 - l) // 8), int((x1 - l) // 8)
                 pts = [x0 - ox, t - oy]
                 for i in range(i0, min(i1, len(pile) - 1) + 1):
-                    pts += [min(max(l + i * 8, x0), x1) - ox, t - oy - pile[i]]
+                    pts += [min(max(l + i * 8, x0), x1) - ox, self.snap(t - oy - pile[i])]
                 pts += [x1 - ox, t - oy]
                 if len(pts) >= 8:
-                    st["pile_ids"].append(c.create_polygon(*pts, fill="#f4f7fd", outline="#b9c7e2", smooth=True))
-        bead_r = 1.4 * sc / 3 * 1.4
+                    st["pile_ids"].append(c.create_polygon(*pts, **self.snow_style()))
+        bead = self.img("bead")
         for hw, wet in self.wet.items():
             if wet < 2 or hw not in self.rects:
                 continue
@@ -1933,9 +1990,8 @@ class Sky(Band):
             for x0, x1 in self.exposed.get(hw, []):
                 x = x0 + rng.uniform(6, 30)
                 while x < x1 - 6 and len(st["bead_ids"]) < 90:
-                    if rng.random() < min(0.85, wet / 30):
-                        st["bead_ids"].append(c.create_oval(x - ox - bead_r, t - oy - bead_r * 2, x - ox + bead_r,
-                                                            t - oy, fill="#d6e4f6", outline="#7d96bd"))
+                    if rng.random() < min(0.85, wet / 30) and bead is not None:
+                        st["bead_ids"].append(c.create_image(x - ox, t - oy + sc // 2, image=bead, anchor="s"))
                     x += rng.uniform(18, 60)
 
     def drips(self, st, dt, wet_weather):
@@ -2018,6 +2074,14 @@ class Sky(Band):
         gust = 1.0 + st["gust"] * (0.5 + 0.5 * math.sin(t * 0.35)) * math.sin(t * 0.9 + 1.3)
         wind = st["wind"] * gust
         ground = h - sc
+        if "rain_bin" in st:                      # gusts change the angle of the rain
+            k = self.slant_bin(wind, st["rain_bin"])
+            if k != st["rain_bin"]:
+                st["rain_bin"] = k
+                ims = [self.img(f"rain_{layer}_{k}") for layer in range(3)]
+                for p in st["parts"]:
+                    if p["t"] == "rain" and ims[p["layer"]] is not None:
+                        c.itemconfigure(p["id"], image=ims[p["layer"]])
         ptr = None
         if self.app.ptr:
             ptr = (self.app.ptr[0] - st["gx"], self.app.ptr[1] - st["gy"])
@@ -2041,13 +2105,12 @@ class Sky(Band):
                         self.wet[hw] = min(60.0, self.wet.get(hw, 0.0) + 0.5)
                     p["y"] = R.uniform(-h * 0.3, 0)
                     p["x"] = R.uniform(-w * 0.3, w)
-                elif p["y"] - p["len"] > ground:
+                elif p["y"] > ground:
                     if p["layer"] == 2:
                         self.splash(st, p["x"], ground, t, ripple=R.random() < 0.35)
                     p["y"] = R.uniform(-h * 0.3, 0)
                     p["x"] = R.uniform(-w * 0.3, w)
-                k = p["len"] / p["vy"]
-                c.coords(p["id"], p["x"], min(p["y"], ground), p["x"] - vx * k, p["y"] - p["len"])
+                c.coords(p["id"], p["x"], p["y"])
             elif kind == "snow":
                 y0 = p["y"]
                 p["y"] += p["vy"] * dt
@@ -2070,8 +2133,7 @@ class Sky(Band):
                 elif p["y"] > ground - p["r"]:
                     p["y"] = R.uniform(-h * 0.2, 0)
                     p["x"] = R.uniform(0, w)
-                r = p["r"]
-                c.coords(p["id"], x - r, p["y"] - r, x + r, p["y"] + r)
+                c.coords(p["id"], x, p["y"])
             elif kind == "hail":
                 p["vy"] += h * 1.4 * dt if p["bounced"] else 0.0
                 y0 = p["y"] + p["r"]
@@ -2090,8 +2152,7 @@ class Sky(Band):
                     else:
                         p.update(bounced=False, vy=h * R.uniform(1.1, 1.5), vx=0.0, y=R.uniform(-h * 0.3, 0),
                                  x=R.uniform(0, w))
-                r = p["r"]
-                c.coords(p["id"], p["x"] - r, p["y"] - r, p["x"] + r, p["y"] + r)
+                c.coords(p["id"], p["x"], p["y"])
             elif kind == "glass":
                 if p["wait"] > 0:
                     p["wait"] -= dt
@@ -2102,15 +2163,14 @@ class Sky(Band):
                     if p["ran"] > p["run"] or p["y"] > ground:
                         p.update(x=R.uniform(0, w), y=R.uniform(0, h * 0.85), vy=0.0, ran=0.0,
                                  wait=R.uniform(1.0, 6.0), run=R.uniform(60, 260) * sc / 3)
-                r = p["r"]
-                c.coords(p["id"], p["x"] - r * 0.85, p["y"] - r * 1.15, p["x"] + r * 0.85, p["y"] + r)
+                c.coords(p["id"], p["x"], p["y"])
             elif kind == "drift":
                 p["x"] += p["vx"] * dt * (gust if st["gust"] > 0.3 else 1.0)
                 if p["x"] > w + 20:
                     p["x"] = -p["pw"] - 20
                 elif p["x"] < -p["pw"] - 40:
                     p["x"] = w + 10
-                c.coords(p["id"], p["x"], p["y"], p["x"] + p["pw"], p["y"] + p["ph"])
+                c.coords(p["id"], p["x"], p["y"])
             elif kind == "ray":
                 a = p["a"] + math.sin(t * 0.15 + p["ph"]) * math.radians(1.5)
                 sp = p["spread"] * (0.85 + 0.15 * math.sin(t * 0.4 + p["ph"]))
@@ -2122,14 +2182,15 @@ class Sky(Band):
                 p["y"] += p["vy"] * dt
                 if p["y"] < -10:
                     p["y"] = h
-                s_ = p["size"] * max(0.0, math.sin(t * p["f"] + p["ph"]))
-                x, y = p["x"], p["y"]
-                if s_ < 0.6:
-                    c.coords(p["id"], -9, -9, -9, -9)
-                    c.coords(p["id2"], -9, -9, -9, -9)
-                else:
-                    c.coords(p["id"], x - s_, y, x + s_, y)
-                    c.coords(p["id2"], x, y - s_ * 1.4, x, y + s_ * 1.4)
+                s_ = max(0.0, math.sin(t * p["f"] + p["ph"]))
+                fr = -1 if s_ < 0.15 else min(3, int(s_ * 4))
+                if fr != p["fr"]:
+                    p["fr"] = fr
+                    if fr < 0:
+                        c.itemconfigure(p["id"], state="hidden")
+                    else:
+                        c.itemconfigure(p["id"], image=self.img(f"glint_{fr}"), state="normal")
+                c.coords(p["id"], p["x"], p["y"])
             elif kind == "firefly":
                 p["dx"] += R.uniform(-1, 1) * dt * 2
                 p["dy"] += R.uniform(-1, 1) * dt * 2
@@ -2137,9 +2198,10 @@ class Sky(Band):
                 p["x"] = (p["x"] + p["dx"] * 22 * dt) % w
                 p["y"] = min(max(p["y"] + p["dy"] * 14 * dt, h * 0.45), ground - 4)
                 glow = math.sin(t * p["f"] + p["ph"]) > 0.1
-                r = p["r"] if glow else 0
-                c.coords(p["id"], p["x"] - r, p["y"] - r, p["x"] + r, p["y"] + r)
-                c.coords(p["halo"], p["x"] - r * 3, p["y"] - r * 3, p["x"] + r * 3, p["y"] + r * 3)
+                if glow != p["on"]:
+                    p["on"] = glow
+                    c.itemconfigure(p["id"], image=self.img("firefly_on" if glow else "firefly_off"))
+                c.coords(p["id"], p["x"], p["y"])
             elif kind in ("leaf", "petal"):
                 if kind == "leaf" and not p["fall"]:
                     p["x"] += p["vx"] * gust * dt
@@ -2170,11 +2232,11 @@ class Sky(Band):
                         p["y"], p["x"] = R.uniform(-h * 0.2, 0), R.uniform(-w * 0.3, w)
                         y = p["y"]
                 x = p["x"] + (math.sin(t * p["f"] + p["ph"]) * p["amp"] if kind == "petal" else 0)
-                a = t * p["spins"] + p["spin"]
-                L = p["size"]
-                dx, dy = math.cos(a) * L, math.sin(a) * L * 0.45
-                c.coords(p["id"], x - dx, y - dy, x - dy * 0.5, y + dx * 0.35, x + dx, y + dy, x + dy * 0.5,
-                         y - dx * 0.35)
+                fr = int((t * p["spins"] + p["spin"]) / (math.pi / 4)) % 4
+                if fr != p["fr"]:
+                    p["fr"] = fr
+                    c.itemconfigure(p["id"], image=self.img(p["base_name"] + str(fr)))
+                c.coords(p["id"], x, y)
         # snow knocked off a window, falling
         for e in list(st["extra"]):
             y0 = e["y"] + e["r"]
@@ -2187,8 +2249,7 @@ class Sky(Band):
                 c.delete(e["id"])
                 st["extra"].remove(e)
             else:
-                r = e["r"]
-                c.coords(e["id"], e["x"] - r, e["y"] - r, e["x"] + r, e["y"] + r)
+                c.coords(e["id"], e["x"], e["y"])
         # drips running down window sides, then dropping
         for it in st["pools"].get("drip", []):
             if not it["until"]:
@@ -2208,8 +2269,7 @@ class Sky(Band):
                     c.itemconfigure(it["id"], state="hidden")
                     it["until"] = 0.0
                     continue
-            rx = 1.4 * sc / 3 * 1.4
-            c.coords(it["id"], it["x"] - rx, it["y"] - rx * 1.6, it["x"] + rx, it["y"] + rx)
+            c.coords(it["id"], it["x"], it["y"])
         # settled leaves and petals: they fade away in time, and a strong gust can lift them off
         for it in list(st["settled"]):
             if t > it["until"] or (gust > 1.45 and R.random() < 0.6 * dt):
@@ -2217,9 +2277,15 @@ class Sky(Band):
                 st["settled"].remove(it)
         # pools: splashes, ripples, shooting stars
         for it in st["pools"].get("splash", []):
-            if it["until"] and t > it["until"]:
-                c.itemconfigure(it["id"], state="hidden")
-                it["until"] = 0.0
+            if it["until"]:
+                if t > it["until"]:
+                    c.itemconfigure(it["id"], state="hidden")
+                    it["until"] = 0.0
+                else:
+                    fr = min(2, int((t - it["start"]) / 0.06))
+                    if fr != it["fr"]:
+                        it["fr"] = fr
+                        c.itemconfigure(it["id"], image=self.img(f"splash_{fr}"))
         for it in st["pools"].get("ripple", []):
             if it["until"]:
                 if t > it["until"]:
@@ -2237,17 +2303,15 @@ class Sky(Band):
                         it["until"] = 0.0
                     else:
                         age = 1 - (it["until"] - t) / 0.9
-                        x = it["x"] + it["vx"] * age
-                        y = it["y"] + it["vy"] * age
-                        tail = (1 - age) * 0.35 + 0.08
-                        c.coords(it["id"], x, y, x - it["vx"] * tail, y - it["vy"] * tail)
+                        c.coords(it["id"], it["x"] + it["vx"] * age, it["y"] + it["vy"] * age)
             if t > st["next_star"]:
                 st["next_star"] = t + R.uniform(*st["star_every"])
                 it = self.free(st, "star")
                 if it:
                     it.update(x=R.uniform(0.1, 0.8) * w, y=R.uniform(0.02, 0.3) * h, until=t + 0.9,
                               vx=R.uniform(0.18, 0.32) * w * R.choice((-1, 1)), vy=R.uniform(0.08, 0.16) * h)
-                    c.itemconfigure(it["id"], state="normal")
+                    c.itemconfigure(it["id"], state="normal",
+                                    image=self.img("star_r" if it["vx"] > 0 else "star_l"))
         pile = st["pile"]
         if pile and t > pile["next"]:                  # snow building up, re-shaped about once a second
             pile["next"] = t + 1.0
@@ -2256,7 +2320,7 @@ class Sky(Band):
             n = len(bumps) - 1
             pts = [0, h]
             for i, b in enumerate(bumps):
-                pts += [w * i / n, ground - hgt * (0.75 + 0.25 * b) + sc]
+                pts += [w * i / n, self.snap(ground - hgt * (0.75 + 0.25 * b) + sc)]
             pts += [w, h]
             c.coords(pile["id"], *pts)
 
@@ -2264,9 +2328,11 @@ class Sky(Band):
         sc = self.app.scale
         it = self.free(st, "splash")
         if it:
-            st["canvas"].coords(it["id"], x - 1.6 * sc, y - 1.2 * sc, x, y, x + 1.6 * sc, y - 1.2 * sc)
-            st["canvas"].itemconfigure(it["id"], state="normal")
-            it["until"] = t + 0.12
+            st["canvas"].coords(it["id"], x, y)
+            st["canvas"].itemconfigure(it["id"], state="normal", image=self.img("splash_0"))
+            it["until"] = t + 0.18
+            it["start"] = t
+            it["fr"] = 0
         if ripple:
             it = self.free(st, "ripple")
             if it:

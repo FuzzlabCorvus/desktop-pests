@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0-rc14
+
+- **Weather drawn to match each art style.** Every raindrop, splash, bead, drip, glass drop, hailstone,
+  snowflake, leaf, petal, scrap of paper, glint, firefly, shooting star, cloud, fog bank, sun shaft and rainbow is
+  now a proper sprite (`pets/_weather`), made by `tools/make_weather.py` in both styles:
+  - **Pixel:** crisp pixel art at the pests' scale, outlined leaves and petals, and chunky checkerboard
+    dithering for anything see-through, like classic pixel-art games.
+  - **Painted:** shaded and anti-aliased, with a fine blue-noise grain for clouds, fog, light and glows, so they
+    read as soft and painterly instead of patterned.
+- Rain slants with the wind and gusts (five angles per depth), splashes animate, snow comes in four sizes
+  including a six-armed crystal, and leaves, petals and paper tumble through rotation frames. Settled snow is
+  stepped to the pixel grid in the pixel style and smooth in the painted one.
+- Lighter than before: clouds and fog banks are one sprite each instead of a dozen shapes. The big
+  see-through sprites ship at two painted sizes and are zoomed for larger ones (the whole set is about 2 MB).
+
 ## 1.0.0-rc13
 
 - **Behind your windows by default.** *Always on top* now starts off, and off means the pests live on the

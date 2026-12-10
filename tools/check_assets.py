@@ -45,6 +45,32 @@ def check_png(path, size):
         i = raw.find(b"\xff\x00\xff\xff", i + 1)
 
 
+def check_weather(folder, meta):
+    """Weather sprites: each one in the pixel style (at its listed size) and at every painted scale."""
+    sprites = meta.get("sprites", {})
+    if not sprites:
+        errors.append("_weather/pet.json: no sprites listed")
+    try:
+        with open(os.path.join(folder, "styles", "painted", "style.json"), encoding="utf-8") as f:
+            sj = json.load(f)
+    except (OSError, ValueError):
+        sj = {}
+        warnings.append("_weather: no painted style (the painted art style will use the pixel weather)")
+    big = set(meta.get("big", []))
+    for name, (w, h) in sprites.items():
+        p = os.path.join(folder, "frames", f"{name}.png")
+        if not os.path.exists(p):
+            errors.append(f"_weather: missing {p}")
+        else:
+            check_png(p, (w, h))
+        for sc in (sj.get("big_scales", []) if name in big else sj.get("scales", [])):
+            p = os.path.join(folder, "styles", "painted", "frames", str(sc), f"{name}.png")
+            if not os.path.exists(p):
+                errors.append(f"_weather: missing {p}")
+            else:
+                check_png(p, Image.open(p).size)
+
+
 def main():
     pests = sorted(d for d in os.listdir(ROOT) if os.path.exists(os.path.join(ROOT, d, "pet.json")))
     with open(os.path.join(ROOT, "_trashcan", "pet.json"), encoding="utf-8") as f:
@@ -56,6 +82,9 @@ def main():
         folder = os.path.join(ROOT, pid)
         with open(os.path.join(folder, "pet.json"), encoding="utf-8") as f:
             meta = json.load(f)
+        if pid == "_weather":
+            check_weather(folder, meta)
+            continue
         fw, fh = meta.get("frame_size", [40, 32])
         anims = meta.get("animations", {})
         names = sorted({n for a in anims.values() for n in a.get("frames", [])})

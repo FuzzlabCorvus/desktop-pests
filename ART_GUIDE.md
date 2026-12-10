@@ -125,3 +125,16 @@ generators draw three copies side by side and keep the middle one). Painted vers
 Weather variants of the same tile, all optional (the plain `moss` is used if one is missing): `moss_night`
 (brighter glowing mushrooms, fireflies), `moss_wet` (darker, puddles, droplets), `moss_snow` and `moss_leaves`
 (autumn leaves, shown when it's windy).
+
+## Weather sprites (`pets/_weather/`)
+
+Made by `tools/make_weather.py`, never by hand-editing (change the generator and re-run it). Each sprite is drawn
+from the same shapes twice: `frames/<name>.png` is the pixel-style version at 1 px per logical pixel (the app
+zooms it like the pests' pixel art), and `styles/painted/frames/<scale>/<name>.png` is the painted version.
+Small solid sprites come at painted scales 2, 3, 4 and 6; the big see-through ones listed under `"big"` in
+`pet.json` (clouds, fog, sun shafts, rainbow) only at 2 and 3, and the app zooms them 2x for 4 and 6.
+
+As everywhere else, pixels are fully opaque or fully transparent. Translucency is faked with dithering: a
+4x4 Bayer pattern on the logical pixel grid in the pixel style, and a tileable blue-noise pattern at full
+resolution in the painted style. Raindrops come pre-slanted in five angles (`"slants"` in `pet.json`); their
+anchor is the bottom-right corner (the head of the drop).
