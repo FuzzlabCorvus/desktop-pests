@@ -164,11 +164,18 @@ public sealed class TouchCatcher
                 {
                     var p = me.ScreenPoint(l);
                     me.ov.SetClickable(true);                           // what follows (the drag, the release) can go to the overlay
-                    Overlays.I?.MouseButton(Godot.MouseButton.Left, true, p, msg == 0x0203);
+                    var o = Overlays.I;
+                    if (o == null) return IntPtr.Zero;
+                    o.MouseButton(Godot.MouseButton.Left, true, p, msg == 0x0203);
+                    if (o.Pressed != null) { o.TouchPress = true; o.TouchAlive(); SetCapture(h); }   // the rest of this touch comes here
                     Main.Event("touch press");
                     return IntPtr.Zero;
                 }
+                case 0x0200:                                            // WM_MOUSEMOVE: the finger moving (a drag)
+                    if (Overlays.I is { TouchPress: true } om) { om.TouchAlive(); om.Follow(me.ScreenPoint(l)); }
+                    break;
                 case 0x0202:                                            // WM_LBUTTONUP
+                    ReleaseCapture();
                     Overlays.I?.MouseButton(Godot.MouseButton.Left, false, me.ScreenPoint(l), false);
                     return IntPtr.Zero;
                 case 0x0204:                                            // WM_RBUTTONDOWN (a touch press-and-hold arrives as a right click)
@@ -203,6 +210,8 @@ public sealed class TouchCatcher
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
     [DllImport("user32.dll")] static extern IntPtr DefWindowProcW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr SetCapture(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr h, IntPtr r);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);

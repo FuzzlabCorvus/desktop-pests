@@ -307,19 +307,30 @@ public sealed class Overlays
         foreach (var o in List) o.Touch?.Update(Things, menuOpen);
         if (Pressed != null)
         {
-            if (cursor.DistanceTo(lastMotion) > 0.5f)
-            {
-                lastMotion = cursor;
-                Pressed.OnMotion?.Invoke(cursor);
-            }
-            if (Win32.IsWindows && !Win32.MouseDown(0x01)) Release(cursor);
+            Follow(cursor);
+            // a finger's press ends with the touch layer's "button up"; the mouse button's state isn't reliable for it
+            bool up = TouchPress ? Clock.Now - touchSeen > 4 && !Win32.MouseDown(0x01) : !Win32.MouseDown(0x01);
+            if (Win32.IsWindows && up) Release(cursor);
         }
+    }
+
+    /// <summary>Set by the touch layer while a finger is pressing one of our things.</summary>
+    public bool TouchPress;
+    double touchSeen;
+    public void TouchAlive() => touchSeen = Clock.Now;
+
+    public void Follow(Vector2 p)
+    {
+        if (Pressed == null || p.DistanceTo(lastMotion) <= 0.5f) return;
+        lastMotion = p;
+        Pressed.OnMotion?.Invoke(p);
     }
 
     void Release(Vector2 at)
     {
         var p = Pressed;
         Pressed = null;
+        TouchPress = false;
         p?.OnRelease?.Invoke(at);
     }
 
@@ -333,6 +344,7 @@ public sealed class Overlays
                 if (t == null) return;
                 if (dbl && t.OnDouble != null) { t.OnDouble(screen); return; }
                 Pressed = t.OnMotion != null || t.OnRelease != null ? t : null;
+                TouchPress = false;
                 pressAt = lastMotion = screen;
                 t.OnPress?.Invoke(screen);
             }

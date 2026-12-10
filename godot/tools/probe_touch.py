@@ -49,12 +49,17 @@ def tap(x, y, hold=0.08):
         touch(x, y, UPDATE)
     touch(x, y, UP)
 
-def touch_drag(x0, y0, x1, y1, steps=20):
+held = {}
+def touch_drag(x0, y0, x1, y1, steps=40):
     touch(x0, y0, DOWN)
     for i in range(1, steps + 1):
         time.sleep(0.025)
         touch(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, UPDATE)
-    time.sleep(0.05)
+    for _ in range(12):                       # hold it up there a moment, then see where the pest is
+        time.sleep(0.03)
+        touch(x1, y1, UPDATE)
+    p = (status(st).get("pests") or [{}])[0]
+    held["y_while_held"] = round(p.get("y", 0)); held["state_while_held"] = p.get("state")
     touch(x1, y1, UP)
 
 def pest(st):
@@ -97,6 +102,9 @@ trial("tap_2_right_after", lambda x, y: tap(x, y))
 trial("tap_3", lambda x, y: tap(x, y))
 trial("press_and_hold", lambda x, y: tap(x, y, hold=1.6))
 trial("touch_drag_up", lambda x, y: touch_drag(x, y, x, y - 250))
+info["touch_drag_up"]["held"] = dict(held); print("held", held, flush=True)
+trial("touch_drag_up_2", lambda x, y: touch_drag(x, y, x + 150, y - 200))
+info["touch_drag_up_2"]["held"] = dict(held); print("held", held, flush=True)
 trial("mouse_click_after", lambda x, y: click(x, y))
 trial("mouse_drag_after", lambda x, y: drag(x, y, x, y - 250))
 shot("touch-end", ImageGrab.grab().convert("RGB"))
