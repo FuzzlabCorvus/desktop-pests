@@ -22,6 +22,9 @@ def square(root, colour, x, y):
 
 root = tk.Tk()
 root.withdraw()
+ctl = tk.Toplevel(root)                       # an ordinary window, to show the screenshot works at all
+tk.Frame(ctl, bg="#20e020", width=160, height=160).pack()
+ctl.geometry("160x160+60+520")
 red = square(root, "#ff2020", 300, 300)
 blue = square(root, "#2040ff", 600, 300)
 root.update()
@@ -39,5 +42,8 @@ img = ImageGrab.grab()
 report = {"embedded": embedded, "red_spot": img.getpixel((380, 380))[:3], "blue_spot": img.getpixel((680, 380))[:3],
           "screen": img.size}
 report["red_visible"] = report["red_spot"][0] > 200 and report["red_spot"][1] < 80
+report["control_spot"] = img.getpixel((140, 600))[:3]
+small = img.convert("RGB").resize((64, 48))
+report["grid"] = small.tobytes().hex()
 img.save("probe.png")
 print(json.dumps(report))
