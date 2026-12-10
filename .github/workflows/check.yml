@@ -15,6 +15,6 @@ jobs:
       - name: Install tool dependencies
         run: pip install pillow numpy
       - name: Code compiles
-        run: python -m py_compile desktop_pests.pyw tools/*.py
+        run: python -m py_compile desktop_pests.pyw pestkit/*.py tools/*.py
       - name: Art checks (sizes, transparency, frame names)
         run: python tools/check_assets.py

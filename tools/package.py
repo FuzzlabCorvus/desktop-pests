@@ -14,7 +14,7 @@ import sys
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-APP = os.path.join(ROOT, "desktop_pests.pyw")
+APP = os.path.join(ROOT, "pestkit", "core.py")      # VERSION lives here
 DOCS = ["README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"]
 SOURCE_FILES = ["desktop_pests.pyw", "run.bat", "build_exe.bat", "RELEASE_CHECKLIST.md", "CONTRIBUTING.md",
                 "ART_GUIDE.md", "CODE_OF_CONDUCT.md", "CREDITS.md"] + DOCS
@@ -80,7 +80,7 @@ def zip_source(v):
             p = os.path.join(ROOT, name)
             if os.path.exists(p):
                 z.write(p, f"{top}/{name}")
-        for folder in ("pets", "tools"):
+        for folder in ("pestkit", "pets", "tools"):
             for root, dirs, files in os.walk(os.path.join(ROOT, folder)):
                 dirs[:] = [d for d in dirs if d not in SKIP]
                 for fn in files:

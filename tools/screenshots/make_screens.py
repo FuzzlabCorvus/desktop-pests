@@ -273,7 +273,7 @@ def app_layers(img, scene, after_sprites=None):
 
 # ---------------------------------------------------------------- scenes
 
-CODE = open(os.path.join(REPO, "desktop_pests.pyw"), encoding="utf-8").read().splitlines()
+CODE = open(os.path.join(REPO, "pestkit", "critter.py"), encoding="utf-8").read().splitlines()
 KW = {"def", "class", "return", "if", "elif", "else", "for", "in", "not", "and", "or", "import", "from", "self",
       "True", "False", "None", "while", "try", "except", "with", "as", "lambda", "pass"}
 
