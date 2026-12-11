@@ -668,6 +668,8 @@ public sealed class PestDen
         Kit.Slider(sec, "Falling speed", 0.5, 1.5, 0.05, Settings.Num("weather_speed", 1), v => Set("weather_speed", Math.Round(v, 2)), v => $"{v * 100:0}%");
         Segmented(sec, "Depth", new[] { ("flat", "Flat"), ("normal", "Normal"), ("deep", "Deep") }, Settings.Str("weather_depth"), v => Set("weather_depth", v));
         Kit.Text(sec, "Deep adds lots of small, far-away drops and flakes.", 8, muted: true);
+        Kit.Pill(sec, SkyLayer.ShowLanding ? "Hide where the rain lands" : "Show where the rain lands",
+            () => { SkyLayer.ShowLanding = !SkyLayer.ShowLanding; Main.Event("landing view " + SkyLayer.ShowLanding); Rebuild("weather"); }, "ghost", small: true);
         HSlider wind = null;
         Segmented(sec, "Wind", new[] { ("auto", "Follow the forecast"), ("manual", "My own") }, Settings.Str("weather_wind_mode"), v => { wind.Editable = v == "manual"; Set("weather_wind_mode", v); });
         wind = Kit.Slider(sec, "Direction and strength", -1, 1, 0.05, Settings.Num("weather_wind", 0.3), v => Set("weather_wind", Math.Round(v, 2)),
@@ -1191,6 +1193,17 @@ public sealed class PestDen
         Toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.");
         Toggle(sec, "react_input", "React to typing and clicks", "They type along and glance at clicks. Only notices that you type, never what.");
         Toggle(sec, "needs", "Needs", "Hunger, thirst and energy. Feed them from the Snacks tab.");
+        sec = Section(left, "Trash can");
+        var bins = new List<(string, string)> { ("none", "None") };
+        foreach (var kv in app.Can.Containers()) bins.Add((kv.Key, kv.Value?["name"]?.GetValue<string>() ?? ArtFiles.Cap(kv.Key)));
+        Segmented(sec, null, bins.ToArray(), Settings.Bool("show_can") ? app.Can.Kind : "none", v => Callable.From(() =>
+        {
+            if (v == "none") { if (Settings.Bool("show_can")) app.ToggleCan(false); }
+            else { if (!Settings.Bool("show_can")) app.ToggleCan(true); app.SetContainer(v); }
+            Rebuild("settings");
+        }).CallDeferred());
+        if (app.Can.CanBurn && Settings.Bool("show_can"))
+            Kit.Pill(sec, app.Can.Burning ? "Put out the fire" : "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); Rebuild("settings"); }, "ghost", small: true);
         if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
         sec = Section(left, "Where they live");
         Segmented(sec, null, new[] { ("behind", "Behind my windows"), ("front", "In front of everything") }, Settings.Bool("topmost") ? "front" : "behind", v => Set("topmost", v == "front"));

@@ -67,8 +67,8 @@ public sealed class MenuBuilder
     }
 }
 
-/// <summary>The right-click (and tray) menu: what you can ask of this pest first, then everything else grouped
-/// into a few submenus. Everything here is also in the Pest Den.</summary>
+/// <summary>The right-click (and tray) menu: what you can ask of this pest first, then a few quick picks, then the
+/// way into the Pest Den, which has everything else. Submenus go one level deep at most.</summary>
 public sealed class PestMenu
 {
     readonly App app;
@@ -136,128 +136,47 @@ public sealed class PestMenu
         if (Settings.Bool("pomodoro_enabled"))
         {
             var P = app.Pomo;
-            var pm = m.Sub("Focus timer");
-            if (P.Phase == "idle")
-            {
-                pm.Cmd($"Start focus ({P.Minutes("focus")} min)", () => P.Start("focus"));
-                pm.Cmd($"Short break ({P.Minutes("short")} min)", () => P.Start("short"));
-                pm.Cmd($"Long break ({P.Minutes("long")} min)", () => P.Start("long"));
-            }
+            if (P.Phase == "idle") m.Cmd($"Start focusing ({P.Minutes("focus")} min)", () => P.Start("focus"));
             else
             {
                 int secs = (int)P.Remaining();
-                pm.Label($"{Pomodoro.Labels[P.Phase]}: {secs / 60}:{secs % 60:00} left");
-                pm.Cmd(P.Paused ? "Resume" : "Pause", P.Toggle);
-                pm.Cmd(P.Phase == "focus" ? "Skip to break" : "Skip break", P.Skip);
-                pm.Cmd("Stop", P.Stop);
+                m.Cmd($"{(P.Paused ? "Resume" : "Pause")} the timer ({Pomodoro.Labels[P.Phase].ToLowerInvariant()}, {secs / 60}:{secs % 60:00} left)", P.Toggle);
+                m.Cmd("Stop the timer", P.Stop);
             }
-            pm.Sep();
-            pm.Check("Show timer badge", Settings.Bool("pomo_badge"), on => app.SetFeature("pomo_badge", on));
         }
         m.Sep();
 
-        // -- the pests
-        var pests = m.Sub("Pests");
-        if (app.EveryoneHome()) pests.Cmd("Bring everyone back", app.BringAllBack);
-        else pests.Cmd("Send everyone home", app.SendAllHome);
-        pests.Label("Who's out");
-        foreach (var pid in app.Available)
-        {
-            bool on = app.Critters.TryGetValue(pid, out var c) && c.Departing == null;
-            string p = pid;
-            pests.Check(app.Names.GetValueOrDefault(pid, pid), on, v => app.TogglePest(p, v));
-        }
-        if (critter != null && app.Critters.Count > 1)
-        {
-            pests.Sep();
-            pests.Cmd($"Send {critter.Name} home", () => app.TogglePest(critter.Id, false));
-        }
+        // quick picks only, one submenu deep (nested submenus misbehave on the transparent overlays);
+        // everything else lives in the Pest Den
+        if (app.EveryoneHome()) m.Cmd("Bring everyone back", app.BringAllBack);
+        else m.Cmd("Send everyone home", app.SendAllHome);
 
-        // -- weather
         var wm = m.Sub("Weather");
         string mode = Settings.Str("weather", "off");
-        var status = app.Weather.Status();
-        if (status != null) wm.Label(status);
+        if (app.Weather.Status() is { } status) wm.Label(status);
         wm.Radio("Off", mode == "off", () => app.SetWeather("off"));
         string place = Settings.Str("weather_place");
         wm.Radio(place.Length > 0 ? $"Live: {place}" : "Live, where I am...", mode == "local", () => app.SetWeather("local"));
-        var moods = wm.Sub("Always...");
-        foreach (var (val, label) in Forecast.Modes) { string v = val; moods.Radio(label, mode == val, () => app.SetWeather(v)); }
+        var quick = new[] { "rain", "snow", "storm", "petals" };
+        foreach (var (val, label) in Forecast.Modes)
+            if (quick.Contains(val) || val == mode) { string v = val; wm.Radio(label, mode == val, () => app.SetWeather(v)); }
         wm.Sep();
-        wm.Check("Show weather effects", Settings.Bool("weather_sky"), on => { Settings.Set("weather_sky", on); Settings.Save(); app.Sky.Rebuild(); });
-        wm.Cmd("Set my location...", () => PlaceWindow.Open(app));
-        wm.Cmd("More weather options...", () => app.Den.Open("weather"));
-        wm.Check("Show where the rain lands", SkyLayer.ShowLanding, on => { SkyLayer.ShowLanding = on; Main.Event("landing view " + on); });
+        wm.Cmd("More weather in the Den...", () => app.Den.Open("weather"));
 
-        // -- the trash can and the taskbar
-        var tm = m.Sub("Trash & taskbar");
-        tm.Check("Show the trash can", Settings.Bool("show_can"), app.ToggleCan);
-        tm.Label("Container");
-        foreach (var kv in app.Can.Containers())
-        {
-            string k = kv.Key;
-            tm.Radio(kv.Value?["name"]?.GetValue<string>() ?? ArtFiles.Cap(k), app.Can.Kind == k, () => app.SetContainer(k));
-        }
         if (app.Can.CanBurn && Settings.Bool("show_can"))
-        {
-            tm.Sep();
-            if (app.Can.Burning) tm.Cmd("Put out the fire", () => app.Can.PutOut());
-            else tm.Cmd("Start a dumpster fire", () => app.Can.StartFire());
-        }
-        tm.Sep();
-        tm.Check("Mossy taskbar", Settings.Bool("ground"), on => { Settings.Set("ground", on); Settings.Save(); app.Sky.Rebuild(); });
-        if (OperatingSystem.IsWindows())
-            tm.Check("Recycle Bin jokes (file names only)", Settings.Bool("real_trash"), on => { Settings.Set("real_trash", on); if (on) app.Trash.Refresh(true); Settings.Save(); });
+            m.Cmd(app.Can.Burning ? "Put out the fire" : "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); });
 
-        // -- look and feel
-        var lf = m.Sub("Look & feel");
-        lf.Label("Appearance");
-        foreach (var (val, label) in new[] { ("auto", "Match Windows"), ("light", "Light"), ("dark", "Dark") })
-        { string v = val; lf.Radio(label, Settings.Str("appearance") == val, () => app.SetAppearance(v)); }
-        lf.Label("Art style");
-        foreach (var (sid, label) in ArtFiles.Styles) { string s = sid; lf.Radio(label, Settings.Str("style") == sid, () => app.SetStyle(s)); }
-        lf.Label("Size");
-        foreach (var name in new[] { "small", "medium", "large" }) { string nm = name; lf.Radio(ArtFiles.Cap(name), Settings.Str("size") == name, () => app.SetSize(nm)); }
-        lf.Sep();
-        lf.Check("Speech bubbles", Settings.Bool("chatty"), app.ToggleChat);
-        lf.Check("Calm mode (less moving and talking)", Settings.Bool("calm"), on => app.SetFeature("calm", on));
-        lf.Check("Ambient music", Settings.Bool("music"), on => app.SetFeature("music", on));
-        lf.Check("Sound effects", Settings.Bool("sfx"), on => app.SetFeature("sfx", on));
-        lf.Check("Streamer mode", Settings.Bool("streamer_mode"), on => app.SetFeature("streamer_mode", on));
-        lf.Check("Hide everything from screen sharing", Settings.Str("capture_hide", "none") == "all", on => { Settings.Set("capture_hide", on ? "all" : "none"); app.SettingsChanged(); });
-        lf.Cmd("Music and sounds...", () => app.Den.Open("music"));
-
-        // -- where they live
-        var lm = m.Sub("Where they live");
-        lm.Radio("Behind my windows", !Settings.Bool("topmost"), () => app.SetTopmost(false));
-        lm.Radio("In front of everything", Settings.Bool("topmost"), () => app.SetTopmost(true));
-        lm.Sep();
-        lm.Radio("My main monitor", Settings.Str("monitors") == "primary", () => app.SetMonitors("primary"));
-        lm.Radio($"All monitors ({app.Monitors.Count})", Settings.Str("monitors") == "all", () => app.SetMonitors("all"));
-        lm.Sep();
-        lm.Check("Keep the weather off my icons", Settings.Bool("clear_of_icons"), on => { Settings.Set("clear_of_icons", on); Settings.Save(); app.ApplyLayer(); });
-        if (OperatingSystem.IsWindows())
-            lm.Check("Duck out of fullscreen apps", Settings.Bool("hide_fullscreen"), on => { Settings.Set("hide_fullscreen", on); if (!on) app.FsMon = null; Settings.Save(); });
-
-        // -- helpers
-        var feats = m.Sub("Helpers");
-        foreach (var (key, label) in new[] { ("todo_enabled", "To-do list"), ("pomodoro_enabled", "Focus timer"),
-            ("hydration_enabled", $"Drink water (every {Settings.Int("hydration_minutes")} min)"),
-            ("movement_enabled", $"Stretch (every {Settings.Int("movement_minutes")} min)") })
-        { string k = key; feats.Check(label, Settings.Bool(key), on => app.SetFeature(k, on)); }
-        m.Sep();
-
-        if (app.Snoozed())
-        {
-            int left = (int)((app.SnoozeUntil - Clock.Wall) / 60) + 1;
-            m.Cmd($"Wake the pests up ({left} min left)", app.Unsnooze);
-        }
-        else
+        if (!app.Snoozed())
         {
             var snz = m.Sub("Snooze");
             foreach (var (mins, label) in new[] { (15, "15 minutes"), (60, "1 hour"), (240, "4 hours") }) { int mm = mins; snz.Cmd(label, () => app.Snooze(mm)); }
         }
-        m.Cmd("Settings", () => app.Den.Open("settings"));
+
+        m.Label("More in the Pest Den");
+        m.Cmd("Pests and snacks...", () => app.Den.Open("pests"));
+        m.Cmd("Music and sounds...", () => app.Den.Open("music"));
+        m.Cmd("Settings...", () => app.Den.Open("settings"));
+        m.Sep();
         m.Cmd($"About {App.Name}", () => AboutWindow.Open(app));
         m.Cmd("Quit", app.Quit);
         Show(m, at);
