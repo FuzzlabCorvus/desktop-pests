@@ -30,6 +30,7 @@ public sealed class App
     public readonly List<Critter> Flock = new();
     public readonly List<Snack> Snacks = new();
     public TrashCan Can;
+    public Decorations Decor;
     public MusicDock Dock;
     public Streaming Stream;
     public Studio Studio;
@@ -89,6 +90,7 @@ public sealed class App
         Schedule = new Schedule(this);
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
+        Decor = new Decorations(this);
         Dock = new MusicDock(this);
         Stream = new Streaming(this);
         Studio = new Studio(this);
@@ -783,6 +785,7 @@ public sealed class App
     {
         DisperseMurder(true);
         Can.Rescale();
+        Decor.Rescale();
         foreach (var c in Critters.Values) c.Rescale();
         LoadItems();
         foreach (var sn in Snacks) sn.Rescale();
@@ -984,6 +987,7 @@ public sealed class App
         }
         Guard("input", () => InputReactions(now, px, py));
         Guard("can", () => Can.Update(dt));
+        Guard("decor", () => Decor.Update(dt));
         Guard("music dock", Dock.Update);
         Guard("streaming", () => Stream.Tick(now));
         Guard("sound studio", Studio.Tick);
@@ -1028,6 +1032,7 @@ public sealed class App
                         if (c.State is "walk" or "idle" or "sleep" or "sit" || c.Y > c.GroundY() - 2) { c.Y = c.GroundY(); c.Land(); }
                     }
                 Can.Ground();
+                Decor?.Reground();
                 ApplyMonitorMode();
                 Sky.Rebuild();
             }

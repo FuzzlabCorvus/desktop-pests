@@ -1,0 +1,97 @@
+{
+ "name": "Decorations",
+ "frame_size": [
+  36,
+  48
+ ],
+ "animations": {
+  "tree": {
+   "fps": 1,
+   "frames": [
+    "tree_0",
+    "tree_1"
+   ]
+  },
+  "pine": {
+   "fps": 1,
+   "frames": [
+    "pine_0",
+    "pine_1"
+   ]
+  },
+  "bush": {
+   "fps": 1,
+   "frames": [
+    "bush_0",
+    "bush_1"
+   ]
+  },
+  "potted": {
+   "fps": 1,
+   "frames": [
+    "potted_0",
+    "potted_1"
+   ]
+  },
+  "sunflower": {
+   "fps": 1,
+   "frames": [
+    "sunflower_0",
+    "sunflower_1"
+   ]
+  },
+  "cactus": {
+   "fps": 1,
+   "frames": [
+    "cactus_0",
+    "cactus_1"
+   ]
+  },
+  "mushrooms": {
+   "fps": 1,
+   "frames": [
+    "mushrooms_0",
+    "mushrooms_1"
+   ]
+  },
+  "sign": {
+   "fps": 1,
+   "frames": [
+    "sign_0",
+    "sign_1"
+   ]
+  }
+ },
+ "decor": {
+  "tree": {
+   "label": "Leafy tree"
+  },
+  "pine": {
+   "label": "Pine tree"
+  },
+  "bush": {
+   "label": "Berry bush"
+  },
+  "potted": {
+   "label": "Potted plant"
+  },
+  "sunflower": {
+   "label": "Sunflower"
+  },
+  "cactus": {
+   "label": "Cactus"
+  },
+  "mushrooms": {
+   "label": "Mushrooms"
+  },
+  "sign": {
+   "label": "Signpost",
+   "board": [
+    5,
+    13,
+    31,
+    26
+   ]
+  }
+ }
+}

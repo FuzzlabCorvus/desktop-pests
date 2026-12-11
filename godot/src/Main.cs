@@ -106,6 +106,9 @@ public partial class Main : Node2D
                         }
                         break;
                     }
+                    case "decor":                 // tests: one of every decoration along the taskbar
+                        app.After(0.5, () => { app.Decor.Clear(); foreach (var kv in app.Decor.Kinds) app.Decor.Add(kv.Key, kv.Key == "sign" ? "Pest Crossing" : ""); });
+                        break;
                     case "bag": app.After(0.5, app.Den.PopBag); break;
                     case "popouts":               // tests: the to-do list and the sticky note in their own windows
                         app.Den.Open("tools");

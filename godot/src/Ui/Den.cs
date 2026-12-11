@@ -1403,6 +1403,36 @@ public sealed class PestDen
         if (app.Can.CanBurn && Settings.Bool("show_can"))
             Kit.Pill(sec, app.Can.Burning ? "Put out the fire" : "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); Rebuild("settings"); }, "ghost", small: true);
         if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
+        sec = Section(left, "Decorations");
+        Kit.Text(sec, "Click one to put it on your taskbar. Drag them along the ground; right-click to flip, remove or write on the sign.", 8, muted: true, wrap: 380);
+        var dg = new GridContainer { Columns = 4 };
+        dg.AddThemeConstantOverride("h_separation", Kit.Px(8));
+        dg.AddThemeConstantOverride("v_separation", Kit.Px(8));
+        sec.AddChild(dg);
+        foreach (var kv in app.Decor.Kinds)
+        {
+            string kind = kv.Key;
+            var f = app.Decor.S.Get($"{kind}_0", 'r');
+            var tile = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(84), Kit.Px(96)), MouseDefaultCursorShape = Control.CursorShape.PointingHand, TooltipText = "Add " + app.Decor.Label(kind).ToLowerInvariant() };
+            tile.AddThemeStyleboxOverride("panel", UiTheme.Box(Look.T.Card2, Kit.Px(10), null, 0, Kit.Px(4)));
+            dg.AddChild(tile);
+            var tc = Kit.Col(tile, 2);
+            tc.MouseFilter = Control.MouseFilterEnum.Ignore;
+            if (f != null)
+            {
+                var pic = Kit.Picture(tc, f.Tex, f.Draw * Kit.Px(58) / Math.Max(1, f.H), smooth: Settings.Str("style") != "pixel");
+                pic.MouseFilter = Control.MouseFilterEnum.Ignore;
+                pic.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+            }
+            var lb = Kit.Text(tc, app.Decor.Label(kind), 8, muted: true);
+            lb.HorizontalAlignment = HorizontalAlignment.Center;
+            lb.MouseFilter = Control.MouseFilterEnum.Ignore;
+            tile.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Callable.From(() => { app.Decor.Add(kind); Rebuild("settings"); }).CallDeferred(); };
+        }
+        var drow = Kit.Row(sec);
+        Kit.Text(drow, $"{app.Decor.Pieces.Count} out", 9, muted: true);
+        Kit.Spacer(drow);
+        if (app.Decor.Pieces.Count > 0) Kit.Pill(drow, "Remove all", () => { app.Decor.Clear(); Rebuild("settings"); }, "ghost", small: true);
         sec = Section(left, "Where they live");
         Segmented(sec, null, new[] { ("behind", "Behind my windows"), ("front", "In front of everything") }, Settings.Bool("topmost") ? "front" : "behind", v => Set("topmost", v == "front"));
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
