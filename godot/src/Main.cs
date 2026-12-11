@@ -107,7 +107,19 @@ public partial class Main : Node2D
                         break;
                     }
                     case "decor":                 // tests: one of every decoration along the taskbar
-                        app.After(0.5, () => { app.Decor.Clear(); foreach (var kv in app.Decor.Kinds) app.Decor.Add(kv.Key, kv.Key == "sign" ? "Pest Crossing" : ""); });
+                        app.After(0.5, () =>
+                        {
+                            app.Decor.Clear();
+                            foreach (var kv in app.Decor.Kinds) app.Decor.Add(kv.Key, kv.Key == "sign" ? "Pest Crossing" : "");
+                            if (parts.Length > 1)       // decor:stack - three overlapping, the last sent to the back, the first in front of the pests
+                            {
+                                var ps = app.Decor.Pieces;
+                                float x = 900;
+                                for (int k = 0; k < 3; k++) { ps[k].X = x - 40 + k * 45; ps[k].Win.Move(ps[k].X, ps[k].Win.Y); }
+                                app.Decor.ToBack(ps[2]);
+                                ps[1].Front = true; app.Decor.ToFront(ps[1]);
+                            }
+                        });
                         break;
                     case "bag": app.After(0.5, app.Den.PopBag); break;
                     case "popouts":               // tests: the to-do list and the sticky note in their own windows

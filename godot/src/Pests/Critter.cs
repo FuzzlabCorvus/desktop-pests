@@ -45,6 +45,7 @@ public sealed class Critter
     public char Facing;
     public Area Area;
     public bool Exiting;
+    public bool EdgeClip;                // only ever seen on its own monitor (a visiting rat runs in and out at its edges)
     public float X, Y, Yoff, Vx, Vy;
     public Critter Base;                 // the pest this one is sitting on (dropped on its head)
     float stackDx; double noStackUntil;
@@ -1092,6 +1093,11 @@ public sealed class Critter
         {
             float cx = X + W / 2f;
             if (cx < Area.L || cx > Area.R) { Win.Hide(); X = target; }    // don't show up floating on the neighbouring monitor
+        }
+        else if (EdgeClip)
+        {
+            float cx = X + W / 2f;
+            if (cx < Area.L || cx > Area.R) Win.Hide(); else Win.Unhide();   // comes out of (and goes into) the screen's edge
         }
         float dx = target - X;
         if (dx != 0) Facing = dx > 0 ? 'r' : 'l';

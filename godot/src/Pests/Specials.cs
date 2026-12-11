@@ -116,8 +116,9 @@ public static class Specials
             app.After(t, () =>
             {
                 if (!app.Critters.ContainsValue(rat) || app.Snoozed()) return;
-                var r = new Critter(app, rat.Id, rat.S, temp: true) { Area = a };
+                var r = new Critter(app, rat.Id, rat.S, temp: true) { Area = a, EdgeClip = true };
                 r.X = fromLeft ? a.L - r.W - Rng.U(0, 60) : a.R + Rng.U(0, 60);
+                r.Win.Hide();                    // starts off the edge of this monitor, not on the one next to it
                 r.Y = r.GroundY();
                 float stop = Rng.U(a.L + 80, a.R - r.W - 80);
                 // most dash straight across; a few stop for a sniff on the way

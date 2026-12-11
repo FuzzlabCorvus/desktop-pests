@@ -15,7 +15,7 @@ public sealed class Decorations
     {
         public string Kind = "tree", Text = "";
         public float X;
-        public bool Flip;
+        public bool Flip, Front;         // Front: stands in front of the pests and the can instead of behind them
         public SpriteWin Win;
         public Label Words;
         public int Frame;
@@ -37,7 +37,7 @@ public sealed class Decorations
         if (Settings.S["decor"] is JsonArray a)
             foreach (var n in a.OfType<JsonObject>())
                 if (Kinds.ContainsKey((string)n["kind"] ?? ""))
-                    Make(new Piece { Kind = (string)n["kind"], X = (float?)n["x"] ?? app.Primary.L + 100, Text = (string)n["text"] ?? "", Flip = (bool?)n["flip"] ?? false });
+                    Make(new Piece { Kind = (string)n["kind"], X = (float?)n["x"] ?? app.Primary.L + 100, Text = (string)n["text"] ?? "", Flip = (bool?)n["flip"] ?? false, Front = (bool?)n["front"] ?? false });
     }
 
     public JsonObject Kinds => S.Meta["decor"] as JsonObject ?? new JsonObject();
@@ -62,7 +62,18 @@ public sealed class Decorations
         Pieces.Add(p);
         Show(p);
         Place(p);
+        Restack();
     }
+
+    /// <summary>Draw order: the list runs back to front; behind everything else unless a piece is set in front.</summary>
+    void Restack()
+    {
+        for (int i = 0; i < Pieces.Count; i++)
+            Pieces[i].Win.Spr.ZIndex = Pieces[i].Win.Z = (Pieces[i].Front ? 20 : -40) + i;     // Z: clicks go to the one in front
+    }
+
+    public void ToFront(Piece p) { Pieces.Remove(p); Pieces.Add(p); Restack(); Save(); }
+    public void ToBack(Piece p) { Pieces.Remove(p); Pieces.Insert(0, p); Restack(); Save(); }
 
     void Show(Piece p)
     {
@@ -128,6 +139,7 @@ public sealed class Decorations
     {
         p.Win.Destroy();
         Pieces.Remove(p);
+        Restack();
         Save();
     }
 
@@ -143,7 +155,7 @@ public sealed class Decorations
     void Save()
     {
         var a = new JsonArray();
-        foreach (var p in Pieces) a.Add(new JsonObject { ["kind"] = p.Kind, ["x"] = (int)p.X, ["text"] = p.Text, ["flip"] = p.Flip });
+        foreach (var p in Pieces) a.Add(new JsonObject { ["kind"] = p.Kind, ["x"] = (int)p.X, ["text"] = p.Text, ["flip"] = p.Flip, ["front"] = p.Front });
         Settings.S["decor"] = a;
         Settings.Save();
         Changed?.Invoke();
@@ -155,6 +167,9 @@ public sealed class Decorations
         m.Header(Label(p.Kind), "drag it along the taskbar");
         if (Kinds[p.Kind]?["board"] != null) m.Cmd("Write on the sign...", () => SignDialog(p));
         m.Cmd("Flip", () => { p.Flip = !p.Flip; Show(p); Save(); });
+        m.Cmd("Bring to front", () => ToFront(p));
+        m.Cmd("Send to back", () => ToBack(p));
+        m.Check("In front of the pests", p.Front, on => { p.Front = on; Restack(); Save(); });
         m.Cmd("Remove", () => Remove(p));
         m.Sep();
         m.Cmd("More decorations...", () => app.Den.Open("style"));
