@@ -133,6 +133,7 @@ public sealed class PestMenu
             int left = app.Todo.OpenCount;
             m.Cmd(left > 0 ? $"To-do list ({left} open)" : "To-do list", app.Todo.Open);
         }
+        m.Cmd("Snack bag", app.Den.PopBag);
         if (Settings.Bool("pomodoro_enabled"))
         {
             var P = app.Pomo;

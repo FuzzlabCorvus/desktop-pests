@@ -155,6 +155,7 @@ public sealed class PestDen
         if (IsOpen) Rebuild();
         if (noteWin != null && noteWin.Open) { noteWin.Close(); PopNote(); }
         if (todoWin != null && todoWin.Open) { todoWin.Close(); PopTodo(); }
+        if (bag != null && bag.Open) { bag.Close(); PopBag(); }
     }
 
     Frame Portrait(string pid, int zoom)
@@ -309,7 +310,10 @@ public sealed class PestDen
         var pg = Kit.Row(null, 14);
         var left = Kit.Card(pg, 16);
         ((Control)left.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        Kit.Text(left, "Your stash", 13, true);
+        var stashHdr = Kit.Row(left);
+        Kit.Text(stashHdr, "Your stash", 13, true);
+        Kit.Spacer(stashHdr);
+        Kit.Pill(stashHdr, "Pop out the snack bag", PopBag, "ghost", small: true);
         Kit.Text(left, "Drag a snack onto your desktop. Whoever wants it most comes running.", 9, muted: true);
         var grid = new GridContainer { Columns = 4 };
         grid.AddThemeConstantOverride("h_separation", Kit.Px(10));
@@ -424,7 +428,9 @@ public sealed class PestDen
             var h = d.Hwnd;
             if (Win32.IsWindows && h != IntPtr.Zero && Win32.WindowRect(h, out var r)) inside = c.X >= r.Left && c.X <= r.Right && c.Y >= r.Top && c.Y <= r.Bottom;
         }
-        if (!inside) { app.DropSnack(dragItem, c.X, c.Y); Refresh(true); }
+        if (bag != null && bag.Open && Win32.IsWindows && bag.Hwnd != IntPtr.Zero && Win32.WindowRect(bag.Hwnd, out var br))
+            inside |= c.X >= br.Left && c.X <= br.Right && c.Y >= br.Top && c.Y <= br.Bottom;
+        if (!inside) { app.DropSnack(dragItem, c.X, c.Y); Refresh(true); RefreshBag(); }
     }
 
     // ---------------------------------------------------------------- Tools
@@ -1454,7 +1460,72 @@ public sealed class PestDen
             DragMove();
             if (!Win32.IsWindows || !Win32.MouseDown()) DragEnd();
         }
-        if (IsOpen && Clock.Now > nextRefresh) { nextRefresh = Clock.Now + 1; Refresh(false); }
+        if (Clock.Now > nextRefresh) { nextRefresh = Clock.Now + 1; if (IsOpen) Refresh(false); RefreshBag(); }
+    }
+
+    // ---------------------------------------------------------------- the snack bag
+    Dialog bag;
+    readonly List<Action> bagRefreshers = new();
+
+    /// <summary>A little paper snack bag that stays on top of your windows: drag a treat out of it onto the
+    /// desktop, without opening the Den.</summary>
+    public void PopBag()
+    {
+        if (bag != null && bag.Open) { bag.Focus(); return; }
+        bagRefreshers.Clear();
+        bag = new Dialog("Snack bag", pad: 10);
+        bag.Win.AlwaysOnTop = true;
+        var kraft = new Color("c9a27a"); var kraftDark = new Color("a9825c"); var paper = new Color("e9d6bd"); var ink = new Color("4a3424");
+        var sack = new PanelContainer();
+        sack.AddThemeStyleboxOverride("panel", UiTheme.Box(kraft, Kit.Px(14), kraftDark, 2, Kit.Px(10)));
+        bag.Body.AddChild(sack);
+        var col = Kit.Col(sack, 8);
+        var fold = new PanelContainer();                       // the folded-over top of the bag
+        fold.AddThemeStyleboxOverride("panel", UiTheme.Box(kraftDark, Kit.Px(6), null, 0, Kit.Px(4)));
+        col.AddChild(fold);
+        var ft = Kit.Text(fold, "snacks  ·  drag one out", 9, true, color: new Color("f6ead8"));
+        ft.HorizontalAlignment = HorizontalAlignment.Center;
+        var grid = new GridContainer { Columns = 4 };
+        grid.AddThemeConstantOverride("h_separation", Kit.Px(6));
+        grid.AddThemeConstantOverride("v_separation", Kit.Px(6));
+        col.AddChild(grid);
+        foreach (var kv in app.ItemMeta)
+        {
+            string item = kv.Key;
+            var f = app.ItemSprites.Get($"{item}_0", 'r');
+            if (f == null) continue;
+            var tile = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(62), Kit.Px(66)), MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+                TooltipText = app.ItemLabel(item) };
+            tile.AddThemeStyleboxOverride("panel", UiTheme.Box(paper, Kit.Px(8), null, 0, Kit.Px(3)));
+            grid.AddChild(tile);
+            var tc = Kit.Col(tile, 0);
+            tc.MouseFilter = Control.MouseFilterEnum.Ignore;
+            float zoom = f.W < 40 ? 1.4f : f.W > 70 ? 0.38f : 0.7f;
+            var pic = Kit.Picture(tc, f.Tex, f.Draw * zoom, smooth: Settings.Str("style") != "pixel");
+            pic.MouseFilter = Control.MouseFilterEnum.Ignore;
+            pic.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+            var cnt = Kit.Text(tc, "0", 10, true, color: ink);
+            cnt.HorizontalAlignment = HorizontalAlignment.Center;
+            cnt.MouseFilter = Control.MouseFilterEnum.Ignore;
+            tile.GuiInput += e => { if (e is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left) DragStart(item); };
+            bagRefreshers.Add(() =>
+            {
+                int n = app.InvCount(item);
+                cnt.Text = n.ToString();
+                tile.Modulate = new Color(1, 1, 1, n > 0 ? 1 : 0.45f);
+            });
+        }
+        RefreshBag();
+        bag.Show();
+        var sz = bag.Win.Size;
+        var a = app.Primary;
+        bag.Win.Position = Overlays.GodotPos(new Vector2(a.R - sz.X - Kit.Px(24), a.B - sz.Y - Kit.Px(60)));
+    }
+
+    void RefreshBag()
+    {
+        if (bag == null || !bag.Open) return;
+        foreach (var r in bagRefreshers) { try { r(); } catch (Exception e) { Log.Error("bag refresh: " + e.Message); } }
     }
 
     public void FrameTick() { if (ghost != null) DragMove(); }

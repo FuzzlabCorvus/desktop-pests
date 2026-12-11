@@ -106,6 +106,7 @@ public partial class Main : Node2D
                         }
                         break;
                     }
+                    case "bag": app.After(0.5, app.Den.PopBag); break;
                     case "popouts":               // tests: the to-do list and the sticky note in their own windows
                         app.Den.Open("tools");
                         app.After(0.5, () => { app.Den.PopTodo(); app.Den.PopNote(); });
