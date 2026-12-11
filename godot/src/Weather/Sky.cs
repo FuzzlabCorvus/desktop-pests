@@ -538,7 +538,8 @@ public sealed partial class SkyLayer
         List<(IntPtr, float, float, float, float)> list;
         if (Near || !Settings.Bool("weather_windows")) list = new();
         else if (FakeWindows != null) list = FakeWindows;
-        else list = Win32.VisibleWindows(app.OwnPid).Select(w => (w.h, (float)w.r.Left, (float)w.r.Top, (float)w.r.Right, (float)w.r.Bottom)).ToList();
+        else list = Win32.VisibleWindows(app.OwnPid).Select(w => { var p = Predict(w.h, w.r); return (w.h, p.Item1, p.Item2, p.Item3, p.Item4); }).ToList();
+        foreach (var hw in seen.Keys.Where(h => !list.Any(w => w.Item1 == h)).ToList()) seen.Remove(hw);
         var prev = new Dictionary<IntPtr, (float l, float t, float r, float b)>(rects);
         cornerR.Clear();
         Wins = list;
@@ -673,6 +674,40 @@ public sealed partial class SkyLayer
         if (mine.Count > (hw == IntPtr.Zero ? 60 : 28)) st.SettledItems.Remove(mine[0]);
     }
 
+    // Where a window is drawn lags where it really is by the frames between reading it and the picture reaching
+    // the screen (Godot's queue plus the compositor's), so water on a window being dragged trailed behind it and
+    // caught up when it stopped. So: track each window's speed and draw everything on it where it will be by the
+    // time this frame shows. Standing still, that's exactly where it is.
+    readonly Dictionary<IntPtr, (Win32.RECT r, double t, float vx, float vy)> seen = new();
+    double frameDt = 1 / 60.0;
+
+    (float, float, float, float) Predict(IntPtr hw, Win32.RECT r)
+    {
+        double now = Clock.Now;
+        float vx = 0, vy = 0;
+        if (seen.TryGetValue(hw, out var s))
+        {
+            double dt = now - s.t;
+            bool moved = r.Left != s.r.Left || r.Top != s.r.Top;
+            bool resized = r.Right - r.Left != s.r.Right - s.r.Left || r.Bottom - r.Top != s.r.Bottom - s.r.Top;
+            if (resized) { vx = vy = 0; }
+            else if (moved && dt > 1e-4)
+            {
+                float ix = (float)((r.Left - s.r.Left) / Math.Max(dt, frameDt * 0.5)), iy = (float)((r.Top - s.r.Top) / Math.Max(dt, frameDt * 0.5));
+                vx = s.vx * 0.35f + ix * 0.65f; vy = s.vy * 0.35f + iy * 0.65f;
+            }
+            else if (dt < 1e-4) { vx = s.vx; vy = s.vy; r = s.r; }          // read twice in one frame: same answer
+            else { vx = s.vx * 0.3f; vy = s.vy * 0.3f; }                       // no move this frame: it's stopping (or the mouse paused)
+            if (Math.Abs(vx) < 5) vx = 0;
+            if (Math.Abs(vy) < 5) vy = 0;
+            vx = Math.Clamp(vx, -6000, 6000); vy = Math.Clamp(vy, -6000, 6000);
+        }
+        seen[hw] = (r, now, vx, vy);
+        float lead = (float)Math.Clamp(frameDt * 2.4, 0.022, 0.07);
+        float dx = MathF.Round(vx * lead), dy = MathF.Round(vy * lead);
+        return (r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy);
+    }
+
     /// <summary>Every frame: re-read where the windows with rain, snow or leaves on them are, so everything on
     /// them moves along at once and nothing floats behind a window you're dragging.</summary>
     void TrackWindows()
@@ -691,8 +726,7 @@ public sealed partial class SkyLayer
         {
             if (!rects.TryGetValue(hw, out var old)) continue;
             if (!Win32.IsWindow(hw) || !Win32.IsWindowVisible(hw) || Win32.IsIconic(hw)) { nextPoll = 0; continue; }
-            var fr = Win32.FrameOf(hw);
-            var nr = ((float)fr.Left, (float)fr.Top, (float)fr.Right, (float)fr.Bottom);
+            var nr = Predict(hw, Win32.FrameOf(hw));
             if (nr == old) continue;
             if (nr.Item3 - nr.Item1 != old.r - old.l || nr.Item4 - nr.Item2 != old.b - old.t) nextPoll = 0;
             float dx = nr.Item1 - old.l, dy = nr.Item2 - old.t;
@@ -755,6 +789,7 @@ public sealed partial class SkyLayer
         }
         if (strips.Count == 0) return;
         float dt = (float)Math.Min(dt0, 0.1);
+        frameDt += (Math.Clamp(dt0, 1 / 240.0, 0.1) - frameDt) * 0.1;
         if (now > nextPoll) { nextPoll = now + 0.15; PollWindows(); }
         else TrackWindows();
         if (!Near) FlowFilms(dt, app.Weather.Now() is { Wet: true });
