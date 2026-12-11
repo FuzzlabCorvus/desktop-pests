@@ -21,6 +21,7 @@ public sealed class Music
     long pushed; float level;
     AudioStreamGeneratorPlayback pb;
     float lead = 0.12f;           // seconds of music queued ahead
+    double startedAt;
     long lastSkips;
     bool amelia;                      // which engine is running
     AmbientEngine classic;
@@ -356,6 +357,7 @@ public sealed class Music
     void Start()
     {
         amelia = AmeliaLib.Available;
+        startedAt = Clock.Now;
         var gen = new AudioStreamGenerator { MixRate = Rate, BufferLength = 0.5f };
         player = new AudioStreamPlayer { Stream = gen, Name = "Music", VolumeDb = Volume() };
         app.Root.AddChild(player);
@@ -971,7 +973,8 @@ public sealed class Music
         }
         // Keep only a short lead queued (not the whole half-second buffer), so Mute, Ring a bell and the sliders are
         // heard straight away. The lead grows if the audio ever runs dry (the app stalled for a moment), then eases back.
-        int skips = pb.GetSkips();
+        long skips = pb.GetSkips();
+        if (Clock.Now < startedAt + 2.5) lastSkips = skips;            // the stream starting up empty doesn't count
         if (skips > lastSkips) lead = Math.Min(0.3f, lead + 0.05f);
         else lead = Math.Max(0.09f, lead - (float)dt * 0.002f);
         lastSkips = skips;
