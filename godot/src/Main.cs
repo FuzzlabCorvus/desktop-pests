@@ -92,6 +92,15 @@ public partial class Main : Node2D
                         break;
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
+                    case "schedule":              // tests: the Tools page and the schedule's pop-up for the first entry
+                        app.Den.Open("tools");
+                        app.After(2, () => { if (app.Schedule.Items.Count > 0) app.Schedule.Alert(app.Schedule.Items[0], "heads up! {what} in {n} min".Replace("{n}", "5"), "in 5 min"); });
+                        break;
+                    case "popouts":               // tests: the to-do list and the sticky note in their own windows
+                        app.Den.Open("tools");
+                        app.After(0.5, () => { app.Den.PopTodo(); app.Den.PopNote(); });
+                        if (parts.Length > 1) app.After(1.5, () => app.Den.EditTodoForTest(int.Parse(parts[1])));
+                        break;
                     case "place": PlaceWindow.Open(app); break;
                     case "special":               // tests: every pest's special move (--open=special[:id,id[@seconds]])
                     {

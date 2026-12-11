@@ -45,6 +45,7 @@ public sealed class App
     public readonly Dictionary<string, string> Names = new();
     public Pomodoro Pomo;
     public Reminders Reminders;
+    public Schedule Schedule;
     public Todo Todo;
     public SnoozeTag SnoozeTag;
     public PestDen Den;
@@ -85,6 +86,7 @@ public sealed class App
         Todo = new Todo(this);
         Pomo = new Pomodoro(this);
         Reminders = new Reminders(this);
+        Schedule = new Schedule(this);
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
         Dock = new MusicDock(this);
@@ -998,6 +1000,7 @@ public sealed class App
             double wall = Clock.Wall;
             Guard("pomodoro", () => Pomo.Tick(wall));
             Guard("reminders", () => Reminders.Tick(wall));
+            Guard("schedule", Schedule.Tick);
             Guard("forecast", Weather.Tick);
             Guard("needs", () => NeedsTick(wall));
             if (Stats.Tick(now, now - statsAt, Watcher) && Critters.Values.Any(c => c.Departing == null)) EarnSnack(reason: "active");

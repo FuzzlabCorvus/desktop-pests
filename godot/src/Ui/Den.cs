@@ -36,6 +36,11 @@ public sealed class PestDen
     TextEdit note;
     Dialog noteWin;
     TextEdit noteWinText;
+    Dialog todoWin;
+    VBoxContainer todoWinList;
+    Label todoWinCount;
+    int todoEditing = -1;              // the item being edited (one at a time, in one list)
+    VBoxContainer todoEditIn;
     double noteSaveAt;
 
     public PestDen(App app) { this.app = app; Look.Changed += Restyle; }
@@ -149,6 +154,7 @@ public sealed class PestDen
     {
         if (IsOpen) Rebuild();
         if (noteWin != null && noteWin.Open) { noteWin.Close(); PopNote(); }
+        if (todoWin != null && todoWin.Open) { todoWin.Close(); PopTodo(); }
     }
 
     Frame Portrait(string pid, int zoom)
@@ -425,26 +431,12 @@ public sealed class PestDen
     Control PageTools()
     {
         var T = Look.T;
-        var pg = TwoCols(null, out var left, out var right);
+        var pg = Scroll(out var inner);
+        TwoCols(inner, out var left, out var right);
         var todo = Kit.Card(left, 16);
         ((Control)todo.GetParent()).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
-        var hdr = Kit.Row(todo);
-        Kit.Text(hdr, "To-do", 13, true);
-        Kit.Spacer(hdr);
-        todoCount = Kit.Text(hdr, "", 9, muted: true);
-        var add = Kit.Row(todo);
-        var entry = Kit.Entry(add, "", "Something to do...", 200);
-        entry.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        void Add() { app.Todo.Add(entry.Text); entry.Text = ""; }
-        entry.TextSubmitted += _ => Add();
-        Kit.Pill(add, "Add", Add, "primary");
-        var sc = Scroll(out todoList);
-        sc.CustomMinimumSize = new Vector2(0, Kit.Px(220));
-        todo.AddChild(sc);
-        todoList.AddThemeConstantOverride("separation", Kit.Px(4));
-        var foot = Kit.Row(todo);
-        Kit.Spacer(foot);
-        Kit.Pill(foot, "Clear done", app.Todo.ClearDone, "ghost", small: true);
+        TodoUi(todo, out todoList, out todoCount, true);
+        ((Control)todoList.GetParent()).CustomMinimumSize = new Vector2(0, Kit.Px(460));
         onceRefreshers.Add(RefreshTodo);
         // note
         var nc = Kit.Card(right, 16);
@@ -453,11 +445,11 @@ public sealed class PestDen
         Kit.Spacer(nh);
         Kit.Pill(nh, "Pop out", PopNote, "ghost", small: true);
         note = new TextEdit { Text = Settings.Str("notes"), WrapMode = TextEdit.LineWrappingMode.Boundary, CustomMinimumSize = new Vector2(0, Kit.Px(150)) };
-        note.AddThemeStyleboxOverride("normal", UiTheme.Box(T.Soft, Kit.Px(8), null, 0, Kit.Px(10)));
-        note.AddThemeStyleboxOverride("focus", UiTheme.Box(T.Soft, Kit.Px(8), T.Accent, 1, Kit.Px(10)));
         note.AddThemeFontSizeOverride("font_size", Look.Pt(10));
         note.TextChanged += () => SaveNote(note);
         nc.AddChild(note);
+        NoteSwatches(nc);
+        PaintNotes();
         // focus timer
         var tm = Kit.Card(right, 16);
         Kit.Text(tm, "Focus timer", 13, true);
@@ -497,31 +489,225 @@ public sealed class PestDen
                 Kit.Pill(btns, "Stop", P.Stop, "ghost");
             }
         });
+        // schedule
+        var sch = Kit.Card(right, 16);
+        var sh = Kit.Row(sch);
+        Kit.Text(sh, "Schedule", 13, true);
+        Kit.Spacer(sh);
+        Kit.Text(sh, "a pest tells you when", 9, muted: true);
+        var srow = Kit.Row(sch, 6);
+        var timeIn = Kit.Entry(srow, "", "12:30", 64);
+        var whatIn = Kit.Entry(srow, "", "Lunch, stand-up...", 90);
+        whatIn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var orow = Kit.Row(sch, 6);
+        string rep = "once"; int lead = 5;
+        Kit.Choice(orow, new[] { ("once", "Just once"), ("daily", "Every day"), ("weekdays", "Weekdays") }, rep, v => rep = v);
+        Kit.Choice(orow, new[] { ("0", "On the time"), ("5", "5 min before"), ("10", "10 min before"), ("15", "15 min before") }, "5", v => lead = int.Parse(v));
+        Kit.Spacer(orow);
+        var hint = Kit.Text(sch, "", 8, muted: true);
+        void AddIt()
+        {
+            if (Schedule.ParseTime(timeIn.Text) == null) { hint.Text = "That time didn't make sense. Try 12:30, 1:30pm or 9."; return; }
+            if (whatIn.Text.Trim().Length == 0) { hint.Text = "What's happening then?"; return; }
+            app.Schedule.Add(whatIn.Text, timeIn.Text, rep, lead);
+            timeIn.Text = ""; whatIn.Text = ""; hint.Text = "";
+        }
+        timeIn.TextSubmitted += _ => AddIt();
+        whatIn.TextSubmitted += _ => AddIt();
+        Kit.Pill(orow, "Add", AddIt, "primary");
+        schedList = Kit.Col(sch, 4);
+        RefreshSchedule();
+        app.Schedule.Changed = RefreshSchedule;
         return pg;
+    }
+
+    VBoxContainer schedList;
+
+    public void RefreshSchedule()
+    {
+        if (schedList == null || !GodotObject.IsInstanceValid(schedList)) return;
+        foreach (var ch in schedList.GetChildren()) ch.QueueFree();
+        var now = DateTime.Now;
+        foreach (var e in app.Schedule.Items)
+        {
+            var entry = e;
+            var r = Kit.Row(schedList, 8);
+            var t = Kit.Text(r, e.When, 10, true);
+            t.CustomMinimumSize = new Vector2(Kit.Px(70), 0);
+            var next = Schedule.Next(e, now);
+            string when = e.Repeat == "once" ? (next?.Date == now.Date ? "today" : next != null ? "tomorrow" : "done") : e.RepeatLabel;
+            var l = Kit.Text(r, e.Text, 10, wrap: 150);
+            l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            Kit.Text(r, when, 8, muted: true);
+            Kit.Pill(r, "✕", () => app.Schedule.Delete(entry), "ghost", small: true);
+        }
+        if (app.Schedule.Items.Count == 0) Kit.Text(schedList, "Nothing scheduled. Add a meeting or lunch and a pest pops up to tell you.", 9, muted: true, wrap: 300);
+    }
+
+    /// <summary>The to-do list's parts: a header (with Pop out in the Den), the entry, the list and Clear done.
+    /// Used by the Den's Tools page and by the popped-out window; both show the same list.</summary>
+    void TodoUi(VBoxContainer into, out VBoxContainer list, out Label count, bool inDen)
+    {
+        var hdr = Kit.Row(into);
+        Kit.Text(hdr, "To-do", 13, true);
+        Kit.Spacer(hdr);
+        count = Kit.Text(hdr, "", 9, muted: true);
+        if (inDen) Kit.Pill(hdr, "Pop out", PopTodo, "ghost", small: true);
+        var add = Kit.Row(into);
+        var entry = Kit.Entry(add, "", "Something to do...", inDen ? 200 : 100);
+        entry.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        void Add() { app.Todo.Add(entry.Text); entry.Text = ""; }
+        entry.TextSubmitted += _ => Add();
+        Kit.Pill(add, "Add", Add, "primary");
+        var sc = Scroll(out list);
+        sc.CustomMinimumSize = new Vector2(0, Kit.Px(inDen ? 220 : 120));
+        into.AddChild(sc);
+        list.AddThemeConstantOverride("separation", Kit.Px(4));
+        var foot = Kit.Row(into);
+        if (inDen) Kit.Text(foot, "Click a task to edit it.", 8, muted: true);
+        Kit.Spacer(foot);
+        Kit.Pill(foot, "Clear done", app.Todo.ClearDone, "ghost", small: true);
     }
 
     public void RefreshTodo()
     {
-        if (todoList == null || !GodotObject.IsInstanceValid(todoList)) return;
-        var T = Look.T;
-        foreach (var ch in todoList.GetChildren()) ch.QueueFree();
+        if (todoList != null && GodotObject.IsInstanceValid(todoList)) FillTodo(todoList, todoCount);
+        if (todoWin != null && todoWin.Open && GodotObject.IsInstanceValid(todoWinList)) FillTodo(todoWinList, todoWinCount);
+    }
+
+    void FillTodo(VBoxContainer list, Label count)
+    {
+        foreach (var ch in list.GetChildren()) ch.QueueFree();
         var items = app.Todo.Items;
+        float wrap = list == todoWinList ? 0 : 300;          // the pop-out wraps to whatever width it's given
         for (int i = 0; i < items.Count; i++)
         {
             int idx = i;
             var it = items[i];
-            var r = Kit.Row(todoList, 8);
-            var box = new CheckBox { ButtonPressed = it.Done, FocusMode = Control.FocusModeEnum.None };
+            var r = Kit.Row(list, 8);
+            var box = new CheckBox { ButtonPressed = it.Done, FocusMode = Control.FocusModeEnum.None, SizeFlagsVertical = Control.SizeFlags.ShrinkBegin };
             box.Toggled += on => app.Todo.SetDone(idx, on);
             r.AddChild(box);
-            var l = Kit.Text(r, it.Done ? Strike(it.Text) : it.Text, 10, muted: it.Done, wrap: 300);
-            l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            var x = Kit.Pill(r, "✕", () => app.Todo.Delete(idx), "ghost", small: true);
+            if (todoEditing == idx && (todoEditIn == null || todoEditIn == list))
+            {
+                var ed = Kit.Entry(r, it.Text, "", 80);
+                ed.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                bool done = false;
+                void Finish(bool keep)
+                {
+                    if (done || !GodotObject.IsInstanceValid(ed) || ed.IsQueuedForDeletion()) return;
+                    done = true;
+                    todoEditing = -1; todoEditIn = null;
+                    if (keep) app.Todo.Edit(idx, ed.Text); else RefreshTodo();
+                }
+                ed.TextSubmitted += _ => Finish(true);
+                ed.FocusExited += () => Callable.From(() => Finish(true)).CallDeferred();
+                ed.GuiInput += e => { if (e is InputEventKey { Pressed: true, Keycode: Key.Escape }) Finish(false); };
+                Callable.From(() => { if (GodotObject.IsInstanceValid(ed)) { ed.GrabFocus(); ed.CaretColumn = ed.Text.Length; } }).CallDeferred();
+            }
+            else
+            {
+                var l = Kit.Text(r, it.Done ? Strike(it.Text) : it.Text, 10, muted: it.Done, wrap: wrap);
+                l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                if (wrap == 0) { l.AutowrapMode = TextServer.AutowrapMode.WordSmart; l.CustomMinimumSize = new Vector2(Kit.Px(60), 0); }
+                l.MouseFilter = Control.MouseFilterEnum.Stop;
+                l.MouseDefaultCursorShape = Control.CursorShape.Ibeam;
+                l.TooltipText = "Click to edit";
+                l.GuiInput += e =>
+                {
+                    if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                        Callable.From(() => { todoEditing = idx; todoEditIn = list; RefreshTodo(); }).CallDeferred();
+                };
+            }
+            Kit.Pill(r, "✕", () => { todoEditing = -1; app.Todo.Delete(idx); }, "ghost", small: true);
         }
-        if (items.Count == 0) Kit.Text(todoList, "Nothing yet. Add something above;\na pest celebrates when you tick it off.", 9, muted: true);
+        if (items.Count == 0) Kit.Text(list, "Nothing yet. Add something above;\na pest celebrates when you tick it off.", 9, muted: true);
         int left = items.Count(i => !i.Done);
-        if (todoCount != null) todoCount.Text = items.Count > 0 ? $"{left} left" : "";
+        if (count != null && GodotObject.IsInstanceValid(count)) count.Text = items.Count > 0 ? $"{left} left" : "";
     }
+
+    public void EditTodoForTest(int idx) { todoEditing = idx; todoEditIn = todoWinList; RefreshTodo(); }
+
+    /// <summary>The to-do list in its own small window that stays on top of your others.</summary>
+    public void PopTodo()
+    {
+        if (todoWin != null && todoWin.Open) { todoWin.Focus(); return; }
+        todoWin = new Dialog("To-do", resizable: true, pad: 14);
+        todoWin.Win.WrapControls = false;
+        todoWin.Win.AlwaysOnTop = true;
+        todoWin.Body.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        TodoUi(todoWin.Body, out todoWinList, out todoWinCount, false);
+        ((Control)todoWinList.GetParent()).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        FillTodo(todoWinList, todoWinCount);
+        todoWin.Show();
+        todoWin.Win.Size = new Vector2I(Kit.Px(340), Kit.Px(400));
+    }
+
+    // sticky note colours: paper, then ink
+    public static readonly (string id, string label, Color paper, Color ink)[] NoteColours =
+    {
+        ("theme", "Plain", default, default),
+        ("yellow", "Yellow", new Color("fff1a8"), new Color("3d3520")),
+        ("pink", "Pink", new Color("ffd3e0"), new Color("432532")),
+        ("blue", "Blue", new Color("cfe6ff"), new Color("1f3346")),
+        ("green", "Green", new Color("d4f2c8"), new Color("233a1e")),
+        ("lilac", "Lilac", new Color("e4d8ff"), new Color("31274a")),
+        ("peach", "Peach", new Color("ffdcc2"), new Color("472d1c")),
+    };
+
+    void NoteSwatches(Node into)
+    {
+        var row = Kit.Row(into, 6);
+        foreach (var (id, label, paper, _) in NoteColours)
+        {
+            string cid = id;
+            bool on = Settings.Str("note_color", "theme") == id;
+            var fill = id == "theme" ? Look.T.Card : paper;
+            var b = new Button { CustomMinimumSize = new Vector2(Kit.Px(20), Kit.Px(20)), TooltipText = label, FocusMode = Control.FocusModeEnum.None,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand };
+            int rad = Kit.Px(10);
+            foreach (var st in new[] { "normal", "hover", "pressed" })
+                b.AddThemeStyleboxOverride(st, UiTheme.Box(fill, rad, on ? Look.T.Accent : st == "hover" ? Look.T.Ink : Look.T.Line, on ? 2 : 1, 0));
+            b.Pressed += () => { Settings.Set("note_color", cid); Settings.Save(); PaintNotes(); RebuildSwatches(); };
+            row.AddChild(b);
+            swatchRows.Add(row);
+        }
+    }
+    readonly List<HBoxContainer> swatchRows = new();
+
+    void RebuildSwatches()
+    {
+        foreach (var row in swatchRows.Distinct().ToList())
+        {
+            if (!GodotObject.IsInstanceValid(row)) continue;
+            var parent = row.GetParent();
+            int at = row.GetIndex();
+            row.QueueFree();
+            parent.RemoveChild(row);
+            NoteSwatches(parent);
+            var made = swatchRows[^1];
+            parent.MoveChild(made, at);
+        }
+        swatchRows.RemoveAll(r => !GodotObject.IsInstanceValid(r) || r.IsQueuedForDeletion());
+    }
+
+    void PaintNotes()
+    {
+        var c = NoteColours.FirstOrDefault(n => n.id == Settings.Str("note_color", "theme"));
+        bool plain = c.id is null or "theme";
+        var paper = plain ? Look.T.Soft : c.paper;
+        foreach (var (ed, rad) in new[] { (note, Kit.Px(8)), (noteWinText, 0) })
+        {
+            if (ed == null || !GodotObject.IsInstanceValid(ed)) continue;
+            ed.AddThemeStyleboxOverride("normal", UiTheme.Box(paper, rad, null, 0, Kit.Px(10)));
+            ed.AddThemeStyleboxOverride("focus", UiTheme.Box(paper, rad, rad > 0 ? Look.T.Accent : null, rad > 0 ? 1 : 0, Kit.Px(10)));
+            if (plain) { ed.RemoveThemeColorOverride("font_color"); ed.RemoveThemeColorOverride("caret_color"); }
+            else { ed.AddThemeColorOverride("font_color", c.ink); ed.AddThemeColorOverride("caret_color", c.ink); }
+        }
+        if (noteWinBack != null && GodotObject.IsInstanceValid(noteWinBack))
+            noteWinBack.AddThemeStyleboxOverride("panel", UiTheme.Box(paper, 0, null, 0, 0));
+    }
+    PanelContainer noteWinBack;
 
     static string Strike(string s) => string.Concat(s.Select(c => c + "̶"));
 
@@ -534,7 +720,7 @@ public sealed class PestDen
     }
 
     /// <summary>A small sticky note that stays on top of your windows.</summary>
-    void PopNote()
+    public void PopNote()
     {
         if (noteWin != null && noteWin.Open) { noteWin.Focus(); return; }
         noteWin = new Dialog("Note", resizable: true, pad: 0);
@@ -542,11 +728,17 @@ public sealed class PestDen
         noteWin.Win.AlwaysOnTop = true;
         noteWin.Win.Size = new Vector2I(Kit.Px(280), Kit.Px(240));
         noteWinText = new TextEdit { Text = Settings.Str("notes"), WrapMode = TextEdit.LineWrappingMode.Boundary, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        noteWinText.AddThemeStyleboxOverride("normal", UiTheme.Box(Look.T.Soft, 0, null, 0, Kit.Px(10)));
-        noteWinText.AddThemeStyleboxOverride("focus", UiTheme.Box(Look.T.Soft, 0, null, 0, Kit.Px(10)));
         noteWinText.TextChanged += () => SaveNote(noteWinText);
         noteWin.Body.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        noteWin.Body.AddThemeConstantOverride("separation", 0);
         noteWin.Body.AddChild(noteWinText);
+        noteWinBack = new PanelContainer();
+        var pad = new MarginContainer();
+        foreach (var side in new[] { "left", "right", "top", "bottom" }) pad.AddThemeConstantOverride("margin_" + side, Kit.Px(side == "top" ? 4 : 8));
+        noteWinBack.AddChild(pad);
+        noteWin.Body.AddChild(noteWinBack);
+        NoteSwatches(pad);
+        PaintNotes();
         noteWin.Show();
         noteWin.Win.Size = new Vector2I(Kit.Px(280), Kit.Px(240));
     }

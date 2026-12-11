@@ -370,6 +370,16 @@ public sealed class Todo
         }
     }
 
+    public void Edit(int idx, string text)
+    {
+        if (idx < 0 || idx >= Items.Count) return;
+        text = text.Trim();
+        if (text.Length == 0) { Delete(idx); return; }
+        Items[idx].Text = text;
+        Save();
+        Refresh();
+    }
+
     public void Delete(int idx)
     {
         if (idx < 0 || idx >= Items.Count) return;
@@ -383,5 +393,151 @@ public sealed class Todo
         Items = Items.Where(i => !i.Done).ToList();
         Save();
         Refresh();
+    }
+}
+
+/// <summary>Things at a time of day (a meeting, lunch): a pest calls it out a few minutes before and again on
+/// the time, and a small card pops up over your windows. Kept in schedule.json next to the settings.</summary>
+public sealed class Schedule
+{
+    public sealed class Entry
+    {
+        public string Text = "";
+        public int Hour, Minute;
+        public string Repeat = "once";          // once (on Date), daily, weekdays
+        public string Date = "";                // yyyy-MM-dd, for once
+        public int Lead = 5;                    // minutes of warning first (0: just on the time)
+        public string Fired = "";               // "yyyy-MM-dd lead|at" already shown, so nothing repeats
+        public string When => $"{(Hour % 12 == 0 ? 12 : Hour % 12)}:{Minute:00} {(Hour < 12 ? "AM" : "PM")}";
+        public string RepeatLabel => Repeat switch { "daily" => "every day", "weekdays" => "weekdays", _ => "today" };
+    }
+
+    static readonly string[] Soon = { "heads up! {what} in {n} min", "psst. {what} in {n} minutes", "{n} min until {what}. just saying." };
+    static readonly string[] Now = { "it's time: {what}!", "{what}! now! go go go", "hey! {what} is starting" };
+
+    readonly App app;
+    readonly string path;
+    public List<Entry> Items = new();
+    public Action Changed;
+
+    public Schedule(App app)
+    {
+        this.app = app;
+        path = Path.Combine(Settings.Dir, "schedule.json");
+        try
+        {
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonArray a)
+                foreach (var n in a.OfType<JsonObject>())
+                    Items.Add(new Entry
+                    {
+                        Text = (string)n["text"] ?? "", Hour = (int?)n["hour"] ?? 12, Minute = (int?)n["minute"] ?? 0,
+                        Repeat = (string)n["repeat"] ?? "once", Date = (string)n["date"] ?? "", Lead = (int?)n["lead"] ?? 5, Fired = (string)n["fired"] ?? "",
+                    });
+        }
+        catch (Exception e) { Log.Error("schedule load: " + e.Message); }
+        Sort();
+    }
+
+    void Sort() => Items = Items.OrderBy(e => e.Hour * 60 + e.Minute).ToList();
+
+    public void Save()
+    {
+        try
+        {
+            var a = new JsonArray();
+            foreach (var e in Items)
+                a.Add(new JsonObject { ["text"] = e.Text, ["hour"] = e.Hour, ["minute"] = e.Minute, ["repeat"] = e.Repeat, ["date"] = e.Date, ["lead"] = e.Lead, ["fired"] = e.Fired });
+            File.WriteAllText(path, a.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
+        }
+        catch (Exception e) { Log.Error("schedule save: " + e.Message); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>"12:30", "1:30pm", "9", "13:05", "noon". Null if it isn't a time.</summary>
+    public static (int h, int m)? ParseTime(string s)
+    {
+        s = s.Trim().ToLowerInvariant().Replace(".", ":");
+        if (s == "noon") return (12, 0);
+        if (s == "midnight") return (0, 0);
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"^(\d{1,2})(?::?(\d{2}))?\s*(a|am|p|pm)?$");
+        if (!m.Success) return null;
+        int h = int.Parse(m.Groups[1].Value), mi = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0;
+        string ap = m.Groups[3].Value;
+        if (mi > 59 || h > 23 || (ap != "" && (h < 1 || h > 12))) return null;
+        if (ap.StartsWith("p") && h < 12) h += 12;
+        if (ap.StartsWith("a") && h == 12) h = 0;
+        return (h, mi);
+    }
+
+    public bool Add(string text, string time, string repeat, int lead)
+    {
+        if (ParseTime(time) is not { } t || text.Trim().Length == 0) return false;
+        var now = DateTime.Now;
+        var e = new Entry { Text = text.Trim(), Hour = t.h, Minute = t.m, Repeat = repeat, Lead = lead };
+        if (repeat == "once")                 // a time already gone today means tomorrow
+            e.Date = (new DateTime(now.Year, now.Month, now.Day, t.h, t.m, 0) <= now ? now.AddDays(1) : now).ToString("yyyy-MM-dd");
+        Items.Add(e);
+        Sort();
+        Save();
+        return true;
+    }
+
+    public void Delete(Entry e) { Items.Remove(e); Save(); }
+
+    static bool OnDay(Entry e, DateTime d) => e.Repeat switch
+    {
+        "daily" => true,
+        "weekdays" => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday),
+        _ => e.Date == d.ToString("yyyy-MM-dd"),
+    };
+
+    /// <summary>The next time it happens (for the list), or null for a one-off that's been and gone.</summary>
+    public static DateTime? Next(Entry e, DateTime now)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            var d = now.Date.AddDays(i);
+            var at = d.AddHours(e.Hour).AddMinutes(e.Minute);
+            if (at >= now.AddMinutes(-1) && OnDay(e, d)) return at;
+        }
+        return null;
+    }
+
+    public void Tick()
+    {
+        var now = DateTime.Now;
+        bool dirty = false;
+        foreach (var e in Items.ToList())
+        {
+            if (!OnDay(e, now.Date)) continue;
+            var at = now.Date.AddHours(e.Hour).AddMinutes(e.Minute);
+            string day = now.ToString("yyyy-MM-dd");
+            // the warning, if it's due and the meeting itself hasn't started yet
+            if (e.Lead > 0 && now >= at.AddMinutes(-e.Lead) && now < at && !e.Fired.Contains(day + " lead"))
+            {
+                e.Fired = day + " lead"; dirty = true;
+                int n = Math.Max(1, (int)Math.Ceiling((at - now).TotalMinutes));
+                Alert(e, Rng.Pick(Soon).Replace("{n}", n.ToString()), $"in {n} min");
+            }
+            // on the time (up to 10 minutes late, e.g. after the PC was asleep)
+            if (now >= at && now < at.AddMinutes(10) && !e.Fired.Contains(day + " at"))
+            {
+                e.Fired = day + " at"; dirty = true;
+                Alert(e, Rng.Pick(Now), "now");
+            }
+            if (e.Repeat == "once" && now >= at.AddMinutes(30)) { Items.Remove(e); dirty = true; }
+        }
+        if (dirty) Save();
+    }
+
+    public void Alert(Entry e, string line, string when)
+    {
+        string what = e.Text.Length <= 40 ? e.Text : e.Text[..37] + "...";
+        string said = line.Replace("{what}", what);
+        var c = app.AvailableCritters().Where(x => x.State != "announce").ToList() is { Count: > 0 } cands ? app.NearestToPointer(cands) : null;
+        c?.Announce(said, 40);
+        if (Settings.Bool("schedule_popup")) ScheduleCard.Show(app, e, said, when, c?.Id);
+        else if (c == null) app.Tray.Balloon(App.Name, said);
+        app.Sfx.Play("chime");
     }
 }
