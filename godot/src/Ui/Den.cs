@@ -10,7 +10,7 @@ namespace DesktopPests;
 /// focus timer), weather, activity stats and settings. Its look follows the art style and light/dark.</summary>
 public sealed class PestDen
 {
-    static readonly (string id, string label)[] Tabs = { ("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("weather", "Weather"), ("music", "Music"), ("stats", "Stats"), ("settings", "Settings") };
+    static readonly (string id, string label)[] Tabs = { ("pests", "Pests"), ("snacks", "Snacks"), ("tools", "Tools"), ("weather", "Weather"), ("music", "Music"), ("style", "Style"), ("stats", "Stats"), ("settings", "Settings") };
     static readonly (string icon, string what, string gets)[] Earn = {
         ("✓", "Finish a to-do", "+1 snack"), ("◷", "Finish a Pomodoro focus session", "+2 snacks"),
         ("≈", "Click the hydration reminder after a drink", "+1 water"), ("★", "Every half hour you're active at the computer", "+1 snack"),
@@ -135,7 +135,7 @@ public sealed class PestDen
         page = key switch
         {
             "pests" => PagePests(), "snacks" => PageSnacks(), "tools" => PageTools(), "weather" => PageWeather(), "music" => PageMusic(),
-            "stats" => PageStats(), _ => PageSettings(),
+            "stats" => PageStats(), "style" => PageStyle(), _ => PageSettings(),
         };
         bodyHost.AddChild(page);
         Refresh(true);
@@ -196,12 +196,12 @@ public sealed class PestDen
         Kit.Spacer(sr);
         Kit.Pill(sr, "Wake them up", app.Unsnooze, "primary", small: true);
         var gap = Kit.Spacer(bar);
-        var crew = Kit.Pill(bar, "Send everyone home", () => { if (app.EveryoneHome()) app.BringAllBack(); else app.SendAllHome(); Refresh(true); }, "ghost");
+        var allOut = Kit.Pill(bar, "Bring everyone out", () => { app.BringEveryoneOut(); Refresh(true); }, "primary");
+        var crew = Kit.Pill(bar, "Send everyone home", () => { app.SendAllHome(); Refresh(true); }, "ghost");
         refreshers.Add(() =>
         {
-            bool home = app.EveryoneHome();
-            crew.Text = home ? "Bring everyone back" : "Send everyone home";
-            crew.ThemeTypeVariation = home ? "Primary" : "Ghost";
+            allOut.Disabled = app.EveryoneOut();
+            crew.Disabled = app.EveryoneHome();
             snoozeParent.Visible = app.Snoozed();
             gap.Visible = !app.Snoozed();
             if (app.Snoozed()) snoozeText.Text = $"zzz  Everyone's snoozing ({(int)((app.SnoozeUntil - Clock.Wall) / 60) + 1} min left)";
@@ -524,6 +524,26 @@ public sealed class PestDen
         schedList = Kit.Col(sch, 4);
         RefreshSchedule();
         app.Schedule.Changed = RefreshSchedule;
+        VBoxContainer sec;
+        sec = Section(left, "Focus timer settings");
+        Toggle(sec, "pomodoro_enabled", "Enabled");
+        Num(sec, "pomo_work", "Focus for", " min");
+        Num(sec, "pomo_short", "Short break", " min");
+        Num(sec, "pomo_long", "Long break", " min");
+        Num(sec, "pomo_long_every", "Long break after every", " pomodoros", 1, 12);
+        Toggle(sec, "pomo_auto_breaks", "Start breaks automatically");
+        Toggle(sec, "pomo_auto_focus", "Start the next focus automatically");
+        Toggle(sec, "pomo_quiet", "Pests stay quiet while you focus");
+        Toggle(sec, "pomo_badge", "Show the timer badge");
+        sec = Section(right, "Reminders");
+        Toggle(sec, "hydration_enabled", "Hydration reminder");
+        Num(sec, "hydration_minutes", "Every", " min");
+        Toggle(sec, "hydration_on_clock", "Line up with the clock", "60 = the top of every hour.");
+        Toggle(sec, "movement_enabled", "Movement reminder");
+        Num(sec, "movement_minutes", "Every", " min");
+        Toggle(sec, "movement_on_clock", "Line up with the clock", "30 = on the hour and half hour.");
+        Toggle(sec, "todo_enabled", "To-do list");
+        Num(sec, "todo_nag_minutes", "Nudge me about open tasks every", " min (0 = never)", 0, 480);
         return pg;
     }
 
@@ -1399,7 +1419,9 @@ public sealed class PestDen
         Kit.Text(sec, "To put the pests on stream as their own layer: in OBS, add a Game Capture of \"Desktop Pests overlay\" with Allow Transparency on (and choose \"Everything\" above so the display capture doesn't show them twice). The music is made live on your PC, not recorded songs.", 8, muted: true, wrap: 340);
     }
 
-    Control PageSettings()
+    /// <summary>How it all looks: the appearance, art style and size, the trash can, the ground and the
+    /// decorations along the taskbar.</summary>
+    Control PageStyle()
     {
         var sc = Scroll(out var inner);
         TwoCols(inner, out var left, out var right);
@@ -1408,12 +1430,6 @@ public sealed class PestDen
             v => Callable.From(() => app.SetAppearance(v)).CallDeferred());
         Segmented(sec, "Art style (the whole app follows it)", ArtFiles.Styles, Settings.Str("style"), v => Callable.From(() => app.SetStyle(v)).CallDeferred());
         Segmented(sec, "Size", new[] { ("small", "Small"), ("medium", "Medium"), ("large", "Large") }, Settings.Str("size"), v => app.SetSize(v));
-        StreamingSection(right);
-        sec = Section(left, "Your pests");
-        Toggle(sec, "chatty", "Speech bubbles");
-        Toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.");
-        Toggle(sec, "react_input", "React to typing and clicks", "They type along and glance at clicks. Only notices that you type, never what.");
-        Toggle(sec, "needs", "Needs", "Hunger, thirst and energy. Feed them from the Snacks tab.");
         sec = Section(left, "Trash can");
         var bins = new List<(string, string)> { ("none", "None") };
         foreach (var kv in app.Can.Containers()) bins.Add((kv.Key, kv.Value?["name"]?.GetValue<string>() ?? ArtFiles.Cap(kv.Key)));
@@ -1421,12 +1437,13 @@ public sealed class PestDen
         {
             if (v == "none") { if (Settings.Bool("show_can")) app.ToggleCan(false); }
             else { if (!Settings.Bool("show_can")) app.ToggleCan(true); app.SetContainer(v); }
-            Rebuild("settings");
+            Rebuild("style");
         }).CallDeferred());
         if (app.Can.CanBurn && Settings.Bool("show_can"))
-            Kit.Pill(sec, app.Can.Burning ? "Put out the fire" : "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); Rebuild("settings"); }, "ghost", small: true);
-        if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
-        sec = Section(left, "Decorations");
+            Kit.Pill(sec, app.Can.Burning ? "Put out the fire" : "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); Rebuild("style"); }, "ghost", small: true);
+        sec = Section(left, "The ground");
+        Toggle(sec, "ground", "Mossy taskbar", "A strip of moss and grass along the top of the taskbar for everyone to stand on.");
+        sec = Section(right, "Decorations");
         Kit.Text(sec, "Click one to put it on your taskbar. Drag them along the ground; right-click to flip, remove or write on the sign.", 8, muted: true, wrap: 380);
         var dg = new GridContainer { Columns = 4 };
         dg.AddThemeConstantOverride("h_separation", Kit.Px(8));
@@ -1450,41 +1467,60 @@ public sealed class PestDen
             var lb = Kit.Text(tc, app.Decor.Label(kind), 8, muted: true);
             lb.HorizontalAlignment = HorizontalAlignment.Center;
             lb.MouseFilter = Control.MouseFilterEnum.Ignore;
-            tile.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Callable.From(() => { app.Decor.Add(kind); Rebuild("settings"); }).CallDeferred(); };
+            tile.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Callable.From(() => { app.Decor.Add(kind); Rebuild("style"); }).CallDeferred(); };
         }
         var drow = Kit.Row(sec);
         Kit.Text(drow, $"{app.Decor.Pieces.Count} out", 9, muted: true);
         Kit.Spacer(drow);
-        if (app.Decor.Pieces.Count > 0) Kit.Pill(drow, "Remove all", () => { app.Decor.Clear(); Rebuild("settings"); }, "ghost", small: true);
+        if (app.Decor.Pieces.Count > 0) Kit.Pill(drow, "Remove all", () => { app.Decor.Clear(); Rebuild("style"); }, "ghost", small: true);
+        return sc;
+    }
+
+    /// <summary>App-wide behaviour, startup, streaming and privacy. How things look is on the Style tab; the
+    /// timers and reminders are with the tools.</summary>
+    Control PageSettings()
+    {
+        var sc = Scroll(out var inner);
+        TwoCols(inner, out var left, out var right);
+        VBoxContainer sec;
+        sec = Section(left, "Your pests");
+        Toggle(sec, "chatty", "Speech bubbles");
+        Toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.");
+        Toggle(sec, "needs", "Needs", "Hunger, thirst and energy. Feed them from the Snacks tab.");
         sec = Section(left, "Where they live");
         Segmented(sec, null, new[] { ("behind", "Behind my windows"), ("front", "In front of everything") }, Settings.Bool("topmost") ? "front" : "behind", v => Set("topmost", v == "front"));
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
-        Toggle(sec, "ground", "Mossy taskbar");
         Segmented(sec, $"Monitors ({app.Monitors.Count} found)", new[] { ("primary", "Main monitor"), ("all", "All monitors") }, Settings.Str("monitors"), v => Set("monitors", v));
-        sec = Section(right, "Pomodoro timer");
-        Toggle(sec, "pomodoro_enabled", "Enabled");
-        Num(sec, "pomo_work", "Focus for", " min");
-        Num(sec, "pomo_short", "Short break", " min");
-        Num(sec, "pomo_long", "Long break", " min");
-        Num(sec, "pomo_long_every", "Long break after every", " pomodoros", 1, 12);
-        Toggle(sec, "pomo_auto_breaks", "Start breaks automatically");
-        Toggle(sec, "pomo_auto_focus", "Start the next focus automatically");
-        Toggle(sec, "pomo_quiet", "Pests stay quiet while you focus");
-        Toggle(sec, "pomo_badge", "Show the timer badge");
-        sec = Section(right, "Reminders");
-        Toggle(sec, "hydration_enabled", "Hydration reminder");
-        Num(sec, "hydration_minutes", "Every", " min");
-        Toggle(sec, "hydration_on_clock", "Line up with the clock", "60 = the top of every hour.");
-        Toggle(sec, "movement_enabled", "Movement reminder");
-        Num(sec, "movement_minutes", "Every", " min");
-        Toggle(sec, "movement_on_clock", "Line up with the clock", "30 = on the hour and half hour.");
-        Toggle(sec, "todo_enabled", "To-do list");
-        Num(sec, "todo_nag_minutes", "Nudge me about open tasks every", " min (0 = never)", 0, 480);
-        sec = Section(right, "Startup");
+        sec = Section(left, "Startup");
         if (OperatingSystem.IsWindows()) Kit.Toggle(sec, "Start with Windows", App.StartupEnabled(), App.SetStartup);
         Toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.");
         Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests and Cancel.");
+        PrivacySection(right);
+        StreamingSection(right);
         return sc;
+    }
+
+    void PrivacySection(Control right)
+    {
+        var sec = Section(right, "Privacy");
+        Kit.Text(sec, "Desktop Pests keeps everything on this PC. It never records what you type, what's on your screen or what's in your windows: it notices that you type or click (as counts), where windows are (so the weather can land on them) and which apps are open full screen or using the camera or mic (only \"in use or not\").", 8, muted: true, wrap: 400);
+        Toggle(sec, "react_input", "Notice typing and clicks", "Pests type along and glance at clicks; the Stats tab counts them. Never which keys or where.");
+        if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
+        string place = Settings.Str("weather_place");
+        var row = Kit.Row(sec, 8);
+        Kit.Text(row, place.Length > 0 ? $"Live weather location: {place}" : "No location saved. Live weather is off or not set up.", 9, wrap: 260);
+        Kit.Spacer(row);
+        if (place.Length > 0 || Settings.S["weather_lat"] != null)
+            Kit.Pill(row, "Forget it", () =>
+            {
+                Settings.Set("weather_place", ""); Settings.S["weather_lat"] = null; Settings.S["weather_lon"] = null;
+                if (Settings.Str("weather") == "local") Settings.Set("weather", "off");
+                Settings.Save(); app.SettingsChanged(); app.Sky.Rebuild(); Rebuild("settings");
+            }, "ghost", small: true);
+        var row2 = Kit.Row(sec, 8);
+        Kit.Text(row2, "Activity stats (the last 14 days of counts)", 9);
+        Kit.Spacer(row2);
+        Kit.Pill(row2, "Clear them", () => { app.Stats.Clear(); Settings.Save(); Rebuild("settings"); }, "ghost", small: true);
     }
 
     void Num(Control parent, string key, string before, string after, int lo = 1, int hi = 480) =>

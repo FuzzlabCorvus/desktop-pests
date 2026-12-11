@@ -149,8 +149,8 @@ public sealed class PestMenu
 
         // quick picks only, one submenu deep (nested submenus misbehave on the transparent overlays);
         // everything else lives in the Pest Den
-        if (app.EveryoneHome()) m.Cmd("Bring everyone back", app.BringAllBack);
-        else m.Cmd("Send everyone home", app.SendAllHome);
+        if (!app.EveryoneOut()) m.Cmd("Bring everyone out", app.BringEveryoneOut);
+        if (!app.EveryoneHome()) m.Cmd("Send everyone home", app.SendAllHome);
 
         var wm = m.Sub("Weather");
         string mode = Settings.Str("weather", "off");

@@ -157,7 +157,7 @@ public sealed class Decorations
         m.Cmd("Flip", () => { p.Flip = !p.Flip; Show(p); Save(); });
         m.Cmd("Remove", () => Remove(p));
         m.Sep();
-        m.Cmd("More decorations...", () => app.Den.Open("settings"));
+        m.Cmd("More decorations...", () => app.Den.Open("style"));
         app.Menu.Show(m, at);
     }
 

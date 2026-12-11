@@ -333,6 +333,17 @@ public sealed class App
         Den.Refresh();
     }
 
+    /// <summary>Every pest there is, out on the desktop at once.</summary>
+    public void BringEveryoneOut()
+    {
+        foreach (var pid in Available)
+            if (!Critters.TryGetValue(pid, out var c) || c.Departing != null) TogglePest(pid, true);
+        ToldEmpty = false;
+        Den.Refresh();
+    }
+
+    public bool EveryoneOut() => Available.All(pid => Critters.TryGetValue(pid, out var c) && c.Departing == null);
+
     public void TogglePest(string pid, bool on)
     {
         if (on)

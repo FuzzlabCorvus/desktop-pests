@@ -143,6 +143,13 @@ public sealed class ActivityStats
         return earned;
     }
 
+    /// <summary>Forget every day's counts (Settings > Privacy).</summary>
+    public void Clear()
+    {
+        Data()["days"] = new JsonObject();
+        seenKeys = seenClicks = 0;
+    }
+
     /// <summary>One more of something today (pets given, snacks shared, to-dos done, focus sessions...).</summary>
     public void Count(string key, double n = 1)
     {
