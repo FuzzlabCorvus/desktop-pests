@@ -93,10 +93,11 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "place": PlaceWindow.Open(app); break;
-                    case "special":               // tests: every pest's special move (--open=special[:id,id])
+                    case "special":               // tests: every pest's special move (--open=special[:id,id[@seconds]])
                     {
-                        var ids = parts.Length > 1 ? parts[1].Split(',') : null;
-                        double t = 1;
+                        var spec = parts.Length > 1 ? parts[1].Split('@') : null;
+                        var ids = spec != null && spec[0] != "" ? spec[0].Split(',') : null;
+                        double t = spec is { Length: > 1 } ? double.Parse(spec[1], CultureInfo.InvariantCulture) : 1;
                         foreach (var c in app.Critters.Values.ToList())
                             if (ids == null || ids.Contains(c.Id)) { var cc = c; app.After(t, () => Specials.Do(app, cc)); t += 0.3; }
                         break;
