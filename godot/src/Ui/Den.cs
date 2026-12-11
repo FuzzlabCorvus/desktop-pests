@@ -1433,14 +1433,23 @@ public sealed class PestDen
         sec = Section(left, "Trash can");
         var bins = new List<(string, string)> { ("none", "None") };
         foreach (var kv in app.Can.Containers()) bins.Add((kv.Key, kv.Value?["name"]?.GetValue<string>() ?? ArtFiles.Cap(kv.Key)));
+        Button fire = null;
+        void FireBtn()             // updated in place: the page is never rebuilt for these
+        {
+            if (fire == null || !GodotObject.IsInstanceValid(fire)) return;
+            fire.Visible = app.Can.CanBurn && Settings.Bool("show_can");
+            fire.Text = app.Can.Burning ? "Put out the fire" : "Start a dumpster fire";
+        }
         Segmented(sec, null, bins.ToArray(), Settings.Bool("show_can") ? app.Can.Kind : "none", v => Callable.From(() =>
         {
             if (v == "none") { if (Settings.Bool("show_can")) app.ToggleCan(false); }
             else { if (!Settings.Bool("show_can")) app.ToggleCan(true); app.SetContainer(v); }
-            Rebuild("style");
+            FireBtn();
         }).CallDeferred());
-        if (app.Can.CanBurn && Settings.Bool("show_can"))
-            Kit.Pill(sec, app.Can.Burning ? "Put out the fire" : "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); Rebuild("style"); }, "ghost", small: true);
+        fire = Kit.Pill(sec, "", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); FireBtn(); }, "ghost", small: true);
+        fire.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        FireBtn();
+        refreshers.Add(FireBtn);
         sec = Section(left, "The ground");
         Toggle(sec, "ground", "Mossy taskbar", "A strip of moss and grass along the top of the taskbar for everyone to stand on.");
         sec = Section(right, "Decorations");
@@ -1467,12 +1476,21 @@ public sealed class PestDen
             var lb = Kit.Text(tc, app.Decor.Label(kind), 8, muted: true);
             lb.HorizontalAlignment = HorizontalAlignment.Center;
             lb.MouseFilter = Control.MouseFilterEnum.Ignore;
-            tile.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Callable.From(() => { app.Decor.Add(kind); Rebuild("style"); }).CallDeferred(); };
+            tile.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Callable.From(() => app.Decor.Add(kind)).CallDeferred(); };
         }
         var drow = Kit.Row(sec);
-        Kit.Text(drow, $"{app.Decor.Pieces.Count} out", 9, muted: true);
+        var dcount = Kit.Text(drow, "", 9, muted: true);
         Kit.Spacer(drow);
-        if (app.Decor.Pieces.Count > 0) Kit.Pill(drow, "Remove all", () => { app.Decor.Clear(); Rebuild("style"); }, "ghost", small: true);
+        var dclear = Kit.Pill(drow, "Remove all", app.Decor.Clear, "ghost", small: true);
+        void DecorCount()
+        {
+            if (!GodotObject.IsInstanceValid(dcount)) return;
+            int n = app.Decor.Pieces.Count;
+            dcount.Text = n >= Decorations.MaxPieces ? $"{n} out (that's the most)" : $"{n} out";
+            dclear.Visible = n > 0;
+        }
+        DecorCount();
+        app.Decor.Changed = DecorCount;
         return sc;
     }
 
