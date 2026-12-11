@@ -1,0 +1,91 @@
+name: Publish direct-download build
+# Builds the Windows version for downloading from desktoppests.fuzzlab.net (it updates itself), signs the update
+# file, and uploads the build, then the update file, to the site's R2 bucket. Copies already out there pick it up
+# within half a day (or on Check now). Needs the secrets in site/README.md: UPDATE_SIGNING_KEY,
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "What's new (one line, shown nowhere yet but kept in the update file)"
+        default: ""
+
+env:
+  GODOT_VERSION: 4.7.2
+  BUCKET: desktoppests-updates
+  SITE: https://desktoppests.fuzzlab.net
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check the secrets are set
+        shell: pwsh
+        env:
+          K: ${{ secrets.UPDATE_SIGNING_KEY }}
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if (-not $env:K -or -not $env:T -or -not $env:A) { "Add UPDATE_SIGNING_KEY, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID first (site/README.md)."; exit 1 }
+          if ((Select-String -Path godot/src/Shell/Updater.cs -Pattern 'PublicKey = "";' -Quiet)) { "Paste the public key into Updater.cs first (tools/updates/make_update_key.py)."; exit 1 }
+      - name: Get Godot (.NET) and its export templates
+        shell: pwsh
+        run: |
+          $v = $env:GODOT_VERSION
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$v-stable"
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_win64.zip" -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath C:\godot
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_export_templates.tpz" -OutFile templates.zip
+          Expand-Archive templates.zip -DestinationPath C:\tpl
+          $dest = "$env:APPDATA\Godot\export_templates\$v.stable.mono"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item C:\tpl\templates\* $dest -Recurse
+      - name: Export
+        shell: pwsh
+        run: |
+          $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
+          dotnet build godot/DesktopPests.csproj -c ExportRelease
+          & $g --headless --path godot --import 2>&1 | Select-Object -Last 3
+          New-Item -ItemType Directory -Force out | Out-Null
+          & $g --headless --path godot --export-release "Windows Desktop" ../out/DesktopPests.exe 2>&1 | Select-Object -Last 10
+          Copy-Item godot/native/bin/amelia.dll out/
+          "direct" | Set-Content out/distribution.txt -NoNewline
+          "$env:GITHUB_RUN_NUMBER" | Set-Content out/build.txt -NoNewline
+          Copy-Item godot/PREVIEW.txt out/README.txt
+          if (-not (Test-Path out/DesktopPests.exe)) { exit 1 }
+      - name: Zip and sign
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          $m = [regex]::Match((Get-Content godot/src/App.cs -Raw), 'Version = "([^"]+)"')
+          $ver = $m.Groups[1].Value
+          $name = "DesktopPests-$ver-b$env:GITHUB_RUN_NUMBER-windows.zip" -replace '[^A-Za-z0-9._-]', '-'
+          New-Item -ItemType Directory -Force pub/builds | Out-Null
+          Compress-Archive -Path out/* -DestinationPath "pub/builds/$name"
+          pip install -q cryptography
+          python tools/updates/sign_update.py "pub/builds/$name" $ver $env:GITHUB_RUN_NUMBER "$env:SITE/updates/builds/$name" pub $env:NOTES
+          "NAME=$name" | Out-File -Append $env:GITHUB_ENV
+      - name: Upload to R2 (the build first, then the update file that points to it)
+        shell: pwsh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 r2 object put "$env:BUCKET/builds/$env:NAME" --file "pub/builds/$env:NAME" --content-type application/zip --remote
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npx --yes wrangler@4 r2 object put "$env:BUCKET/latest.json.sig" --file pub/latest.json.sig --content-type text/plain --remote
+          npx --yes wrangler@4 r2 object put "$env:BUCKET/latest.json" --file pub/latest.json --content-type application/json --remote
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Content pub/latest.json

@@ -19,3 +19,5 @@ desktop.ini
 
 # art tool scratch files (keep source .aseprite/.psd files out of pets/ unless agreed)
 *.tmp
+site/.wrangler/
+site/node_modules/

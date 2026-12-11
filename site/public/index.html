@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop Pests - little pests that live on your desktop</title>
+<meta name="description" content="Raccoons rummage through your trash, crows commit murder, and real rain lands on your open windows. A cozy desktop companion for Windows by FUZZLAB Interactive.">
+<meta property="og:title" content="Desktop Pests">
+<meta property="og:description" content="Little pests that live on your desktop. A cozy desktop companion by FUZZLAB Interactive.">
+<meta property="og:image" content="/img/hero.jpg">
+<link rel="icon" href="/img/icon.png">
+<link rel="preconnect" href="https://challenges.cloudflare.com">
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<style>
+  :root { --sky: #1c2e3c; --sky2: #2f4a4e; --ink: #f0ece2; --muted: #b9c4c0; --accent: #e98c5c; --card: #24363f; --line: #3e4a46; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+         background: linear-gradient(180deg, var(--sky) 0%, var(--sky2) 60%, #1b2121 100%) fixed; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 22px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+  header img { height: 46px; }
+  header nav a { color: var(--muted); text-decoration: none; margin-left: 20px; font-weight: 600; }
+  .hero { display: grid; grid-template-columns: 1.25fr 1fr; gap: 34px; align-items: center; padding: 26px 0 40px; }
+  .hero img { width: 100%; border-radius: 16px; box-shadow: 0 18px 50px #0007; display: block; }
+  h1 { font-size: 40px; line-height: 1.1; margin: 0 0 14px; }
+  .lead { color: var(--muted); margin: 0 0 22px; }
+  .btn { display: inline-block; padding: 13px 22px; border-radius: 999px; font-weight: 700; text-decoration: none; border: 0; cursor: pointer; font-size: 16px; }
+  .btn.primary { background: var(--accent); color: #2a160b; }
+  .btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--line); }
+  .btns { display: flex; gap: 12px; flex-wrap: wrap; }
+  section { padding: 34px 0; }
+  h2 { font-size: 28px; margin: 0 0 16px; }
+  video { width: 100%; border-radius: 14px; background: #000; display: block; }
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .shots img { width: 100%; border-radius: 10px; display: block; }
+  form { display: grid; gap: 10px; max-width: 520px; }
+  input[type=email] { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: #13202a; color: var(--ink); font-size: 16px; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); font-size: 15px; }
+  #msg { min-height: 1.4em; font-weight: 600; }
+  footer { padding: 30px 0 50px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); margin-top: 20px; }
+  @media (max-width: 820px) { .hero, .features, .shots { grid-template-columns: 1fr; } h1 { font-size: 32px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="/img/logo.png" alt="Desktop Pests">
+    <nav><a href="#trailer">Trailer</a><a href="#beta">Beta</a><a href="/privacy.html">Privacy</a></nav>
+  </header>
+
+  <div class="hero">
+    <img src="/img/hero.jpg" alt="Painted raccoons, a bear, a crow on a trash can, a possum and a cat along a taskbar at night">
+    <div>
+      <h1>Little pests that live on your desktop</h1>
+      <p class="lead">Raccoons rummage through your trash, a bear hands out hugs, crows commit murder, and real rain and snow land on the windows you have open. A cozy desktop companion with focus tools and calm music that never repeats.</p>
+      <div class="btns">
+        <a class="btn primary" id="steam" href="https://store.steampowered.com/" data-app="">Wishlist on Steam</a>
+        <a class="btn ghost" href="#beta">Join the beta</a>
+      </div>
+      <p class="lead" style="margin-top:14px;font-size:14px">Coming soon for Windows. In Desktop Companion Fest, January 14&ndash;18, 2027.</p>
+    </div>
+  </div>
+
+  <section id="trailer">
+    <h2>Trailer</h2>
+    <video controls preload="none" poster="/img/trailer-poster.jpg" src="/media/trailer.mp4"></video>
+  </section>
+
+  <section>
+    <h2>What they get up to</h2>
+    <div class="features">
+      <div class="card"><h3>Nine pests, nine special moves</h3><p>Jimothy the very round raccoon, a possum that plays dead, rats that call the mischief, a crow that calls in the murder, and a friendly brown bear.</p></div>
+      <div class="card"><h3>Weather on your windows</h3><p>Your town's real weather or your favourite kind. Rain gathers along window tops and drips down the sides; snow piles up; pests shelter where it's dry.</p></div>
+      <div class="card"><h3>Music that never repeats</h3><p>A built-in ambient synth composes as it plays and follows the weather and the time of day.</p></div>
+      <div class="card"><h3>Gently useful</h3><p>A focus timer, a to-do list, a schedule, and water and stretch reminders, delivered by a pest.</p></div>
+      <div class="card"><h3>Make it yours</h3><p>Pixel or painted art, three kinds of trash can, trees and signposts along the taskbar, and pests made from your own pictures.</p></div>
+      <div class="card"><h3>Private by design</h3><p>It never records what you type or what's on your screen. <a href="/privacy.html">What it does and doesn't do</a>.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Screenshots</h2>
+    <div class="shots">
+      <img loading="lazy" src="/img/shot1.jpg" alt="Rain on open windows, pests on the taskbar">
+      <img loading="lazy" src="/img/shot2.jpg" alt="A snow day">
+      <img loading="lazy" src="/img/shot4.jpg" alt="A night storm and the Pest Den">
+      <img loading="lazy" src="/img/shot6.jpg" alt="Painted style, wheelie bin in the rain">
+    </div>
+  </section>
+
+  <section id="beta">
+    <h2>Join the beta</h2>
+    <p class="lead">Leave your email and we'll send a download link when the next beta opens, plus the odd update about launch. No spam, and you can leave any time.</p>
+    <form id="signup">
+      <input type="email" name="email" required placeholder="you@example.com" autocomplete="email">
+      <label class="check"><input type="checkbox" name="consent" required> <span>Email me about the Desktop Pests beta and launch. I've read the <a href="/privacy.html">privacy notice</a>.</span></label>
+      <div class="cf-turnstile" data-sitekey="__TURNSTILE_SITE_KEY__" data-theme="dark"></div>
+      <div><button class="btn primary" type="submit">Sign me up</button></div>
+      <div id="msg" role="status"></div>
+    </form>
+    <p class="lead" style="font-size:15px;margin-top:18px">Already have the link? <a href="/download">Download the latest beta for Windows</a> (it keeps itself up to date).</p>
+  </section>
+
+  <footer>
+    Desktop Pests &copy; 2026 FUZZLAB Interactive, Olympia, WA &middot; <a href="https://fuzzlab.net">fuzzlab.net</a> &middot; <a href="/privacy.html">Privacy</a>
+  </footer>
+</div>
+<script>
+  const f = document.getElementById("signup"), msg = document.getElementById("msg");
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    msg.textContent = "Sending...";
+    try {
+      const r = await fetch("/api/signup", { method: "POST", body: new FormData(f) });
+      const j = await r.json().catch(() => ({}));
+      msg.textContent = r.ok ? "You're on the list. Thank you!" : (j.error || "That didn't go through. Please try again.");
+      if (r.ok) f.reset();
+      if (window.turnstile) turnstile.reset();
+    } catch { msg.textContent = "That didn't go through. Please try again."; }
+  });
+  const s = document.getElementById("steam");
+  if (s.dataset.app) s.href = "https://store.steampowered.com/app/" + s.dataset.app + "/";
+</script>
+</body>
+</html>

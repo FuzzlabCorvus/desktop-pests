@@ -1,0 +1,13 @@
+# Cloudflare Pages project for desktoppests.fuzzlab.net (see README.md for setup).
+name = "desktoppests"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "desktoppests"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "UPDATES"
+bucket_name = "desktoppests-updates"
