@@ -328,6 +328,8 @@ public partial class Main : Node2D
                     ["rect"] = Win32.IsWindows && Win32.WindowRect(ov.Hwnd, out var rr) ? new[] { rr.Left, rr.Top, rr.Right, rr.Bottom } : null,
                     ["area"] = new[] { ov.Area.L, ov.Area.T, ov.Area.R, ov.Area.B },
                     ["origin"] = new[] { ov.Origin.X, ov.Origin.Y },
+                    ["content_scale"] = ov.Win.ContentScaleFactor, ["godot_pos"] = new[] { ov.Win.Position.X, ov.Win.Position.Y },
+                    ["screen"] = ov.Win.CurrentScreen, ["screen_scale"] = DisplayServer.ScreenGetScale(ov.Win.CurrentScreen), ["screen_dpi"] = DisplayServer.ScreenGetDpi(ov.Win.CurrentScreen),
                     ["clickable"] = ov.Clickable, ["touch"] = ov.Touch == null ? null : ov.Touch.HasShape,
                     ["exstyle"] = Win32.IsWindows ? Win32.GetExStyle(ov.Hwnd) : 0,
                     ["hwnd"] = (long)ov.Hwnd,

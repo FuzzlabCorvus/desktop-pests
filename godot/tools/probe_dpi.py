@@ -112,6 +112,7 @@ try:
             crop = img.crop(box).convert("RGB")
             info["crisp"] = crisp(crop)
             shot("pest-" + mode, crop.resize((crop.width * 3, crop.height * 3)))
+            shot("screen-" + mode, img.convert("RGB").resize((img.width // 2, img.height // 2)))
         report(info)
         app.kill(); time.sleep(1.5)
 finally:

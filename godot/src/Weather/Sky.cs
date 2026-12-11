@@ -585,6 +585,10 @@ public sealed partial class SkyLayer
             IndexStrip(st);
             st.SettledItems.RemoveAll(it => it.Hw != IntPtr.Zero && !rects.ContainsKey(it.Hw));
         }
+        foreach (var st in strips)                        // drips on a window that moved since the last look go with it
+            if (st.Pools.TryGetValue("drip", out var dps))
+                foreach (var it in dps)
+                    if (it.Until > 0 && it.Phase != "fall" && moved.TryGetValue(it.Hw, out var dd)) { it.X += dd.Item1; it.Y += dd.Item2; it.Top += dd.Item2; it.Bottom += dd.Item2; }
         foreach (var (hw, (dx, dy)) in moved)            // a big shove knocks some snow off
             if (Math.Abs(dx) + Math.Abs(dy) > 120 && piles.TryGetValue(hw, out var pl) && pl.Max() > 1) ShakeOff(hw);
     }
@@ -663,10 +667,11 @@ public sealed partial class SkyLayer
     void TrackWindows()
     {
         if (!Win32.IsWindows || FakeWindows != null) return;
-        var tracked = new HashSet<IntPtr>(piles.Keys.Concat(wet.Keys));
+        var tracked = new HashSet<IntPtr>(piles.Keys.Concat(wet.Keys).Concat(films.Keys));
         foreach (var st in strips)
         {
             foreach (var it in st.SettledItems) if (it.Hw != IntPtr.Zero) tracked.Add(it.Hw);
+            foreach (var r in st.Rills) tracked.Add(r.Hw);
             if (st.Pools.TryGetValue("drip", out var dp)) foreach (var it in dp) if (it.Until > 0 && it.Hw != IntPtr.Zero) tracked.Add(it.Hw);
         }
         bool changed = false;
@@ -691,7 +696,7 @@ public sealed partial class SkyLayer
         {
             if (st.Pools.TryGetValue("drip", out var dp))
                 foreach (var it in dp)
-                    if (it.Until > 0 && moved.TryGetValue(it.Hw, out var d)) { it.X += d.Item1; it.Y += d.Item2; it.Bottom += d.Item2; }
+                    if (it.Until > 0 && it.Phase != "fall" && moved.TryGetValue(it.Hw, out var d)) { it.X += d.Item1; it.Y += d.Item2; it.Top += d.Item2; it.Bottom += d.Item2; }
             IndexStrip(st);
         }
     }
