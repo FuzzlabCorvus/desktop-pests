@@ -34,6 +34,15 @@ public partial class Main : Node2D
         }
         statusPath = Args.GetValueOrDefault("status");
         shotPath = Args.GetValueOrDefault("shot");
+        if (Args.TryGetValue("film", out var fd))           // tests: --film=DIR,from,seconds (run Godot with --fixed-fps)
+        {
+            var fp = fd.Split(',');
+            filmDir = fp[0];
+            filmFrom = double.Parse(fp[1], CultureInfo.InvariantCulture);
+            filmFor = double.Parse(fp[2], CultureInfo.InvariantCulture);
+            System.IO.Directory.CreateDirectory(filmDir);
+            Clock.Film = 0;
+        }
         if (Args.TryGetValue("quit-after", out var q)) quitAfter = double.Parse(q, CultureInfo.InvariantCulture);
         if (Tray.AlreadyRunning() && !Args.ContainsKey("status")) { GetTree().Quit(); return; }   // the running copy wakes up instead
         HideAnchor();
@@ -57,6 +66,8 @@ public partial class Main : Node2D
         if (Args.TryGetValue("music-page", out var mp)) PestDen.musicPage = mp;
         if (Args.ContainsKey("studio")) app.Studio.SetEnabled(true);
         if (Args.ContainsKey("show-landing")) SkyLayer.ShowLanding = true;
+        if (Args.TryGetValue("music-wav-at", out var mwa) && Args.ContainsKey("music-wav"))     // tests: record the music for N s
+            app.After(double.Parse(mwa, CultureInfo.InvariantCulture), () => { app.Music.SaveRecording(Args["music-wav"]); Event("recorded"); });
         if (Args.ContainsKey("studio-write")) Studio.OpenPanel(false);       // tests: the panel file, not the browser
         if (Args.TryGetValue("pests", out var ps))
         {
@@ -266,9 +277,12 @@ public partial class Main : Node2D
     public override void _Process(double delta)
     {
         if (app == null) return;
+        if (Clock.Film != null) Clock.Film += delta;
         life += delta;
         try { app.Tick(delta); }
         catch (Exception e) { Log.Error(e.ToString()); }
+        if (filmDir != null && life >= filmFrom && life < filmFrom + filmFor && app.Ovs.List.Count > 0)
+            SaveShots(System.IO.Path.Combine(filmDir, $"f{filmN++:00000}.png"));      // tests: every frame of a stretch
         if (shotPath != null && !shotDone && life > double.Parse(Args.GetValueOrDefault("shot-at", "4"), CultureInfo.InvariantCulture) + seriesN * seriesEvery && app.Ovs.List.Count > 0)
         {
             shotDone = true;
@@ -289,7 +303,9 @@ public partial class Main : Node2D
         if (quitAfter > 0 && life > quitAfter) { WriteStatus(); app.Shutdown(); }
     }
 
-    int seriesN;
+    int seriesN, filmN;
+    string filmDir;
+    double filmFrom, filmFor;
     double seriesEvery;
     string baseShot;
 

@@ -130,7 +130,9 @@ public static class Settings
 public static class Clock
 {
     static readonly System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-    public static double Now => sw.Elapsed.TotalSeconds;
+    public static double Now => Film ?? sw.Elapsed.TotalSeconds;
+    /// <summary>Tests (filming): time advances by exactly one frame per frame, however long a frame takes.</summary>
+    public static double? Film;
     public static double Wall => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 }
 
