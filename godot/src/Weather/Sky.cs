@@ -703,7 +703,7 @@ public sealed partial class SkyLayer
             vx = Math.Clamp(vx, -6000, 6000); vy = Math.Clamp(vy, -6000, 6000);
         }
         seen[hw] = (r, now, vx, vy);
-        float lead = Settings.Bool("weather_lead") ? (float)Math.Clamp(frameDt * 2.4, 0.022, 0.07) : 0;     // off only for tests
+        float lead = Settings.Bool("weather_lead") ? (float)Math.Clamp(frameDt * 1.6, 0.015, 0.05) : 0;     // off only for tests
         float dx = MathF.Round(vx * lead), dy = MathF.Round(vy * lead);
         return (r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy);
     }

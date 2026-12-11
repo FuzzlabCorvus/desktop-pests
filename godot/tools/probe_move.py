@@ -72,25 +72,36 @@ def glide(h, dx, secs):
         if k >= 1: break
         time.sleep(0.004)
 
-def water_span(img, l, t, r):
-    x0 = max(0, l - 120)
-    band = img.crop((x0, t - 6, min(SW, r + 120), t - 1)).convert("RGB")
-    w, hh = band.size
-    px = band.load()
-    bg = sorted(px[x, 0] for x in range(0, w, 7))[len(range(0, w, 7)) // 2]
-    xs = [x for x in range(w) if any(sum(abs(px[x, y][i] - bg[i]) for i in range(3)) > 60 for y in range(hh))]
-    return (xs[0] + x0, xs[-1] + x0) if xs else None
+def measure(img, l, t, r):
+    """In the picture itself: where the window's title bar is, and where the water on its top starts and ends."""
+    px = img.load()
+    y = t + 15
+    bright = [x for x in range(max(0, l - 200), min(SW, r + 200)) if min(px[x, y]) > 225]
+    if not bright:
+        return None
+    wl, wr = bright[0], bright[-1]
+    bgs = sorted(sum(px[x, t - 30]) for x in range(max(0, wl - 150), min(SW, wr + 150), 5))
+    bg = bgs[len(bgs) // 2]
+    def wet(x):
+        return sum(1 for yy in range(t - 6, t) if 0 <= x < SW and sum(px[x, yy]) > bg + 70) >= 3
+    xs = [x for x in range(max(0, wl - 80), min(SW, wr + 80)) if wet(x)]
+    if not xs:
+        return {"window": [wl, wr]}
+    return {"window": [wl, wr], "water": [xs[0], xs[-1]], "offset_left": xs[0] - wl, "offset_right": xs[-1] - wr}
 
 def glides(tag):
-  for speed in (700, 1400):
+  for speed in (500, 800):
     for sign in (1, -1):
-        th = threading.Thread(target=glide, args=(h, sign * int(speed * 0.8), 0.8)); th.start()
-        time.sleep(0.45)
-        img = ImageGrab.grab(); l, t, r, b = frame(h)
+        rc = wt.RECT(); u.GetWindowRect(h, ctypes.byref(rc))
+        u.SetWindowPos(h, 0, 90 if sign > 0 else 420, rc.top, 0, 0, 0x0001 | 0x0004 | 0x0010)
+        time.sleep(1.2)
+        th = threading.Thread(target=glide, args=(h, sign * int(speed * 0.4), 0.4)); th.start()
+        time.sleep(0.22)
+        l, t, r, b = frame(h)
+        img = ImageGrab.grab()
         th.join()
-        span = water_span(img, l, t, r)
-        lag = None if span is None else ((span[0] - l) + (span[1] - r)) / 2
-        report({"step": f"glide {tag} {sign * speed}px/s", "window": [l, t, r, b], "water": span, "water_offset_px": lag})
+        m = measure(img, l, t, r)
+        report({"step": f"glide {tag} {sign * speed}px/s", "measured": m})
         shot(f"glide-{tag}{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
         time.sleep(1.0)
 
@@ -99,7 +110,7 @@ glides("lead")
 title_drag(h, 260, 60, "title-drag")
 title_drag(h, -260, -60, "title-drag-back")
 app.kill()
-app, st, env, appdata = launch("move-nolead", {"pests": ["jimothy"], "weather": "storm", "weather_front": False, "music": False, "topmost": False, "weather_lead": False}, wait=16)
+app, st, env, appdata = launch("move-nolead", {"pests": ["jimothy"], "weather": "rain", "weather_front": False, "music": False, "topmost": False, "weather_lead": False}, wait=16)
 glides("nolead")
 app.kill()
 target.kill()

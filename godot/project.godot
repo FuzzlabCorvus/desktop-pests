@@ -26,7 +26,7 @@ window/per_pixel_transparency/allowed=true
 window/subwindows/embed_subwindows=false
 window/stretch/mode="disabled"
 window/energy_saving/keep_screen_on=false
-window/vsync/vsync_mode=1
+window/vsync/vsync_mode=0
 
 [dotnet]
 
