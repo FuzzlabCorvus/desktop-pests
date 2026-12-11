@@ -1,0 +1,88 @@
+name: Upload to Steam
+# Exports the Windows build, marks it as the Steam copy, and uploads it with steamcmd (see tools/steam/README.md
+# for the one-time setup: a builder account and the STEAM_USERNAME / STEAM_CONFIG_VDF secrets).
+on:
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: "Steam App ID (or the Playtest's App ID)"
+        required: true
+      depot_id:
+        description: "Windows depot ID"
+        required: true
+      branch:
+        description: "Branch to set live (not 'default'; e.g. beta). Leave empty to only upload."
+        default: "beta"
+      description:
+        description: "Build description shown in Steamworks"
+        default: "Desktop Pests build"
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  steam:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Check the secrets are set
+        shell: pwsh
+        env:
+          U: ${{ secrets.STEAM_USERNAME }}
+          C: ${{ secrets.STEAM_CONFIG_VDF }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if (-not $env:U -or -not $env:C) { "Add the STEAM_USERNAME and STEAM_CONFIG_VDF secrets first (tools/steam/README.md)."; exit 1 }
+          if ($env:BRANCH -eq "default") { "Steam doesn't allow setting the default branch live from here; use beta, then set it live in Steamworks."; exit 1 }
+      - name: Get Godot (.NET) and its export templates
+        shell: pwsh
+        run: |
+          $v = $env:GODOT_VERSION
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$v-stable"
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_win64.zip" -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath C:\godot
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_export_templates.tpz" -OutFile templates.zip
+          Expand-Archive templates.zip -DestinationPath C:\tpl
+          $dest = "$env:APPDATA\Godot\export_templates\$v.stable.mono"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item C:\tpl\templates\* $dest -Recurse
+      - name: Export
+        shell: pwsh
+        run: |
+          $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
+          dotnet build godot/DesktopPests.csproj -c ExportRelease
+          & $g --headless --path godot --import 2>&1 | Select-Object -Last 3
+          New-Item -ItemType Directory -Force content | Out-Null
+          & $g --headless --path godot --export-release "Windows Desktop" ../content/DesktopPests.exe 2>&1 | Select-Object -Last 10
+          Copy-Item godot/native/bin/amelia.dll content/
+          "steam" | Set-Content content/distribution.txt -NoNewline
+          if (-not (Test-Path content/DesktopPests.exe)) { exit 1 }
+      - name: Upload with steamcmd
+        shell: pwsh
+        env:
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
+          APP_ID: ${{ inputs.app_id }}
+          DEPOT_ID: ${{ inputs.depot_id }}
+          BRANCH: ${{ inputs.branch }}
+          DESC: ${{ inputs.description }}
+        run: |
+          if ($env:APP_ID -notmatch '^\d+$' -or $env:DEPOT_ID -notmatch '^\d+$') { "App and depot IDs are numbers."; exit 1 }
+          if ($env:BRANCH -notmatch '^[A-Za-z0-9_\-]*$') { "Branch names are letters, numbers, - and _."; exit 1 }
+          Invoke-WebRequest https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip -OutFile steamcmd.zip
+          Expand-Archive steamcmd.zip -DestinationPath C:\steamcmd
+          New-Item -ItemType Directory -Force C:\steamcmd\config | Out-Null
+          [IO.File]::WriteAllBytes("C:\steamcmd\config\config.vdf", [Convert]::FromBase64String($env:STEAM_CONFIG_VDF))
+          New-Item -ItemType Directory -Force steambuild\output | Out-Null
+          $desc = ($env:DESC -replace '"', "'") + " (run $env:GITHUB_RUN_NUMBER, $($env:GITHUB_SHA.Substring(0,7)))"
+          $app = (Get-Content tools/steam/app_build.vdf -Raw).Replace("{{APP_ID}}", $env:APP_ID).Replace("{{DEPOT_ID}}", $env:DEPOT_ID)
+          $app = $app.Replace("{{DESC}}", $desc).Replace("{{BRANCH}}", $env:BRANCH).Replace("{{CONTENT_ROOT}}", "$PWD\content").Replace("{{OUTPUT}}", "$PWD\steambuild\output")
+          $app | Set-Content steambuild\app_build.vdf
+          (Get-Content tools/steam/depot_build.vdf -Raw).Replace("{{DEPOT_ID}}", $env:DEPOT_ID) | Set-Content steambuild\depot_build.vdf
+          & C:\steamcmd\steamcmd.exe +login $env:STEAM_USERNAME +run_app_build "$PWD\steambuild\app_build.vdf" +quit
+          $code = $LASTEXITCODE
+          Remove-Item C:\steamcmd\config\config.vdf -Force
+          if ($code -ne 0) { "steamcmd failed ($code). A login error usually means the saved Steam Guard login expired: see tools/steam/README.md."; exit 1 }
