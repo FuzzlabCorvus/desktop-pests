@@ -35,7 +35,10 @@ public sealed class Overlay
             Name = "Overlay" + index,
         };
         Win.CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Nearest;
-        parent.AddChild(Win);
+        // Made per-monitor DPI aware, so Windows never stretches it: on a monitor scaled differently from the main
+        // one a stretched overlay turns the pixel art soft or ragged. It's sized and placed in real pixels anyway.
+        if (NativeDpi) using (Win32.Physical()) parent.AddChild(Win);
+        else parent.AddChild(Win);
         Sky = Layer("Sky", -10);
         World = Layer("World", 0);
         Front = Layer("Front", 10);
@@ -55,6 +58,7 @@ public sealed class Overlay
     }
 
     public TouchCatcher Touch;
+    public static bool NativeDpi => Win32.IsWindows && Settings.Str("overlay_dpi", "native") == "native";
 
     Node2D Layer(string name, int z)
     {

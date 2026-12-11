@@ -51,6 +51,7 @@ public sealed class TouchCatcher
         }
         Win32.WindowRect(ov.Hwnd, out at);
         // owned by the overlay: always just above it, in front or behind like it; not in the taskbar or Alt+Tab
+        using var dpi = Overlay.NativeDpi ? Win32.Physical() : default;      // like its overlay: never stretched
         Hwnd = CreateWindowExW((uint)(Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE), "DesktopPestsTouch", "", 0x80000000,   // WS_POPUP
             at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, ov.Hwnd, IntPtr.Zero, inst, IntPtr.Zero);
         if (Hwnd == IntPtr.Zero) return;
