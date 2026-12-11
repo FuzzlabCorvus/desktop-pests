@@ -1512,7 +1512,7 @@ public sealed class PestDen
         sec = Section(left, "Startup");
         if (OperatingSystem.IsWindows()) Kit.Toggle(sec, "Start with Windows", App.StartupEnabled(), App.SetStartup);
         Toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.");
-        Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests and Cancel.");
+        Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests, About and Cancel.");
         PrivacySection(right);
         StreamingSection(right);
         return sc;

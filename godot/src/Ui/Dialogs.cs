@@ -9,7 +9,7 @@ using Godot;
 
 namespace DesktopPests;
 
-/// <summary>The splash screen: the logo, "Release the Pests" and "Cancel". Nothing else appears until you choose.</summary>
+/// <summary>The splash screen: the logo, "Release the Pests", "About" and "Cancel". Nothing else appears until you choose.</summary>
 public sealed class Splash
 {
     readonly Dialog d;
@@ -43,6 +43,8 @@ public sealed class Splash
         row.Alignment = BoxContainer.AlignmentMode.Center;
         var go = Kit.Pill(row, "Release the Pests", Release, "primary", big: true);
         go.CustomMinimumSize = new Vector2(Kit.Px(230), Kit.Px(42));
+        var about = Kit.Pill(row, "About", () => AboutWindow.Open(app, onTop: true), "ghost", big: true);
+        about.CustomMinimumSize = new Vector2(Kit.Px(100), Kit.Px(42));
         var no = Kit.Pill(row, "Cancel", Cancel, "ghost", big: true);
         no.CustomMinimumSize = new Vector2(Kit.Px(120), Kit.Px(42));
         Kit.Spacer(body, false, 14);
@@ -194,10 +196,11 @@ public static class AboutWindow
 {
     static Dialog cur;
 
-    public static void Open(App app)
+    public static void Open(App app, bool onTop = false)
     {
         if (cur != null && cur.Open) { cur.Focus(); return; }
         var d = cur = new Dialog($"About {App.Name}");
+        d.Win.AlwaysOnTop = onTop;                // from the splash, which sits on top itself
         var b = d.Body;
         var head = Kit.Row(b, 14);
         var art = app.Critters.TryGetValue("jimothy", out var j) ? j.S.Get("idle_0", 'r') : new Sprites("jimothy", 3, Settings.Str("style")).Get("idle_0", 'r');
