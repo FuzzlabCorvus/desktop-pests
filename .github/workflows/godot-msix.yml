@@ -1,0 +1,105 @@
+name: Build Microsoft Store package
+# Exports the Windows program and packs it as an MSIX for the Microsoft Store (DesktopPests-msstore.msix,
+# under Artifacts). The Store signs it on upload. To check the package itself, the run also signs a copy with a
+# throwaway certificate, installs it on the build machine, starts it, and uninstalls it.
+#
+# The identity name and publisher must match Partner Center > your app > Product management > Product identity
+# (Package/Identity/Name and Package/Identity/Publisher) once the name is reserved; until then the defaults
+# below make a package that installs here but that the Store would refuse.
+on:
+  workflow_dispatch:
+    inputs:
+      identity_name:
+        description: "Package/Identity/Name from Partner Center"
+        default: "FUZZLABInteractive.DesktopPests"
+      publisher:
+        description: "Package/Identity/Publisher from Partner Center (CN=...)"
+        default: "CN=FUZZLAB Interactive"
+      publisher_display_name:
+        description: "Publisher display name"
+        default: "FUZZLAB Interactive"
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Get Godot (.NET) and its export templates
+        shell: pwsh
+        run: |
+          $v = $env:GODOT_VERSION
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$v-stable"
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_win64.zip" -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath C:\godot
+          Invoke-WebRequest "$base/Godot_v$v-stable_mono_export_templates.tpz" -OutFile templates.zip
+          Expand-Archive templates.zip -DestinationPath C:\tpl
+          $dest = "$env:APPDATA\Godot\export_templates\$v.stable.mono"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item C:\tpl\templates\* $dest -Recurse
+      - name: Export
+        shell: pwsh
+        run: |
+          $g = "C:\godot\Godot_v$env:GODOT_VERSION-stable_mono_win64\Godot_v$env:GODOT_VERSION-stable_mono_win64_console.exe"
+          dotnet build godot/DesktopPests.csproj -c ExportRelease
+          & $g --headless --path godot --import 2>&1 | Select-Object -Last 3
+          New-Item -ItemType Directory -Force layout | Out-Null
+          & $g --headless --path godot --export-release "Windows Desktop" ../layout/DesktopPests.exe 2>&1 | Select-Object -Last 10
+          Copy-Item godot/native/bin/amelia.dll layout/
+          "msstore" | Set-Content layout/distribution.txt -NoNewline
+          if (-not (Test-Path layout/DesktopPests.exe)) { exit 1 }
+      - name: Pack
+        shell: pwsh
+        run: |
+          # Store versions are four numbers with the last one 0; the build number keeps every upload newer
+          $m = [regex]::Match((Get-Content godot/src/App.cs -Raw), 'Version = "(\d+)\.(\d+)')
+          $ver = "$($m.Groups[1].Value).$($m.Groups[2].Value).$env:GITHUB_RUN_NUMBER.0"
+          "version $ver"
+          Copy-Item -Recurse godot/msix/Assets layout/Assets
+          $x = Get-Content godot/msix/AppxManifest.xml -Raw
+          $x = $x.Replace("{{IDENTITY_NAME}}", "${{ inputs.identity_name }}").Replace("{{PUBLISHER}}", "${{ inputs.publisher }}")
+          $x = $x.Replace("{{PUBLISHER_DISPLAY_NAME}}", "${{ inputs.publisher_display_name }}").Replace("{{VERSION}}", $ver)
+          $x | Set-Content layout/AppxManifest.xml -Encoding utf8
+          $kit = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64" | Sort-Object Name -Descending | Select-Object -First 1
+          "$($kit.FullName)" | Out-File -Append $env:GITHUB_PATH
+          New-Item -ItemType Directory -Force release | Out-Null
+          & "$($kit.FullName)\makepri.exe" createconfig /cf layout\priconfig.xml /dq en-US /o | Out-Null
+          & "$($kit.FullName)\makepri.exe" new /pr layout /cf layout\priconfig.xml /of layout\resources.pri /o
+          Remove-Item layout\priconfig.xml
+          & "$($kit.FullName)\makeappx.exe" pack /d layout /p release\DesktopPests-msstore.msix /o
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item release\*.msix | Select-Object Name, Length
+      - name: Install, start and remove it (test-signed copy)
+        shell: pwsh
+        run: |
+          $pub = "${{ inputs.publisher }}"
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $pub -KeyUsage DigitalSignature -FriendlyName "Desktop Pests test" `
+                  -CertStoreLocation "Cert:\CurrentUser\My" -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $pwd = ConvertTo-SecureString -String "test" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath test.pfx -Password $pwd | Out-Null
+          Export-Certificate -Cert $cert -FilePath test.cer | Out-Null
+          Import-Certificate -FilePath test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Copy-Item release\DesktopPests-msstore.msix test.msix
+          signtool sign /fd SHA256 /f test.pfx /p test test.msix
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Add-AppxPackage -Path test.msix
+          $pkg = Get-AppxPackage -Name "${{ inputs.identity_name }}"
+          "installed: $($pkg.PackageFullName) at $($pkg.InstallLocation)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!DesktopPests"
+          Start-Sleep 20
+          $p = Get-Process DesktopPests -ErrorAction SilentlyContinue
+          if (-not $p) { "it didn't stay running"; Remove-AppxPackage $pkg.PackageFullName; exit 1 }
+          "running: pid $($p.Id), $([int]($p.WorkingSet64 / 1MB)) MB"
+          $p | Stop-Process -Force
+          Start-Sleep 2
+          Remove-AppxPackage $pkg.PackageFullName
+          "removed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopPests-msstore
+          path: release/*.msix

@@ -1055,6 +1055,24 @@ public sealed class App
     // ---- start with Windows (HKCU\...\Run; per-user, no admin rights needed)
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "DesktopPests";
 
+    /// <summary>Where this copy came from, which decides who updates it: "msstore" (an MSIX package - the Store
+    /// updates it), "steam" (Steam does), "itch" (the itch app does), or "direct" (a download from our site - the
+    /// app updates itself). Builds write distribution.txt next to the program; no file means "direct".</summary>
+    public static string Distribution => distribution ??= FindDistribution();
+    static string distribution;
+
+    static string FindDistribution()
+    {
+        if (Win32.IsPackaged()) return "msstore";
+        try
+        {
+            var f = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(OS.GetExecutablePath()) ?? "", "distribution.txt");
+            if (System.IO.File.Exists(f)) { var d = System.IO.File.ReadAllText(f).Trim().ToLowerInvariant(); if (d is "steam" or "itch" or "direct" or "msstore") return d; }
+        }
+        catch { }
+        return "direct";
+    }
+
     public static bool StartupEnabled()
     {
         if (!OperatingSystem.IsWindows()) return false;

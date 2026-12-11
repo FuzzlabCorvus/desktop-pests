@@ -123,6 +123,16 @@ public static class Win32
     /// <summary>The coordinates Godot's own window positions use (system aware).</summary>
     public static DpiScope AppScaled() => new(new IntPtr(-2));
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref uint length, StringBuilder name);
+
+    /// <summary>Running from an MSIX package (the Microsoft Store build)?</summary>
+    public static bool IsPackaged()
+    {
+        if (!IsWindows) return false;
+        try { uint n = 0; return GetCurrentPackageFullName(ref n, null) != 15700; }      // 15700: APPMODEL_ERROR_NO_PACKAGE
+        catch { return false; }
+    }
+
     /// <summary>A window's visible frame (without the invisible resize borders), in real screen pixels.</summary>
     public static RECT FrameOf(IntPtr h)
     {

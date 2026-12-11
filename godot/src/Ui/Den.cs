@@ -1510,7 +1510,14 @@ public sealed class PestDen
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
         Segmented(sec, $"Monitors ({app.Monitors.Count} found)", new[] { ("primary", "Main monitor"), ("all", "All monitors") }, Settings.Str("monitors"), v => Set("monitors", v));
         sec = Section(left, "Startup");
-        if (OperatingSystem.IsWindows()) Kit.Toggle(sec, "Start with Windows", App.StartupEnabled(), App.SetStartup);
+        if (OperatingSystem.IsWindows() && App.Distribution == "msstore")       // Store apps start with Windows through Windows' own list
+        {
+            var srow = Kit.Row(sec, 8);
+            Kit.Text(srow, "Start with Windows: turn it on in Windows Settings > Apps > Startup.", 9, wrap: 260);
+            Kit.Spacer(srow);
+            Kit.Pill(srow, "Open", () => OS.ShellOpen("ms-settings:startupapps"), "ghost", small: true);
+        }
+        else if (OperatingSystem.IsWindows()) Kit.Toggle(sec, "Start with Windows", App.StartupEnabled(), App.SetStartup);
         Toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.");
         Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests, About and Cancel.");
         PrivacySection(right);
