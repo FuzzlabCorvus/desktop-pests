@@ -185,6 +185,7 @@ public sealed class PestMenu
         wm.Check("Show weather effects", Settings.Bool("weather_sky"), on => { Settings.Set("weather_sky", on); Settings.Save(); app.Sky.Rebuild(); });
         wm.Cmd("Set my location...", () => PlaceWindow.Open(app));
         wm.Cmd("More weather options...", () => app.Den.Open("weather"));
+        wm.Check("Show where the rain lands", SkyLayer.ShowLanding, on => { SkyLayer.ShowLanding = on; Main.Event("landing view " + on); });
 
         // -- the trash can and the taskbar
         var tm = m.Sub("Trash & taskbar");

@@ -56,6 +56,7 @@ public partial class Main : Node2D
         if (Args.ContainsKey("music-advanced")) PestDen.advOpen = true;
         if (Args.TryGetValue("music-page", out var mp)) PestDen.musicPage = mp;
         if (Args.ContainsKey("studio")) app.Studio.SetEnabled(true);
+        if (Args.ContainsKey("show-landing")) SkyLayer.ShowLanding = true;
         if (Args.ContainsKey("studio-write")) Studio.OpenPanel(false);       // tests: the panel file, not the browser
         if (Args.TryGetValue("pests", out var ps))
         {
@@ -302,7 +303,7 @@ public partial class Main : Node2D
                 ["overlays"] = app.Ovs.List.Select(ov => new Dictionary<string, object>
                 {
                     ["size"] = new[] { ov.Win.Size.X, ov.Win.Size.Y },
-                    ["rect"] = Win32.IsWindows && Win32.GetWindowRect(ov.Hwnd, out var rr) ? new[] { rr.Left, rr.Top, rr.Right, rr.Bottom } : null,
+                    ["rect"] = Win32.IsWindows && Win32.WindowRect(ov.Hwnd, out var rr) ? new[] { rr.Left, rr.Top, rr.Right, rr.Bottom } : null,
                     ["area"] = new[] { ov.Area.L, ov.Area.T, ov.Area.R, ov.Area.B },
                     ["origin"] = new[] { ov.Origin.X, ov.Origin.Y },
                     ["clickable"] = ov.Clickable, ["touch"] = ov.Touch == null ? null : ov.Touch.HasShape,

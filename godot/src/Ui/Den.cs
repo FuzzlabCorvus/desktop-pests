@@ -400,7 +400,10 @@ public sealed class PestDen
         var c = app.Cursor;
         var h = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, ghost.GetWindowId());
         if (Win32.IsWindows && h != IntPtr.Zero)
-            Win32.SetWindowPos(h, Win32.HWND_TOPMOST, (int)c.X - ghost.Size.X / 2, (int)c.Y - ghost.Size.Y / 2, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+        {
+            var tl = Overlays.ScreenPoint(Overlays.GodotPoint(c) - ghost.Size / 2);
+            Win32.PlaceWindow(h, Win32.HWND_TOPMOST, (int)tl.X, (int)tl.Y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+        }
         else ghost.Position = Overlays.GodotPos(c) - ghost.Size / 2;
     }
 
@@ -413,7 +416,7 @@ public sealed class PestDen
         if (IsOpen)
         {
             var h = d.Hwnd;
-            if (Win32.IsWindows && h != IntPtr.Zero && Win32.GetWindowRect(h, out var r)) inside = c.X >= r.Left && c.X <= r.Right && c.Y >= r.Top && c.Y <= r.Bottom;
+            if (Win32.IsWindows && h != IntPtr.Zero && Win32.WindowRect(h, out var r)) inside = c.X >= r.Left && c.X <= r.Right && c.Y >= r.Top && c.Y <= r.Bottom;
         }
         if (!inside) { app.DropSnack(dragItem, c.X, c.Y); Refresh(true); }
     }

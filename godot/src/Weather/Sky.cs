@@ -23,7 +23,7 @@ public partial class ShapeNode : Node2D
 /// flakes tumbling, and piles up on the taskbar and window tops. Hail bounces. Leaves and petals blow past and
 /// settle on window ledges. (Fog and clouds are switched off for now: CloudsAndFog.) Frost creeps in from the corners. Never any lightning.
 /// Calm mode halves everything. Only window positions are ever read, never their titles or contents.</summary>
-public sealed class SkyLayer
+public sealed partial class SkyLayer
 {
     enum K { Rain, Snow, Hail, Glass, Drift, Frost, Leaf, Petal }
 
@@ -70,6 +70,47 @@ public sealed class SkyLayer
         public Node2D Root;
         public Batcher BFrost, BDrift, BParts, BPools, BWin;
         public ShapeNode SPile, SPools, SWin;
+        public LandingView Landing;
+    }
+
+    /// <summary>"Show where the rain lands": every window the weather knows about (outlined) and the parts of
+    /// their top edges it lands on (bright). For checking the weather lines up with the windows, on any monitor.</summary>
+    public static bool ShowLanding;
+
+    public sealed partial class LandingView : Node2D
+    {
+        public readonly List<Rect2> Boxes = new();
+        public readonly List<(Vector2 a, Vector2 b)> Edges = new();
+        public override void _Draw()
+        {
+            foreach (var r in Boxes) DrawRect(r, new Color(1f, 0.55f, 0.2f, 0.9f), false, 2);
+            foreach (var (a, b) in Edges) DrawLine(a, b, new Color(0.3f, 0.9f, 1f, 1f), 4);
+        }
+    }
+
+    void Landing(Strip st)
+    {
+        if (Near) return;
+        if (!ShowLanding)
+        {
+            if (st.Landing != null) { st.Landing.QueueFree(); st.Landing = null; }
+            return;
+        }
+        if (st.Landing == null || !GodotObject.IsInstanceValid(st.Landing))
+        {
+            st.Landing = new LandingView { Name = "Landing", ZIndex = 100 };
+            st.Root.AddChild(st.Landing);
+        }
+        var v = st.Landing;
+        v.Boxes.Clear(); v.Edges.Clear();
+        foreach (var (hw, l, t, r, b) in Wins)
+        {
+            if (r < st.Gx || l > st.Gx + st.W || b < st.Gy || t > st.Gy + st.H) continue;
+            v.Boxes.Add(new Rect2(l - st.Gx, t - st.Gy, r - l, b - t));
+            if (exposed.TryGetValue(hw, out var segs))
+                foreach (var (x0, x1) in segs) v.Edges.Add((new Vector2(x0 - st.Gx, t - st.Gy), new Vector2(x1 - st.Gx, t - st.Gy)));
+        }
+        v.QueueRedraw();
     }
 
     const int ColW = 24;
@@ -708,6 +749,7 @@ public sealed class SkyLayer
             Drips(st, dt, wx != null && wx.Wet);
             IconHoles(st);
             Render(st);
+            Landing(st);
         }
     }
 
@@ -748,7 +790,8 @@ public sealed class SkyLayer
         var local = new List<Area>();
         foreach (var a in rects0 ?? new List<Area>())
         {
-            var l = new Area(a.L - st.Ov.Origin.X, a.T - st.Ov.Origin.Y, a.R - st.Ov.Origin.X, a.B - st.Ov.Origin.Y);
+            var lt = st.Ov.ToLocal(new Vector2(a.L, a.T)); var rb = st.Ov.ToLocal(new Vector2(a.R, a.B));      // the window's own pixels
+            var l = new Area(lt.X, lt.Y, rb.X, rb.Y);
             if (l.R > 0 && l.B > 0 && l.L < st.W && l.T < st.H) local.Add(l);
         }
         if (st.Holes != null && st.Holes.SequenceEqual(local)) return;
@@ -1210,7 +1253,7 @@ public sealed class SkyLayer
                 ["origin"] = new[] { s.Ov.Origin.X, s.Ov.Origin.Y }, ["root_visible"] = s.Root.IsVisibleInTree(), ["godot_visible"] = s.Ov.Win.Visible, ["mode"] = s.Ov.Win.Mode.ToString() };
             if (Win32.IsWindows && s.Ov.Hwnd != IntPtr.Zero)
             {
-                Win32.GetWindowRect(s.Ov.Hwnd, out var r);
+                Win32.WindowRect(s.Ov.Hwnd, out var r);
                 d["rect"] = new[] { r.Left, r.Top, r.Right, r.Bottom };
                 d["ex"] = Win32.GetExStyle(s.Ov.Hwnd);
                 d["visible"] = Win32.IsWindowVisible(s.Ov.Hwnd);

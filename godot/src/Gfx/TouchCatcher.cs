@@ -49,11 +49,12 @@ public sealed class TouchCatcher
             RegisterClassW(ref wc);
             registered = true;
         }
-        Win32.GetWindowRect(ov.Hwnd, out at);
+        Win32.WindowRect(ov.Hwnd, out at);
         // owned by the overlay: always just above it, in front or behind like it; not in the taskbar or Alt+Tab
         Hwnd = CreateWindowExW((uint)(Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE), "DesktopPestsTouch", "", 0x80000000,   // WS_POPUP
             at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, ov.Hwnd, IntPtr.Zero, inst, IntPtr.Zero);
         if (Hwnd == IntPtr.Zero) return;
+        Win32.PlaceWindow(Hwnd, IntPtr.Zero, at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, 0x0010 | 0x0004 | 0x0200);   // real pixels
         byHwnd[Hwnd] = this;
         Win32.SetLayeredWindowAttributes(Hwnd, 0, 1, Win32.LWA_ALPHA);
         SetWindowRgn(Hwnd, CreateRectRgn(0, 0, 0, 0), false);           // no shape until there's something to touch
@@ -72,10 +73,10 @@ public sealed class TouchCatcher
     public void Update(IReadOnlyList<Thing> things, bool menuOpen)
     {
         if (Hwnd == IntPtr.Zero) return;
-        if (Win32.GetWindowRect(ov.Hwnd, out var r) && (r.Left != at.Left || r.Top != at.Top || r.Right != at.Right || r.Bottom != at.Bottom))
+        if (Win32.WindowRect(ov.Hwnd, out var r) && (r.Left != at.Left || r.Top != at.Top || r.Right != at.Right || r.Bottom != at.Bottom))
         {
             at = r;
-            Win32.SetWindowPos(Hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x0010 | 0x0004 | 0x0200);   // NOACTIVATE|NOZORDER|NOOWNERZORDER
+            Win32.PlaceWindow(Hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x0010 | 0x0004 | 0x0200);   // NOACTIVATE|NOZORDER|NOOWNERZORDER
             lastRects.Clear(); lastRects.Add((-1, -1, -1, -1));
         }
         rects.Clear();
@@ -83,7 +84,7 @@ public sealed class TouchCatcher
             foreach (var t in things)
             {
                 if (t.Ov != ov || !t.Visible || !t.Interactive || t.Node == null || !t.Node.IsVisibleInTree()) continue;
-                int ox = (int)MathF.Round(t.X) - at.Left, oy = (int)MathF.Round(t.Y) - at.Top;
+                int ox = (int)MathF.Round((t.X - at.Left) * ov.Scale.X), oy = (int)MathF.Round((t.Y - at.Top) * ov.Scale.Y);
                 if (t is SpriteWin sw && sw.Img != null)
                     foreach (var (x, y, w, h) in Shape(sw.Img)) rects.Add((ox + x, oy + y, w, h));
                 else
@@ -197,7 +198,7 @@ public sealed class TouchCatcher
     {
         long v = l.ToInt64();
         int x = (short)(v & 0xFFFF), y = (short)((v >> 16) & 0xFFFF);
-        return new Vector2(at.Left + x, at.Top + y);
+        return new Vector2(at.Left + x / ov.Scale.X, at.Top + y / ov.Scale.Y);     // the window's pixels -> real ones
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

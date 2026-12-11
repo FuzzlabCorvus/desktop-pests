@@ -59,6 +59,7 @@ public static unsafe class DesktopIcons
 
     static List<Area> Exact(IntPtr lv)
     {
+        using var _ = Win32.Physical();         // Explorer places icons in real pixels
         CoInitializeEx(IntPtr.Zero, 2);
         Check(CoCreateInstance(ref CLSID_ShellWindows, IntPtr.Zero, 4, ref IID_IShellWindows, out var sw), "ShellWindows");
         IntPtr disp = IntPtr.Zero, sp = IntPtr.Zero, browser = IntPtr.Zero, view = IntPtr.Zero, fv = IntPtr.Zero, en = IntPtr.Zero;

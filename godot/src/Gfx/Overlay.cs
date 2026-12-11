@@ -67,7 +67,7 @@ public sealed class Overlay
     public void Place()
     {
         if (!Win32.IsWindows || Hwnd == IntPtr.Zero) return;
-        Win32.SetWindowPos(Hwnd, IntPtr.Zero, (int)Area.L, (int)Area.T, (int)Area.W, (int)Area.H,
+        Win32.PlaceWindow(Hwnd, IntPtr.Zero, (int)Area.L, (int)Area.T, (int)Area.W, (int)Area.H,
             Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
         Measure();
     }
@@ -85,7 +85,7 @@ public sealed class Overlay
             Win32.SetLayeredWindowAttributes(Hwnd, 0, 255, Win32.LWA_ALPHA);
         }
         if (Win.Visible && !Win32.IsWindowVisible(Hwnd)) Win32.ShowWindow(Hwnd, 4);      // SW_SHOWNOACTIVATE
-        if (Win32.GetWindowRect(Hwnd, out var r) && r.Right > r.Left)
+        if (Win32.WindowRect(Hwnd, out var r) && r.Right > r.Left)
         {
             Origin = new Vector2(r.Left, r.Top);
             var sz = Win.Size;
@@ -216,7 +216,7 @@ public class SpriteWin : Thing
     public override bool Hit(Vector2 s)
     {
         if (!Visible || Img == null || Ov == null) return false;
-        float lx = s.X - MathF.Round(X), ly = s.Y - MathF.Round(Y);
+        float lx = (s.X - MathF.Round(X)) * Ov.Scale.X, ly = (s.Y - MathF.Round(Y)) * Ov.Scale.Y;   // in the picture's pixels
         if (lx < -3 || ly < -3 || lx > Img.W + 3 || ly > Img.H + 3) return false;
         return Img.Hit(lx, ly);
     }
@@ -232,18 +232,54 @@ public sealed class Overlays
     Vector2 pressAt, lastMotion;
     public Node Root;
     public static Vector2 VirtualOrigin;
+    static List<(Win32.RECT phys, Win32.RECT godot)> pairs = new();
     public bool Headless;
 
     public Overlays(Node root) { I = this; Root = root; }
 
-    /// <summary>Godot measures window positions from the top-left of the whole desktop; Windows from the main
-    /// monitor's corner.</summary>
-    public static Vector2I GodotPos(Vector2 screen) => new((int)(screen.X - VirtualOrigin.X), (int)(screen.Y - VirtualOrigin.Y));
+    /// <summary>A point in real screen pixels as Godot's window coordinates: Godot measures from the top-left of
+    /// the whole desktop (Windows from the main monitor's corner), and in the main monitor's scaling, so on a
+    /// monitor scaled differently the point is rescaled within that monitor.</summary>
+    public static Vector2 GodotPoint(Vector2 screen)
+    {
+        var p = screen;
+        if (pairs.Count > 0)
+        {
+            var (ph, go) = Nearest(pairs, screen, true);
+            float sx = (go.Right - go.Left) / (float)Math.Max(1, ph.Right - ph.Left), sy = (go.Bottom - go.Top) / (float)Math.Max(1, ph.Bottom - ph.Top);
+            p = new Vector2(go.Left + (screen.X - ph.Left) * sx, go.Top + (screen.Y - ph.Top) * sy);
+        }
+        return p - VirtualOrigin;
+    }
+    public static Vector2I GodotPos(Vector2 screen) { var g = GodotPoint(screen); return new((int)MathF.Round(g.X), (int)MathF.Round(g.Y)); }
+
+    /// <summary>Godot's window coordinates back to real screen pixels.</summary>
+    public static Vector2 ScreenPoint(Vector2 godot)
+    {
+        var g = godot + VirtualOrigin;
+        if (pairs.Count == 0) return g;
+        var (ph, go) = Nearest(pairs, g, false);
+        float sx = (ph.Right - ph.Left) / (float)Math.Max(1, go.Right - go.Left), sy = (ph.Bottom - ph.Top) / (float)Math.Max(1, go.Bottom - go.Top);
+        return new Vector2(ph.Left + (g.X - go.Left) * sx, ph.Top + (g.Y - go.Top) * sy);
+    }
+
+    static (Win32.RECT phys, Win32.RECT godot) Nearest(List<(Win32.RECT phys, Win32.RECT godot)> list, Vector2 p, bool physical)
+    {
+        var best = list[0]; float bd = float.MaxValue;
+        foreach (var m in list)
+        {
+            var r = physical ? m.phys : m.godot;
+            float dx = Math.Max(Math.Max(r.Left - p.X, p.X - r.Right), 0), dy = Math.Max(Math.Max(r.Top - p.Y, p.Y - r.Bottom), 0);
+            float d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = m; }
+        }
+        return best;
+    }
 
     public void Build(IList<Area> areas)
     {
-        var mons = Win32.Monitors();
-        VirtualOrigin = mons.Count > 0 ? new Vector2(mons.Min(m => m.mon.Left), mons.Min(m => m.mon.Top)) : Vector2.Zero;
+        pairs = Win32.MonitorPairs();
+        VirtualOrigin = pairs.Count > 0 ? new Vector2(pairs.Min(m => m.godot.Left), pairs.Min(m => m.godot.Top)) : Vector2.Zero;
         // keep the overlays that still match a monitor; make new ones for the rest
         var keep = new List<Overlay>();
         foreach (var a in areas)

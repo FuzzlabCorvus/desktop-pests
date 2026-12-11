@@ -69,10 +69,10 @@ public sealed class Splash
             else if (k.Keycode == Key.Escape) Cancel();
         }
         else if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)     // drag the card anywhere
-            grab = mb.Pressed ? Win32.Cursor() - new Vector2(d.Win.Position.X, d.Win.Position.Y) : null;
+            grab = mb.Pressed ? Overlays.GodotPoint(Win32.Cursor()) - new Vector2(d.Win.Position.X, d.Win.Position.Y) : null;
         else if (e is InputEventMouseMotion && grab is { } g && Win32.MouseDown())
         {
-            var p = Win32.Cursor() - g;
+            var p = Overlays.GodotPoint(Win32.Cursor()) - g;
             d.Win.Position = new Vector2I((int)p.X, (int)p.Y);
         }
     }

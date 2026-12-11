@@ -69,7 +69,6 @@ public static class Win32
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr h, ref POINT p);
 
     /// <summary>Bring one of our windows to the front and give it focus (see Dialog.Focus).</summary>
     public static void BringToFront(IntPtr h, bool dropTopmost)
@@ -95,27 +94,79 @@ public static class Win32
         return sb.ToString();
     }
 
-    /// <summary>A window's visible frame (without the invisible resize borders), in the same coordinates as our
-    /// overlays and the cursor. DWM reports the frame in physical pixels; when a monitor's scaling differs from
-    /// the main monitor's, Windows hands this app scaled coordinates, so the frame is converted to match.</summary>
+    // ---- screen coordinates
+    // Godot makes the app "system DPI aware": Windows hands it coordinates scaled for the main monitor, and on a
+    // monitor with different scaling those don't match the real pixels (and gaps or overlaps appear between
+    // monitors). So everything the app measures or places on screen (monitors, windows, the cursor, the desktop
+    // icons, our own overlays) goes through Windows in real pixels, per-monitor aware just for those calls; only
+    // the windows Godot positions itself (the Den, menus, bubbles) use Godot's coordinates, via Overlays.GodotPos.
+
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+    static bool noDpiContexts;
+
+    /// <summary>While alive, this thread's Windows calls use one coordinate space (see Physical / AppScaled).</summary>
+    public readonly struct DpiScope : IDisposable
+    {
+        readonly IntPtr old;
+        public DpiScope(IntPtr ctx)
+        {
+            old = IntPtr.Zero;
+            if (!IsWindows || noDpiContexts) return;
+            try { old = SetThreadDpiAwarenessContext(ctx); }
+            catch (EntryPointNotFoundException) { noDpiContexts = true; }     // before Windows 10 1607: one space anyway
+        }
+        public void Dispose() { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    }
+    /// <summary>Real screen pixels on every monitor (per-monitor aware v2).</summary>
+    public static DpiScope Physical() => new(new IntPtr(-4));
+    /// <summary>The coordinates Godot's own window positions use (system aware).</summary>
+    public static DpiScope AppScaled() => new(new IntPtr(-2));
+
+    /// <summary>A window's visible frame (without the invisible resize borders), in real screen pixels.</summary>
     public static RECT FrameOf(IntPtr h)
     {
-        if (DwmGetWindowAttribute(h, 9, out RECT r, Marshal.SizeOf<RECT>()) != 0) { GetWindowRect(h, out r); return r; }
-        var a = new POINT { X = r.Left, Y = r.Top };
-        var b = new POINT { X = r.Right, Y = r.Bottom };
-        try
-        {
-            if (PhysicalToLogicalPointForPerMonitorDPI(h, ref a) && PhysicalToLogicalPointForPerMonitorDPI(h, ref b))
-                return new RECT { Left = a.X, Top = a.Y, Right = b.X, Bottom = b.Y };
-        }
-        catch (EntryPointNotFoundException) { }      // Windows 7
+        using var _ = Physical();
+        if (DwmGetWindowAttribute(h, 9, out RECT r, Marshal.SizeOf<RECT>()) != 0) GetWindowRect(h, out r);    // DWM's frame is always real pixels
         return r;
+    }
+
+    /// <summary>A window's rectangle in real screen pixels.</summary>
+    public static bool WindowRect(IntPtr h, out RECT r)
+    {
+        using var _ = Physical();
+        return GetWindowRect(h, out r);
+    }
+
+    /// <summary>Move/size a window, in real screen pixels.</summary>
+    public static bool PlaceWindow(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags)
+    {
+        using var _ = Physical();
+        return SetWindowPos(h, after, x, y, w, hgt, flags);
     }
 
     public static Godot.Vector2 Cursor()
     {
+        using var _ = Physical();
         if (IsWindows && GetCursorPos(out var p)) return new Godot.Vector2(p.X, p.Y);
         return Godot.DisplayServer.MouseGetPosition();
+    }
+
+    /// <summary>Each monitor in real pixels and in Godot's coordinates, in the same order.</summary>
+    public static List<(RECT phys, RECT godot)> MonitorPairs()
+    {
+        var list = new List<(RECT, RECT)>();
+        if (!IsWindows) return list;
+        var handles = new List<IntPtr>();
+        using (Physical()) EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, hdc, r, d) => { handles.Add(m); return true; }, IntPtr.Zero);
+        foreach (var m in handles)
+        {
+            var a = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            var b = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            using (Physical()) GetMonitorInfoW(m, ref a);
+            using (AppScaled()) GetMonitorInfoW(m, ref b);
+            list.Add((a.rcMonitor, b.rcMonitor));
+        }
+        return list;
     }
 
     /// <summary>Seconds since the last keyboard or mouse input anywhere (GetLastInputInfo).</summary>
@@ -135,10 +186,12 @@ public static class Win32
     }
 
     /// <summary>Work areas (screen minus taskbar) of every monitor, and which one is the main monitor.</summary>
+    /// <summary>Every monitor's work area and full rectangle, in real screen pixels.</summary>
     public static List<(RECT work, RECT mon, bool primary)> Monitors()
     {
         var list = new List<(RECT, RECT, bool)>();
         if (!IsWindows) return list;
+        using var _ = Physical();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, hdc, r, d) =>
         {
             var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
@@ -210,6 +263,7 @@ public static class Win32
     {
         var list = new List<(IntPtr, RECT)>();
         if (!IsWindows) return list;
+        using var _ = Physical();
         var cls = new StringBuilder(64);
         EnumWindows((h, _) =>
         {
@@ -335,6 +389,7 @@ public static class Win32
         if (h == IntPtr.Zero || !IsWindowVisible(h)) return null;
         GetWindowThreadProcessId(h, out uint pid);
         if (pid == ownPid || IsShell(h)) return null;
+        using var _ = Physical();
         if (!GetWindowRect(h, out var r)) return null;
         var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfoW(MonitorFromWindow(h, 2), ref mi)) return null;
