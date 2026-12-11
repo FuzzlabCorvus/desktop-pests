@@ -266,13 +266,17 @@ public partial class Main : Node2D
             try
             {
                 app.Ovs.List[0].Win.GetTexture().GetImage().SavePng(shotPath);
-                int i = 0;     // every other window too (shot.1-Title.png, ...)
+                int i = 0;     // every other window too (shot.1-Title.png, ...), and where each one was (shot.json)
+                var where = new List<object> { new { file = System.IO.Path.GetFileName(shotPath), x = app.Ovs.List[0].Win.Position.X, y = app.Ovs.List[0].Win.Position.Y } };
                 foreach (var w in GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>())
                     if (w.Visible && w != app.Ovs.List[0].Win)
                     {
                         string t = new string(w.Title.Where(char.IsLetterOrDigit).ToArray());
-                        w.GetTexture().GetImage().SavePng(shotPath.Replace(".png", $".{i++}-{t}.png"));
+                        string f = shotPath.Replace(".png", $".{i++}-{t}.png");
+                        w.GetTexture().GetImage().SavePng(f);
+                        where.Add(new { file = System.IO.Path.GetFileName(f), x = w.Position.X, y = w.Position.Y });
                     }
+                System.IO.File.WriteAllText(shotPath.Replace(".png", ".json"), System.Text.Json.JsonSerializer.Serialize(where));
             }
             catch (Exception e) { GD.PrintErr(e.Message); }
         }
