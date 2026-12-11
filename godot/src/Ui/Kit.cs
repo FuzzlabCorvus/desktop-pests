@@ -103,8 +103,23 @@ public static class Kit
         Text(head, label, 10);
         Spacer(head);
         var val = Text(head, fmt != null ? fmt(value) : value.ToString("0.##"), 9, muted: true);
-        var s = new HSlider { MinValue = min, MaxValue = max, Step = step, Value = value, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(Px(260), Px(22)) };
-        s.ValueChanged += v => { val.Text = fmt != null ? fmt(v) : v.ToString("0.##"); changed?.Invoke(v); };
+        // Scrollable off: the wheel scrolls the page, never a slider that happens to be under the pointer. A taller
+        // control is easier to catch. While dragging, the label follows every move but the setting itself is applied
+        // at most ~12 times a second (some rebuild windows or retune the music) and once more where it's let go, so
+        // the drag stays smooth and the knob stays under the mouse.
+        var s = new HSlider { MinValue = min, MaxValue = max, Step = step, Value = value, FocusMode = Control.FocusModeEnum.None,
+                              Scrollable = false, CustomMinimumSize = new Vector2(Px(260), Px(30)) };
+        bool dragging = false, pending = false;
+        ulong lastApply = 0;
+        void Apply(double v) { pending = false; lastApply = Time.GetTicksMsec(); changed?.Invoke(v); }
+        s.DragStarted += () => dragging = true;
+        s.DragEnded += valueChanged => { dragging = false; if (pending || valueChanged) Apply(s.Value); };
+        s.ValueChanged += v =>
+        {
+            val.Text = fmt != null ? fmt(v) : v.ToString("0.##");
+            if (!dragging || Time.GetTicksMsec() - lastApply >= 80) Apply(v);
+            else pending = true;
+        };
         col.AddChild(s);
         return s;
     }

@@ -20,6 +20,8 @@ public sealed class Music
     AudioStreamPlayer player;
     long pushed; float level;
     AudioStreamGeneratorPlayback pb;
+    float lead = 0.12f;           // seconds of music queued ahead
+    long lastSkips;
     bool amelia;                      // which engine is running
     AmbientEngine classic;
     short[] pcm = new short[8192];
@@ -967,7 +969,14 @@ public sealed class Music
             if (gain <= 0.001f) { sleepAt = 0; Settings.Set("music", false); Settings.Save(); app.SettingsChanged(); Main.Event("music slept"); }
             else if (!sleeping) { sleeping = true; }
         }
-        int n = pb.GetFramesAvailable();
+        // Keep only a short lead queued (not the whole half-second buffer), so Mute, Ring a bell and the sliders are
+        // heard straight away. The lead grows if the audio ever runs dry (the app stalled for a moment), then eases back.
+        int skips = pb.GetSkips();
+        if (skips > lastSkips) lead = Math.Min(0.3f, lead + 0.05f);
+        else lead = Math.Max(0.09f, lead - (float)dt * 0.002f);
+        lastSkips = skips;
+        int queued = (int)(Rate * 0.5f) - pb.GetFramesAvailable();
+        int n = Math.Min(pb.GetFramesAvailable(), Math.Max(0, (int)(Rate * lead) - queued));
         if (n > 0)
         {
             if (buf.Length < n) buf = new Vector2[n];
@@ -1016,6 +1025,6 @@ public sealed class Music
         ["eq"] = new[] { AmeliaLib.Available && amelia ? AmeliaLib.amelia_param("eq.lo") : 0, AmeliaLib.Available && amelia ? AmeliaLib.amelia_param("eq.hi") : 0 },
         ["key"] = state.key, ["mode"] = state.mode,
         ["echo_chorus"] = amelia ? new[] { AmeliaLib.amelia_param("echo.lvl"), AmeliaLib.amelia_param("chorus.lvl") } : null, ["transition"] = tail != null ? transKind : null,
-        ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
+        ["error"] = AmeliaLib.LoadError, ["pushed"] = pushed, ["skips"] = lastSkips, ["lead"] = Math.Round(lead, 3), ["level"] = Math.Round(level, 4), ["available"] = pb?.GetFramesAvailable() ?? -1,
     };
 }
