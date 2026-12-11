@@ -1520,15 +1520,38 @@ public sealed class PestDen
         else if (OperatingSystem.IsWindows()) Kit.Toggle(sec, "Start with Windows", App.StartupEnabled(), App.SetStartup);
         Toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.");
         Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests, About and Cancel.");
+        UpdatesSection(left);
         PrivacySection(right);
         StreamingSection(right);
         return sc;
     }
 
+    void UpdatesSection(Control col)
+    {
+        var sec = Section(col, "Updates");
+        Kit.Text(sec, $"Version {App.Version}" + (Updater.Build > 0 ? $" (build {Updater.Build})" : ""), 9, muted: true);
+        if (Updater.Unavailable() is { } why) { Kit.Text(sec, why, 9, wrap: 380); return; }
+        Toggle(sec, "auto_update", "Check for updates automatically", "Twice a day it downloads a small file from desktoppests.fuzzlab.net saying which version is newest. Nothing about you is sent. Updates are signed by FUZZLAB and checked before they go in.");
+        var row = Kit.Row(sec, 8);
+        var st = Kit.Text(row, "", 9, wrap: 240);
+        Kit.Spacer(row);
+        var now = Kit.Pill(row, "Check now", () => app.Updater.CheckNow(), "ghost", small: true);
+        var go = Kit.Pill(row, "Restart and update", app.Updater.RestartAndUpdate, "primary", small: true);
+        void Upd()
+        {
+            if (!GodotObject.IsInstanceValid(st)) return;
+            st.Text = app.Updater.Status;
+            go.Visible = app.Updater.Ready != null;
+            now.Visible = app.Updater.Ready == null;
+        }
+        Upd();
+        refreshers.Add(Upd);
+    }
+
     void PrivacySection(Control right)
     {
         var sec = Section(right, "Privacy");
-        Kit.Text(sec, "Desktop Pests keeps everything on this PC. It never records what you type, what's on your screen or what's in your windows: it notices that you type or click (as counts), where windows are (so the weather can land on them) and which apps are open full screen or using the camera or mic (only \"in use or not\").", 8, muted: true, wrap: 400);
+        Kit.Text(sec, "Desktop Pests keeps everything on this PC. Apart from live weather, update checks and Twitch chat if you connect it (each described in Settings), it sends nothing. It never records what you type, what's on your screen or what's in your windows: it notices that you type or click (as counts), where windows are (so the weather can land on them) and which apps are open full screen or using the camera or mic (only \"in use or not\").", 8, muted: true, wrap: 400);
         Toggle(sec, "react_input", "Notice typing and clicks", "Pests type along and glance at clicks; the Stats tab counts them. Never which keys or where.");
         if (OperatingSystem.IsWindows()) Toggle(sec, "real_trash", "Recycle Bin jokes", "Reads deleted file names only; nothing is opened.");
         string place = Settings.Str("weather_place");

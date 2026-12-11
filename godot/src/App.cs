@@ -47,6 +47,7 @@ public sealed class App
     public Pomodoro Pomo;
     public Reminders Reminders;
     public Schedule Schedule;
+    public Updater Updater;
     public Todo Todo;
     public SnoozeTag SnoozeTag;
     public PestDen Den;
@@ -88,6 +89,7 @@ public sealed class App
         Pomo = new Pomodoro(this);
         Reminders = new Reminders(this);
         Schedule = new Schedule(this);
+        Updater = new Updater(this);
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
         Decor = new Decorations(this);
@@ -911,6 +913,7 @@ public sealed class App
         shut = true;
         Guard("shutdown: tray", Tray.Remove);
         Guard("shutdown: settings", Settings.Save);
+        Guard("shutdown: update", () => Updater.InstallOnExit(Updater.restartWanted));
         Root.GetTree().Quit();
     }
 
@@ -1017,6 +1020,7 @@ public sealed class App
             Guard("pomodoro", () => Pomo.Tick(wall));
             Guard("reminders", () => Reminders.Tick(wall));
             Guard("schedule", Schedule.Tick);
+            Guard("updates", Updater.Tick);
             Guard("forecast", Weather.Tick);
             Guard("needs", () => NeedsTick(wall));
             if (Stats.Tick(now, now - statsAt, Watcher) && Critters.Values.Any(c => c.Departing == null)) EarnSnack(reason: "active");

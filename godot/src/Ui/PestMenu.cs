@@ -127,6 +127,7 @@ public sealed class PestMenu
         }
         else m.Header(App.Name, $"{app.Critters.Values.Count(c => c.Departing == null)} pests out");
 
+        if (app.Updater.Ready != null) m.Cmd($"Restart and update to {(string)app.Updater.Ready["version"]}", app.Updater.RestartAndUpdate);
         m.Cmd("Open the Pest Den", () => app.Den.Open());
         if (Settings.Bool("todo_enabled"))
         {

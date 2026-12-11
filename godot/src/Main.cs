@@ -380,6 +380,7 @@ public partial class Main : Node2D
                 ["renderer"] = RenderingServer.GetCurrentRenderingDriverName() + "/" + RenderingServer.GetCurrentRenderingMethod(),
                 ["released"] = app.Released,
                 ["distribution"] = App.Distribution, ["version"] = App.Version,
+                ["update"] = new Dictionary<string, object> { ["status"] = app.Updater?.Status, ["ready"] = app.Updater?.Ready?["version"]?.ToString(), ["off"] = Updater.Unavailable() },
                 ["scale"] = app.Scale,
                 ["monitors"] = app.Monitors.Select(a => new[] { a.L, a.T, a.R, a.B }).ToList(),
                 ["dpi"] = Win32.DpiInfo(app.Ovs.List.Count > 0 ? app.Ovs.List[0].Hwnd : IntPtr.Zero),
