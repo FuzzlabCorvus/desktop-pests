@@ -73,14 +73,16 @@ def glide(h, dx, secs):
         time.sleep(0.004)
 
 def water_span(img, l, t, r):
-    import numpy as np
-    a = np.asarray(img.crop((max(0, l - 120), t - 6, min(SW, r + 120), t - 1)).convert("RGB")).astype(int)
-    bg = np.median(a.reshape(-1, 3), axis=0)
-    wet = (np.abs(a - bg).sum(2) > 60).any(0)
-    xs = np.nonzero(wet)[0]
-    return (int(xs.min()) + max(0, l - 120), int(xs.max()) + max(0, l - 120)) if len(xs) else None
+    x0 = max(0, l - 120)
+    band = img.crop((x0, t - 6, min(SW, r + 120), t - 1)).convert("RGB")
+    w, hh = band.size
+    px = band.load()
+    bg = sorted(px[x, 0] for x in range(0, w, 7))[len(range(0, w, 7)) // 2]
+    xs = [x for x in range(w) if any(sum(abs(px[x, y][i] - bg[i]) for i in range(3)) > 60 for y in range(hh))]
+    return (xs[0] + x0, xs[-1] + x0) if xs else None
 
-for speed in (700, 1400):
+def glides(tag):
+  for speed in (700, 1400):
     for sign in (1, -1):
         th = threading.Thread(target=glide, args=(h, sign * int(speed * 0.8), 0.8)); th.start()
         time.sleep(0.45)
@@ -88,12 +90,17 @@ for speed in (700, 1400):
         th.join()
         span = water_span(img, l, t, r)
         lag = None if span is None else ((span[0] - l) + (span[1] - r)) / 2
-        report({"step": f"glide {sign * speed}px/s", "window": [l, t, r, b], "water": span, "water_offset_px": lag})
-        shot(f"glide{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
+        report({"step": f"glide {tag} {sign * speed}px/s", "window": [l, t, r, b], "water": span, "water_offset_px": lag})
+        shot(f"glide-{tag}{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
         time.sleep(1.0)
+
+glides("lead")
 
 title_drag(h, 260, 60, "title-drag")
 title_drag(h, -260, -60, "title-drag-back")
+app.kill()
+app, st, env, appdata = launch("move-nolead", {"pests": ["jimothy"], "weather": "storm", "weather_front": False, "music": False, "topmost": False, "weather_lead": False}, wait=16)
+glides("nolead")
 app.kill()
 target.kill()
 print("SUMMARY " + json.dumps(results), flush=True)
