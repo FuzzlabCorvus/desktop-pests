@@ -99,7 +99,7 @@ public partial class Main : Node2D
                         var ids = spec != null && spec[0] != "" ? spec[0].Split(',') : null;
                         double t = spec is { Length: > 1 } ? double.Parse(spec[1], CultureInfo.InvariantCulture) : 1;
                         foreach (var c in app.Critters.Values.ToList())
-                            if (ids == null || ids.Contains(c.Id)) { var cc = c; app.After(t, () => Specials.Do(app, cc)); t += 0.3; }
+                            if (ids == null || ids.Contains(c.Id)) { var cc = c; app.After(t, () => { if (cc.Id == "crow") app.CommitMurder(cc); else Specials.Do(app, cc); }); t += 0.3; }
                         break;
                     }
                     case "segment-test":        // tests: press "Changes" on the Music tab, then measure "Sound" (it used to clip)
