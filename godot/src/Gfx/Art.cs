@@ -17,6 +17,25 @@ public sealed class Frame
     public int W => (int)Math.Round(Tex.GetWidth() * Draw);
     public int H => (int)Math.Round(Tex.GetHeight() * Draw);
     public Image Img => img ??= Tex.GetImage();
+    float? midTop;
+
+    /// <summary>The highest visible pixel in the middle half of the frame (drawn pixels from its top): where
+    /// something sitting on this pest's back or head rests. Tails and ears at the sides don't count.</summary>
+    public float MidTop()
+    {
+        if (midTop is { } t) return t;
+        var im = Img;
+        float found = 0;
+        if (im != null)
+        {
+            int iw = im.GetWidth(), ih = im.GetHeight();
+            for (int y = 0; y < ih && found == 0; y++)
+                for (int x = iw / 4; x < iw * 3 / 4; x++)
+                    if (im.GetPixel(x, y).A > 0.5f) { found = y * Draw; break; }
+        }
+        midTop = found;
+        return found;
+    }
 
     /// <summary>Is (lx, ly), in drawn pixels from the top-left, on a visible pixel (with a little forgiveness)?</summary>
     public bool Hit(float lx, float ly, float forgive = 3)

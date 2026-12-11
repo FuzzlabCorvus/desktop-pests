@@ -46,6 +46,8 @@ public sealed class Critter
     public Area Area;
     public bool Exiting;
     public float X, Y, Yoff, Vx, Vy;
+    public Critter Base;                 // the pest this one is sitting on (dropped on its head)
+    float stackDx; double noStackUntil;
     public string State = "idle";
     public double T, Dur = 2;
     float target;
@@ -229,6 +231,7 @@ public sealed class Critter
 
     public void Go(string state, double? dur = null)
     {
+        if (state != "stacked") Base = null;
         State = state;
         T = 0;
         Dur = dur ?? 3.0;
@@ -834,6 +837,69 @@ public sealed class Critter
         Go("peek", Rng.U(2.5, 5));
     }
 
+    // ---- stacking: a pest dropped onto another sits on its head for a while, riding along, then hops down
+    float FeetRow() => H - S.Scale;                                     // from the sprite's top to where its feet are
+    float StackTop(Critter o) => o.Y + o.Yoff + (o.Anim.Image(o.Facing) is { } f ? f.MidTop() + o.Sc : (float)o.S.MNum("top_row", 4) * o.Sc);
+
+    int StackHeight() { int n = 1; for (var b = Base; b != null && n < 10; b = b.Base) n++; return n; }
+
+    bool CanStackOn(Critter o) =>
+        o != this && o.Area == Area && !o.Hidden && !o.Dragging && o.Departing == null && !o.Exiting && o.Base != this
+        && o.State is not ("fly" or "in_can" or "offscreen" or "fall" or "dangle" or "intro" or "perch" or "perch_loot" or "dead")
+        && o.StackHeight() < 4;
+
+    /// <summary>The pest whose head the feet pass through between feet0 and feet1 (screen y) at centre x.</summary>
+    Critter StackTarget(float cx, float feet0, float feet1)
+    {
+        Critter best = null; float bestTop = float.MaxValue;
+        foreach (var o in app.Critters.Values)
+        {
+            if (!CanStackOn(o)) continue;
+            float top = StackTop(o);
+            if (Math.Abs(cx - (o.X + o.W / 2f)) > o.W * 0.32f) continue;
+            if (feet1 < top || feet0 > top + 6 * Sc) continue;
+            if (top < bestTop) { best = o; bestTop = top; }        // the highest head first (a stack's top)
+        }
+        return best;
+    }
+
+    void StackOn(Critter o)
+    {
+        Base = o;
+        stackDx = Math.Clamp(X + W / 2f - (o.X + o.W / 2f), -o.W * 0.12f, o.W * 0.12f);
+        Y = StackTop(o) - FeetRow();
+        Anim.Play(Rng.Chance(0.5) ? "happy" : "idle");
+        Go("stacked", Rng.U(18, 40));
+        Main.Event($"stacked {Id} on {o.Id}");
+        if (Rng.Chance(0.7)) Say(Line("stacked", Rng.Pick(new[] { "nice view up here", "*sits on {base}*", "i live here now", "comfy" })).Replace("{base}", o.Name.Split(' ')[^1].ToLowerInvariant()), 2.2);
+        if (Rng.Chance(0.5)) app.After(2.6, () => { if (Base == o && !o.Hidden) o.Say(o.Line("stacked_on", Rng.Pick(new[] { "...hey", "is something on my head", "rude.", "ok but only for a minute" })), 2); });
+    }
+
+    void DoStacked(double dt)
+    {
+        var o = Base;
+        if (o == null || !CanStackOnStill(o)) { HopDown(false); return; }
+        X = o.X + o.W / 2f + stackDx - W / 2f;
+        Y = StackTop(o) - FeetRow();
+        Facing = o.Facing;
+        if (Anim.Name == "happy" && T > 1.5) Anim.Play("idle");
+        if (T > Dur) HopDown(true);
+    }
+
+    bool CanStackOnStill(Critter o) =>
+        o.Area == Area && !o.Hidden && !o.Dragging && o.Departing == null && !o.Exiting && o.State is not ("fly" or "in_can" or "offscreen" or "dangle" or "perch" or "perch_loot");
+
+    /// <summary>Off the head and back to the ground: a little hop sideways, or just a fall if the pest below left.</summary>
+    void HopDown(bool hop)
+    {
+        Base = null;
+        noStackUntil = Clock.Now + 1.5;
+        Vx = hop ? (Rng.Chance(0.5) ? 1 : -1) * 180 * Sc / 3f : 0;
+        Vy = hop ? -420 * Sc / 3f : 0;
+        Anim.Play("dangle");
+        Go("fall");
+    }
+
     public void Land()
     {
         Anim.Play("idle");
@@ -976,6 +1042,7 @@ public sealed class Critter
                 if (T > Dur) { Bubble.OnDismiss = null; Land(); }
                 break;
             case "fall": DoFall(dt); break;
+            case "stacked": DoStacked(dt); break;
             case "stalk": DoStalk(dt); break;
             case "cower": DoCower(dt); break;
             case "eat": DoEat(dt); break;
@@ -1005,6 +1072,8 @@ public sealed class Critter
         var can = app.Can;
         if (State == "in_can") return (can.Cx, can.Y + 4 * can.S.Scale, can.Area);
         float top = (float)S.MNum("top_row", 4) * Sc;
+        var rider = app.Critters.Values.FirstOrDefault(o => o.Base == this && o.State == "stacked");
+        if (rider != null) { var (_, rt, _) = rider.BubbleAnchor(); return (X + W / 2f, Math.Min(rt, Y + Yoff + top), Area); }   // speak over the whole stack
         return (X + W / 2f, Y + Yoff + top, Area);
     }
 
@@ -1092,8 +1161,16 @@ public sealed class Critter
     {
         float d = (float)dt;
         Vy += 2600 * Sc / 3f * d;
+        float feet0 = Y + FeetRow();
         X += Vx * d;
         Y += Vy * d;
+        if (Vy > 0 && Clock.Now > noStackUntil && StackTarget(X + W / 2f, feet0, Y + FeetRow()) is { } under)
+        {
+            Vx = Vy = 0;
+            app.Sfx.Play("plop", X + W / 2f);
+            StackOn(under);
+            return;
+        }
         Vx *= 1 - 1.5f * d;
         if (Y < Area.T) { Y = Area.T; Vy = Math.Abs(Vy) * 0.3f; }
         RefreshArea();
@@ -1148,6 +1225,7 @@ public sealed class Critter
         {
             if (State is "perch" or "perch_loot" && app.Can.Percher == this) app.Can.Percher = null;
             if (State == "in_can") return;
+            Base = null;
             Dragging = true;
             Main.Event("picked up " + Id);
             app.Sfx.Play("squeak", p.X);
@@ -1173,7 +1251,13 @@ public sealed class Critter
         press = null;
         if (!wasDrag) { Petted(); return; }
         RefreshArea();
-        if (IsBird) { FlyTo(Math.Clamp(X, Area.L, Area.R - W), GroundY()); return; }   // birds just glide back down
+        if (IsBird)                                    // birds just glide back down (or onto a head they were dropped over)
+        {
+            if (StackTarget(X + W / 2f, Y + H, float.MaxValue) is { } o)
+                FlyTo(o.X + o.W / 2f - W / 2f, StackTop(o) - FeetRow(), then: () => { if (CanStackOn(o)) StackOn(o); else Land(); });
+            else FlyTo(Math.Clamp(X, Area.L, Area.R - W), GroundY());
+            return;
+        }
         if (motion.Count >= 2)
         {
             var (t0, x0, y0) = motion[0];
@@ -1215,6 +1299,7 @@ public sealed class Critter
     {
         SpecialTick = null; SpecialEnd = null; OnEmerge = null; Yoff = 0;
         if (State == "special") { Anim.Play("idle"); Go("idle", 1); }
+        if (State == "stacked") HopDown(true);
         if (Exiting)
         {
             Exiting = false;

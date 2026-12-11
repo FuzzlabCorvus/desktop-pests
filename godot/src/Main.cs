@@ -96,6 +96,16 @@ public partial class Main : Node2D
                         app.Den.Open("tools");
                         app.After(2, () => { if (app.Schedule.Items.Count > 0) app.Schedule.Alert(app.Schedule.Items[0], "heads up! {what} in {n} min".Replace("{n}", "5"), "in 5 min"); });
                         break;
+                    case "stack":                 // tests: drop each pest onto the first one's head, one after another
+                    {
+                        var cs = app.Critters.Values.Where(c => !c.IsBird).ToList();
+                        for (int k = 1; k < cs.Count; k++)
+                        {
+                            var top = cs[k];
+                            app.After(4 + k * 1.2, () => { var b = cs[0]; top.Recall(); top.X = b.X; top.Y = b.Y - 260; top.Vx = top.Vy = 0; top.Anim.Play("dangle"); top.Go("fall"); });
+                        }
+                        break;
+                    }
                     case "popouts":               // tests: the to-do list and the sticky note in their own windows
                         app.Den.Open("tools");
                         app.After(0.5, () => { app.Den.PopTodo(); app.Den.PopNote(); });
