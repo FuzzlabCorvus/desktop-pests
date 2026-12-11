@@ -94,7 +94,7 @@ def crisp(img):
 
 set_result = None
 try:
-    for mode in ("stretched", "native"):
+    for mode in ("native", "stretched"):
         set_rel(orig_rel); time.sleep(3)
         # started at the normal scaling, which it keeps as its "system" scaling; then the monitor's scaling goes up,
         # as if it were a second monitor scaled differently
@@ -113,6 +113,16 @@ try:
             info["crisp"] = crisp(crop)
             shot("pest-" + mode, crop.resize((crop.width * 3, crop.height * 3)))
             shot("screen-" + mode, img.convert("RGB").resize((img.width // 2, img.height // 2)))
+        info["log"] = tail("dpi-" + mode)[-700:]
+        wins = []
+        for o in s.get("overlays") or []:
+            h = o.get("hwnd")
+            if not h: continue
+            rc, cr = wt.RECT(), wt.RECT()
+            u.GetWindowRect(h, ctypes.byref(rc)); u.GetClientRect(h, ctypes.byref(cr))
+            wins.append({"rect": [rc.left, rc.top, rc.right, rc.bottom], "client": [cr.right, cr.bottom], "visible": u.IsWindowVisible(h),
+                         "dpi": u.GetDpiForWindow(h), "ex": hex(u.GetWindowLongPtrW(h, -20) & 0xFFFFFFFF)})
+        info["win32"] = wins
         report(info)
         app.kill(); time.sleep(1.5)
 finally:
