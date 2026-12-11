@@ -1,0 +1,256 @@
+{
+  "typing": {
+    "frames": [
+      "type_1",
+      "type_0"
+    ],
+    "laptop": [
+      23,
+      25
+    ]
+  },
+  "name": "Brown Bear",
+  "kind": "ground",
+  "spook": "hide",
+  "can": "dig",
+  "nocturnal": false,
+  "grab": [
+    0.5,
+    0.1
+  ],
+  "top_row": 2,
+  "peek_cols": 24,
+  "speeds": {
+    "walk": 42,
+    "run": 210
+  },
+  "lines": {
+    "hello": [
+      "hello friend! *big friendly wave*",
+      "a bear! (a nice one)",
+      "*gentle bear noises*"
+    ],
+    "pet": [
+      "♥",
+      "*happy rumble*",
+      "aww shucks",
+      "♥ ♥",
+      "*leans into it*"
+    ],
+    "dig": [
+      "*rummage*",
+      "*sniff sniff*",
+      "*polite clatter*",
+      "*crinkle*"
+    ],
+    "loot_real": [
+      "found \"{f}\". smells like honey? no.",
+      "\"{f}\"... I'll keep it safe for you",
+      "you threw out \"{f}\"? I'll hibernate on it",
+      "ooh, \"{f}\". cosy."
+    ],
+    "loot_junk": [
+      "half a sandwich. sharing is caring.",
+      "berries! a few squished ones",
+      "a whole fish (?!)",
+      "a honey wrapper. sticky. perfect.",
+      "a pinecone. for later."
+    ],
+    "spook": [
+      "!",
+      "oh!"
+    ],
+    "grabbed": [
+      "whoa, you're strong",
+      "*dangles politely*",
+      "careful, I'm big"
+    ],
+    "land": [
+      "*thump*",
+      "oof"
+    ],
+    "wake": [
+      "*big yawn*",
+      "is it spring?",
+      "five more months"
+    ],
+    "evicted": [
+      "oh! sorry, my bad",
+      "I'll just... squeeze out",
+      "*backs out apologetically*"
+    ],
+    "back": [
+      "*peeks* hi again!",
+      "is it safe?"
+    ],
+    "bye": [
+      "*lumbers off, waving*"
+    ],
+    "water": [
+      "water break! bears love a good stream.",
+      "have a drink. I'll wait."
+    ],
+    "move": [
+      "big stretch! reach for the honey on the top shelf.",
+      "shake it out, like a bear after a swim."
+    ],
+    "fire": [
+      "FIRE! only you can prevent... wait",
+      "*worried bear noises*"
+    ]
+  },
+  "animations": {
+    "idle": {
+      "fps": 2,
+      "frames": [
+        "idle_0",
+        "idle_1",
+        "idle_0",
+        "idle_1",
+        "idle_blink"
+      ]
+    },
+    "walk": {
+      "fps": 9,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "run": {
+      "fps": 16,
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_3"
+      ]
+    },
+    "happy": {
+      "fps": 4,
+      "frames": [
+        "happy_0",
+        "happy_1"
+      ]
+    },
+    "alert": {
+      "fps": 1,
+      "frames": [
+        "alert"
+      ]
+    },
+    "stand": {
+      "fps": 1.2,
+      "frames": [
+        "stand_0",
+        "stand_0",
+        "stand_1",
+        "stand_blink",
+        "stand_0",
+        "stand_1"
+      ]
+    },
+    "hold": {
+      "fps": 2,
+      "frames": [
+        "hold_0",
+        "hold_0",
+        "hold_1"
+      ]
+    },
+    "dangle": {
+      "fps": 4,
+      "frames": [
+        "dangle_0",
+        "dangle_1"
+      ]
+    },
+    "sleep": {
+      "fps": 0.8,
+      "frames": [
+        "sleep_0",
+        "sleep_1"
+      ]
+    },
+    "can_dig": {
+      "fps": 8,
+      "frames": [
+        "can_dig_0",
+        "can_dig_1",
+        "can_dig_2",
+        "can_dig_3"
+      ]
+    },
+    "can_peek": {
+      "fps": 1.5,
+      "frames": [
+        "can_peek_0",
+        "can_peek_1",
+        "can_peek_0",
+        "can_peek_2",
+        "can_peek_0",
+        "can_peek_blink"
+      ]
+    },
+    "dumpster_dig": {
+      "fps": 8,
+      "frames": [
+        "dumpster_dig_0",
+        "dumpster_dig_1",
+        "dumpster_dig_2",
+        "dumpster_dig_3"
+      ]
+    },
+    "dumpster_peek": {
+      "fps": 1.5,
+      "frames": [
+        "dumpster_peek_0",
+        "dumpster_peek_1",
+        "dumpster_peek_0",
+        "dumpster_peek_2",
+        "dumpster_peek_0",
+        "dumpster_peek_blink"
+      ]
+    },
+    "bin_dig": {
+      "fps": 8,
+      "frames": [
+        "bin_dig_0",
+        "bin_dig_1",
+        "bin_dig_2",
+        "bin_dig_3"
+      ]
+    },
+    "bin_peek": {
+      "fps": 1.5,
+      "frames": [
+        "bin_peek_0",
+        "bin_peek_1",
+        "bin_peek_0",
+        "bin_peek_2",
+        "bin_peek_0",
+        "bin_peek_blink"
+      ]
+    },
+    "type": {
+      "fps": 1,
+      "frames": [
+        "type_0",
+        "type_1"
+      ]
+    },
+    "wave": {
+      "fps": 3,
+      "frames": [
+        "wave_0",
+        "wave_1"
+      ]
+    }
+  },
+  "frame_size": [
+    40,
+    32
+  ]
+}

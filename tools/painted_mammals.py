@@ -41,6 +41,10 @@ SPECIES = {
                 leg=rgb("#d07e38"), paw=rgb("#f2dcb6"), nose=rgb("#e58f92"), stripe=rgb("#9a4f1f"),
                 eye=rgb("#9fe060"), by=20, body=(17.5, 8.6, 4.6), hips=(12, 23, 13, 22), head=(27, -4),
                 tail="cat", item="fishbone"),
+    "bear": dict(kind="bear", fur=rgb("#8a5a34"), light=rgb("#c28c5a"), dark=rgb("#4c301e"), belly=rgb("#a9784a"),
+                 leg=rgb("#6c4428"), paw=rgb("#2c1e16"), muzzle=rgb("#d9b58a"), nose=rgb("#1c1412"),
+                 ear_in=rgb("#a0705a"), by=17, body=(17.5, 11.6, 7.4), hips=(9, 25, 12, 27), head=(30, -3),
+                 tail="bear", item="honey"),
 }
 
 M = dict(SPECIES["jimothy"])     # the species being drawn
@@ -226,6 +230,43 @@ def raccoon_head(c, hx, hy, eye="open"):
     return hm
 
 
+def bear_head(c, hx, hy, eye="open", mouth=None):
+    """A friendly brown bear: round head, round ears, tan muzzle, small kind eyes."""
+    for k, (ex, ey) in enumerate(((hx - 3.0, hy - 4.4), (hx + 1.0, hy - 5.0))):
+        em = mask_ellipse(ex, ey, 2.1, 1.95)
+        c.paint(em, lit(em, M["fur"] * (0.78 if k == 0 else 0.95), 0.6 * S, amb=0.5, diff=0.7, rim=0.5, rim_col=MOON))
+        c.paint(blur(mask_ellipse(ex + 0.2, ey + 0.2, 1.05, 0.95), S * 0.12) * em, M["ear_in"], 0.8, silhouette=False)
+    hm = mask_ellipse(hx, hy, 5.1, 4.5)
+    furry(c, hm, M["fur"], 1.7, angle=190, seed=71)
+    tufts(c, hx - 0.8, hy + 1.6, 4.8, 3.2, M["light"], arc=(100, 200), n=7, ln=0.8, back=-0.4, seed=72)
+    c.paint(blur(mask_ellipse(hx - 0.6, hy - 2.4, 3.2, 1.3), S * 0.4) * hm, M["light"], 0.4, silhouette=False)
+    mz = mask_ellipse(hx + 4.6, hy + 1.3, 3.0, 2.1)
+    c.paint(mz, lit(mz, M["muzzle"], 0.8 * S, amb=0.55, diff=0.6, rim=0.3, rim_col=MOON))
+    fur_strokes(c, mz, 180, density=0.6, seed=73, light=M["muzzle"] * 1.1, dark=M["muzzle"] * 0.8, op=0.2)
+    nm = mask_ellipse(hx + 7.0, hy + 0.5, 1.05, 0.8)
+    c.paint(nm, lit(nm, M["nose"], 0.25 * S, amb=0.5, diff=0.6, spec=1.0, shine=10))
+    if mouth == "open":
+        om = mask_ellipse(hx + 4.8, hy + 2.6, 0.9, 0.65)
+        c.paint(om, rgb("#2a1612"), silhouette=False)
+        c.paint(mask_ellipse(hx + 4.9, hy + 2.95, 0.55, 0.3) * om, rgb("#e7a2a0"), silhouette=False)
+    else:
+        c.paint(mask_line([(hx + 3.5, hy + 2.5), (hx + 4.6, hy + 3.1), (hx + 5.9, hy + 2.6)], 0.12), M["dark"] * 0.8, 0.8,
+                silhouette=False)                                         # a little smile
+    eye_dot(c, hx + 2.2, hy - 1.2, 0.6, eye, iris=rgb("#6a3e1e"))
+    return hm
+
+
+def item_honey(c, x, y):
+    pot = mask_ellipse(x + 1.8, y + 2.5, 2.0, 2.2)
+    c.paint(pot, lit(pot, rgb("#c9862a"), 0.6 * S, amb=0.5, diff=0.7, spec=0.7, shine=14))
+    c.paint(blur(mask_ellipse(x + 1.3, y + 2.0, 0.8, 1.2), S * 0.2) * pot, rgb("#ffd56a"), 0.6, silhouette=False)
+    cloth = mask_poly([(x - 0.4, y + 0.9), (x + 1.8, y - 0.1), (x + 4.0, y + 0.9), (x + 1.8, y + 1.5)])
+    c.paint(cloth, lit(cloth, rgb("#e8dcc0"), 0.3 * S, amb=0.6, diff=0.6))
+    c.paint(mask_line([(x - 0.2, y + 1.2), (x + 3.8, y + 1.2)], 0.14), rgb("#a2463a"), 0.9)
+    drip = mask_poly(taper_poly([(x + 3.4, y + 1.4), (x + 3.6, y + 2.6)], 0.5, 0.3), smooth=False)
+    c.paint(drip, lit(drip, rgb("#f0b034"), 0.2 * S, amb=0.6, diff=0.6, spec=0.8))
+
+
 def possum_head(c, hx, hy, eye="open", mouth=None):
     nk = mask_ellipse(hx - 4, hy + 1, 2.8, 2.8)
     furry(c, nk, M["dark"], 1.0, angle=180, seed=11)
@@ -351,7 +392,7 @@ def side(stride=(0, 0, 0, 0), lift=(0, 0, 0, 0), bob=0.0, tail_up=0.0, eye="open
     hips = M["hips"]
     short = k in ("possum", "rat")
     hip_y = by + (2.0 if k == "rat" else 3.0)
-    lw = {"raccoon": 1.5, "possum": 1.4, "rat": 0.9, "cat": 1.35}[k]
+    lw = {"raccoon": 1.5, "possum": 1.4, "rat": 0.9, "cat": 1.35, "bear": 3.0}[k]
     for i in (0, 1):
         sx = stride[i] * (0.66 if short else 1.0)
         leg(c, (hips[i], hip_y), (hips[i] + sx, 28 - lift[i]), far=True, width=lw)
@@ -373,6 +414,9 @@ def side(stride=(0, 0, 0, 0), lift=(0, 0, 0, 0), bob=0.0, tail_up=0.0, eye="open
         path = [(14, by + 1), (10, by + 3), (6, by + 5 + ph), (3, by + 5), (1, by + 3 + ph)]
         from paintkit import catmull
         tail_path(c, catmull(path, n=4, closed=False), 0.9, 0.3, M["tail_col"], naked=True)
+    elif M["tail"] == "bear":
+        tm = mask_ellipse(5.8, by - 2.6, 1.8, 1.5)
+        furry(c, tm, M["fur"] * 0.9, 0.6, angle=180, seed=74)
     elif M["tail"] == "cat":
         if tail_mode == "puff":
             p = spine(10.8, by - 0.5, 9.6, by - 11.0, bend=-0.8)
@@ -386,6 +430,8 @@ def side(stride=(0, 0, 0, 0), lift=(0, 0, 0, 0), bob=0.0, tail_up=0.0, eye="open
             tail_path(c, p, 1.9, 1.5, M["fur"], stripes=True, seed=43)
     # body
     bm = mask_ellipse(bx, by, rx, ry + arch * 0.6)
+    if k == "bear":                                    # the shoulder hump
+        bm = np.maximum(bm, mask_ellipse(bx + 5.5, by - 3.6, 6.0, 4.2))
     furry(c, bm, M["fur"], rx * 0.32, angle=195, seed=hash(k) % 50)
     belly = blur(mask_ellipse(bx + 0.5, by + ry * 0.75, rx * 0.8, ry * 0.45), S * 0.5) * bm
     c.paint(belly, M["belly"], 0.55, silhouette=False)
@@ -401,6 +447,8 @@ def side(stride=(0, 0, 0, 0), lift=(0, 0, 0, 0), bob=0.0, tail_up=0.0, eye="open
         fur_strokes(c, bm, 250, density=1.6, length=0.8, seed=9, light=M["light"], dark=M["dark"] * 0.8, op=0.4)
     tufts(c, bx, by, rx, ry + arch * 0.6, M["fur"], arc=(195, 330), n=int(rx * 1.8), ln=0.75, back=0.6,
           seed=int(rx * 10))
+    if k == "bear":
+        tufts(c, bx + 5.5, by - 3.6, 6.0, 4.2, M["fur"], arc=(200, 320), n=9, ln=0.8, back=0.6, seed=75)
     for i in (2, 3):
         sx = stride[i] * (0.66 if short else 1.0)
         leg(c, (hips[i], hip_y), (hips[i] + sx, 28 - lift[i]), width=lw)
@@ -412,6 +460,8 @@ def side(stride=(0, 0, 0, 0), lift=(0, 0, 0, 0), bob=0.0, tail_up=0.0, eye="open
         possum_head(c, hx, hy, eye, mouth)
     elif k == "rat":
         rat_head(c, hx, hy, eye)
+    elif k == "bear":
+        bear_head(c, hx, hy, eye, mouth)
     else:
         cat_head(c, hx, hy + arch, eye, mouth)
     if item:
@@ -458,6 +508,39 @@ def upright(eye="open", arm="down", item=None, hang=0, look=0.0):
         item_paint(c, item, 25.2, 13.6)
         leg(c, (21.5, 17.6), (25.6, 16.6), width=1.2)
     c.texture(0.04, seed=6)
+    return c.finish(OUTLINE)
+
+
+def bear_upright(eye="open", arm="down", item=None, hang=0, look=0.0, mouth=None):
+    """The bear sitting up (or dangling by the scruff): big round body, feet out in front."""
+    c = Canvas()
+    base = -1 if hang else 0
+    if hang:
+        sw = 0.6 if hang == 1 else -0.6
+        leg(c, (15, 23 + base), (14 + sw, 28 + base), far=True, width=2.6)
+        leg(c, (22, 23 + base), (23 - sw, 28 + base), width=2.6)
+    else:
+        fm = mask_ellipse(13, 27.6, 4.2, 1.8)
+        c.paint(fm, lit(fm, M["leg"] * 0.8, 0.5 * S, amb=0.5, diff=0.7))
+        leg(c, (21, 24), (22.5, 28), width=2.6)
+    bm = mask_ellipse(18.5, 18 + base, 8.6, 9.6)
+    furry(c, bm, M["fur"], 2.6, angle=260, seed=76)
+    c.paint(blur(mask_ellipse(21.2, 20.5 + base, 4.6, 6.8), S * 0.6) * bm, M["belly"], 0.6, silhouette=False)
+    tufts(c, 18.5, 18 + base, 8.6, 9.6, M["fur"], arc=(150, 260), n=12, ln=0.85, back=0.2, seed=77)
+    if arm == "down":
+        leg(c, (22, 15 + base), (25.4, 21.4 + base), width=2.3)
+    elif arm == "hold":
+        leg(c, (22, 15), (26, 17), width=2.3)
+    elif arm in ("type0", "type1"):
+        leg(c, (22, 16), (26.4, 21.6 if arm == "type0" else 20.6), width=2.3)
+    bear_head(c, 21 + (0 if arm == "wave" else look), 7 + base, eye, mouth)
+    if arm == "wave":
+        w = int(look) % 2
+        leg(c, (23, 15), (30.5 + w, 6.5 - w), width=2.3)
+    if item == "honey":
+        item_honey(c, 25.6, 13.2)
+        leg(c, (22.5, 16.4), (27.4, 17.4), width=2.0)
+    c.texture(0.04, seed=78)
     return c.finish(OUTLINE)
 
 
@@ -536,7 +619,7 @@ def curled(breath=0):
     c = Canvas()
     k = M["kind"]
     sizes = {"raccoon": (18, 23.5, 9.6 if M["tail"] == "stub" else 10.6, 7.2), "possum": (19, 24, 9.6, 6.4),
-             "rat": (19, 25.5, 7.0, 4.4), "cat": (19, 24.5, 9.4, 5.6)}
+             "rat": (19, 25.5, 7.0, 4.4), "cat": (19, 24.5, 9.4, 5.6), "bear": (17.5, 23.5, 11.4, 6.6)}
     cx, cy, rx, ry = sizes[k]
     cy -= breath * 0.5
     ry += breath * 0.5
@@ -553,14 +636,19 @@ def curled(breath=0):
     if k == "possum":
         fur_strokes(c, bm, 240, density=1.5, length=0.8, seed=82, light=M["light"], dark=M["dark"] * 0.8, op=0.4)
     tufts(c, cx, cy, rx, ry, M["fur"], arc=(190, 340), n=int(rx * 1.6), ln=0.7, back=0.5, seed=83)
-    hx = {"raccoon": 25, "possum": 27, "rat": 24, "cat": 25}[k]
-    hy = {"raccoon": 24, "possum": 25, "rat": 26, "cat": 24}[k]
+    hx = {"raccoon": 25, "possum": 27, "rat": 24, "cat": 25, "bear": 28}[k]
+    hy = {"raccoon": 24, "possum": 25, "rat": 26, "cat": 24, "bear": 23}[k]
+    if k == "bear":                                    # paws tucked under the chin
+        pm = mask_ellipse(29.6, 26.2, 3.4, 2.1)
+        c.paint(pm, lit(pm, M["leg"], 0.6 * S, amb=0.5, diff=0.7))
     if k == "raccoon":
         raccoon_head(c, hx, hy, "closed")
     elif k == "possum":
         possum_head(c, hx, hy, "closed")
     elif k == "rat":
         rat_head(c, hx, hy, "closed")
+    elif k == "bear":
+        bear_head(c, hx, hy, "closed")
     else:
         cat_head(c, hx, hy, "closed")
     # tail wrapped round the front
@@ -611,8 +699,8 @@ def debris(c, frame):
 def rump(c, o, frame):
     k = M["kind"]
     kk = ((0, 0), (-1, 1), (1, -1), (0, 0))[frame]
-    sm = 0.75 if k == "rat" else 1.0
-    lw = 1.3 if k != "rat" else 0.85
+    sm = 0.75 if k == "rat" else (1.15 if k == "bear" else 1.0)
+    lw = 0.85 if k == "rat" else (2.2 if k == "bear" else 1.3)
     leg(c, (15 + o + (1 - sm) * 4, 11.2), (10 + o + kk[0] + (1 - sm) * 5, 6.6 + kk[0]), far=True, width=lw)
     leg(c, (24 + o - (1 - sm) * 4, 11.2), (28.6 + o + kk[1] - (1 - sm) * 5, 6.6 - kk[1]), width=lw)
     rx, ry = 7.2 * sm, 4.6 * sm
@@ -642,6 +730,9 @@ def rump(c, o, frame):
     elif M["tail"] == "cat":
         tail_path(c, catmull([(19.5 + o, 8.4), (20.2 + o, 4.2), (19.0 + o + wag, 0.6)], n=4, closed=False), 1.9, 1.5,
                   M["fur"], stripes=True, seed=99)
+    elif M["tail"] == "bear":
+        tm = mask_ellipse(19.5 + o + wag * 0.6, 5.8, 1.7, 1.5)
+        furry(c, tm, M["fur"] * 0.9, 0.6, angle=270, seed=100)
 
 
 def face_in_dark(c, o, gap, eyes):
@@ -659,6 +750,11 @@ def face_in_dark(c, o, gap, eyes):
         c.paint(fm, lit(fm, M["face"] * 0.75, 0.6 * S, amb=0.5, diff=0.6))
         c.paint(mask_ellipse(19.8 + o + e, 12.6, 0.7, 0.45) * gap, M["nose"], silhouette=False)
         glow = None
+    elif k == "bear":
+        c.paint(blur(mask_ellipse(19.8 + o + e, 11.0, 5.0, 1.6), S * 0.3) * gap, M["fur"] * 0.45, 0.8, silhouette=False)
+        c.paint(mask_ellipse(19.8 + o + e, 12.5, 1.6, 0.8) * gap, M["muzzle"] * 0.6, 0.9, silhouette=False)
+        c.paint(mask_ellipse(19.8 + o + e, 12.2, 0.55, 0.4) * gap, M["nose"], silhouette=False)
+        glow = rgb("#ffb84a")
     elif k == "rat":
         c.paint(mask_ellipse(19.8 + o + e, 12.4, 0.5, 0.4) * gap, M["nose"], silhouette=False)
         ex1, ex2 = 18.4 + o + e, 21.2 + o + e
@@ -765,7 +861,22 @@ def frames_for(name):
     f["idle_blink"] = w(side, eye="closed")
     f["happy_0"] = w(side, eye="closed", tail_up=1 if k != "cat" else -1)
     f["happy_1"] = w(side, eye="closed", bob=-1, tail_up=0 if k != "cat" else -1)
-    if k == "raccoon":
+    if k == "bear":
+        f["happy_0"] = w(side, eye="closed", mouth="open")
+        f["happy_1"] = w(side, eye="closed", bob=-1, mouth="open")
+        f["alert"] = w(side, eye="wide", head_up=1)
+        f["stand_0"] = w(bear_upright)
+        f["stand_1"] = w(bear_upright, look=-1)
+        f["stand_blink"] = w(bear_upright, eye="closed")
+        f["hold_0"] = w(bear_upright, arm="hold", item="honey")
+        f["hold_1"] = w(bear_upright, arm="hold", item="honey", eye="closed", mouth="open")
+        f["type_0"] = w(bear_upright, arm="type0")
+        f["type_1"] = w(bear_upright, arm="type1", look=-1)
+        f["wave_0"] = w(bear_upright, arm="wave", look=0, mouth="open")
+        f["wave_1"] = w(bear_upright, arm="wave", look=1, mouth="open")
+        f["dangle_0"] = w(bear_upright, hang=1, eye="wide")
+        f["dangle_1"] = w(bear_upright, hang=2, eye="wide")
+    elif k == "raccoon":
         f["alert"] = w(side, eye="wide", tail_up=1)
         f["stand_0"] = w(upright)
         f["stand_1"] = w(upright, look=-1)

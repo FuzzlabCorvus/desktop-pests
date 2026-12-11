@@ -40,7 +40,7 @@ public sealed class Frame
 /// picture (%APPDATA%\DesktopPests\pets\&lt;id&gt;, read straight from disk).</summary>
 public static class ArtFiles
 {
-    public static readonly string[] Order = { "jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull" };
+    public static readonly string[] Order = { "jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull", "bear" };
     static readonly Dictionary<string, Texture2D> texCache = new();
 
     public static string UserDir(string id) => Path.Combine(Settings.UserPetsDir, id);

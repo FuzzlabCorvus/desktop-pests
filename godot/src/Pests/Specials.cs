@@ -20,6 +20,7 @@ public static class Specials
         "crow" => null,                   // Commit Murder has its own menu entry (and Disperse)
         "magpie" => "Fetch something shiny",
         "seagull" => "Chip raid",
+        "bear" => "Bear hug",
         _ => null,
     };
 
@@ -36,6 +37,7 @@ public static class Specials
                 case "cat": Zoomies(app, c); break;
                 case "magpie": Shiny(app, c); break;
                 case "seagull": ChipRaid(app, c); break;
+                case "bear": BearHug(app, c); break;
             }
             Main.Event($"special {c.Id}");
         });
@@ -172,6 +174,36 @@ public static class Specials
                     c.Say(Rng.Pick(new[] { "brought you something", "a gift. for you. (it's not shiny)", "trade?" }), 3);
                 });
             };
+        });
+    }
+
+    // ---- Brown Bear: lumbers over to the nearest pest and gives it a big hug; with nobody around, waves at you
+    static void BearHug(App app, Critter bear)
+    {
+        var friend = app.Critters.Values
+            .Where(o => o != bear && o.Area == bear.Area && !o.Hidden && !o.Dragging && o.Departing == null && o.State is not ("fly" or "in_can" or "offscreen"))
+            .OrderBy(o => Math.Abs(o.X - bear.X)).FirstOrDefault();
+        if (friend == null)
+        {
+            bear.Anim.Play(bear.S.Anims.ContainsKey("wave") ? "wave" : "happy");
+            bear.Go("special", 2.6);
+            bear.Say(Rng.Pick(new[] { "hi friend!!", "*big friendly wave*", "hello hello!" }), 2.4, reply: true);
+            return;
+        }
+        bear.Say("hug time!", 1.5, reply: true);
+        float side = friend.X + friend.W / 2f > bear.X + bear.W / 2f ? -1 : 1;
+        float x = friend.X + friend.W / 2f + side * (bear.W * 0.45f) - bear.W / 2f;
+        bear.WalkTo(x, then: () =>
+        {
+            if (friend.Hidden || friend.Departing != null) { bear.Say("...oh, they left", 2); return; }
+            bear.Facing = friend.X > bear.X ? 'r' : 'l';
+            bear.Anim.Play("hold"); bear.Go("special", 2.4);
+            bear.Say(Rng.Pick(new[] { "*BEAR HUG*", "*squeeze*", "you're my best friend" }), 2.4);
+            friend.Recall();
+            friend.Facing = bear.X > friend.X ? 'r' : 'l';
+            friend.Anim.Play("happy"); friend.Go("happy", 2.4);
+            app.After(0.6, () => friend.Say(Rng.Pick(new[] { "♥", "*squished*", "can't... breathe... ♥", "aww" }), 2));
+            bear.SpecialEnd = () => { bear.Anim.Play("happy"); bear.Go("happy", 1.2); };
         });
     }
 

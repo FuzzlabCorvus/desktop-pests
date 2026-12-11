@@ -1117,7 +1117,7 @@ def main():
         if not only or kind in only:
             save_style(kind, bird_frames(kind), scales, meta, cshift)
     import painted_mammals
-    for kind in ("jimothy", "raccoon", "possum", "rat", "cat"):
+    for kind in ("jimothy", "raccoon", "possum", "rat", "cat", "bear"):
         if not only or kind in only:
             save_style(kind, painted_mammals.frames_for(kind), scales, meta, cshift)
     if not only or "can" in only:

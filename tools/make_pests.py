@@ -1492,6 +1492,204 @@ for _pid, _lines in FIRE_LINES.items():
     PESTS[_pid]["lines"]["fire"] = _lines
 
 
+# =========================================================================== brown bear
+# A friendly brown bear: big, round, a soft shoulder hump, little round ears and a tan muzzle. Fills more of the
+# 40x32 frame than the raccoons, but stands on the same row.
+
+PAL.update({"b1": (176, 124, 78), "b2": (138, 92, 54), "b3": (102, 66, 38), "b4": (70, 45, 28),
+            "b5": (214, 176, 128), "b6": (36, 26, 24), "b7": (232, 178, 168)})
+
+
+def bear_fur(dx, dy, x, y):
+    if dy < -0.55:
+        return "b1"
+    if dy > 0.5:
+        return "b3"
+    return "b2"
+
+
+def bear_leg(c, hx, hy, fx, fy, col):
+    c.line(hx - 1, hy, fx - 1, fy, col, width=3)
+    c.rect(fx - 1, fy + 1, fx + 2, fy + 1, "b4")
+
+
+def bear_head(c, hx, hy, eye="open", ears=True, mouth=None):
+    if ears:
+        for ex, ey in ((hx - 3, hy - 4.6), (hx + 1, hy - 5.2)):
+            c.ellipse(ex, ey, 2.2, 2.0, "b3")
+            c.set(ex, ey, "b4")
+    c.ellipse(hx, hy, 5.0, 4.4, bear_fur)
+    c.ellipse(hx + 4.6, hy + 1.3, 2.9, 2.0, "b5")                    # muzzle
+    c.rect(hx + 6, hy, hx + 7, hy, "b6")                            # nose
+    c.set(hx + 7, hy + 1, "b6")
+    if mouth == "open":
+        c.rect(hx + 4, hy + 2, hx + 5, hy + 3, "b6")
+        c.set(hx + 5, hy + 3, "b7")
+    else:
+        c.set(hx + 4, hy + 3, "b3")                                 # the smile
+        c.set(hx + 5, hy + 3, "b3")
+    if eye == "open":
+        c.set(hx + 2, hy - 1, "b6")
+        c.set(hx + 2, hy - 2, "E")
+    elif eye == "wide":
+        c.rect(hx + 2, hy - 2, hx + 2, hy - 1, "b6")
+        c.set(hx + 1, hy - 2, "E")
+    elif eye == "closed":
+        c.set(hx + 1, hy - 1, "b4")
+        c.set(hx + 2, hy - 2, "b4")
+        c.set(hx + 3, hy - 1, "b4")
+    else:
+        c.rect(hx + 1, hy - 1, hx + 3, hy - 1, "b4")
+    c.set(hx - 1, hy + 2, "b1")                                     # cheek fluff
+
+
+BEAR_HIPS = (9, 25, 12, 27)
+
+
+def bear(stride=(0, 0, 0, 0), lift=(0, 0, 0, 0), bob=0, eye="open", head_up=0, mouth=None):
+    c = Pix()
+    by = 17 + bob
+    for i, col in ((0, "b3"), (1, "b3")):
+        bear_leg(c, BEAR_HIPS[i], by + 3, BEAR_HIPS[i] + stride[i], 28 - lift[i], col)
+    c.ellipse(5.6, by - 2.5, 1.7, 1.5, "b3")                          # the little tail
+    c.ellipse(17.5, by, 11.6, 7.4, bear_fur)                         # body
+    c.ellipse(23, by - 3.6, 6, 4.2, bear_fur)                        # the shoulder hump
+    for x in range(10, 26):
+        c.only_on(x, by + 6, "b3", ("b2",))
+    for i in (2, 3):
+        bear_leg(c, BEAR_HIPS[i], by + 3, BEAR_HIPS[i] + stride[i], 28 - lift[i], "b2")
+    bear_head(c, 30, by - 3 - head_up, eye, mouth=mouth)
+    return c.outline()
+
+
+def honey_pot(c, x, y):
+    c.rect(x, y + 1, x + 4, y + 5, "y")
+    c.rect(x + 1, y + 2, x + 3, y + 4, "Y")
+    c.rect(x - 1, y, x + 5, y, "Q")                                  # cloth over the top
+    c.set(x + 5, y + 1, "Y")                                         # a drip
+
+
+def bear_standing(eye="open", arm="down", item=None, hang=0, look=0, mouth=None):
+    c = Pix()
+    base = -1 if hang else 0
+    if hang:
+        sw = hang % 2
+        bear_leg(c, 15, 23 + base, 14 + sw, 28 + base, "b3")
+        bear_leg(c, 22, 23 + base, 23 - sw, 28 + base, "b2")
+    else:
+        c.ellipse(13, 27.5, 4.2, 1.8, "b3")                          # sitting: the far foot
+        bear_leg(c, 21, 24, 22, 28, "b2")
+        c.rect(21, 29, 25, 29, "b4")
+    c.ellipse(18.5, 18 + base, 8.6, 9.6, lambda dx, dy, x, y: "b1" if dx > 0.25 and dy > -0.2 else ("b3" if dx < -0.6 else "b2"))
+    if arm == "down":
+        c.line(22, 15 + base, 25, 21 + base, "b3", width=3)
+        c.rect(25, 22 + base, 27, 22 + base, "b4")
+    elif arm == "hold":
+        c.line(22, 15, 26, 17, "b3", width=3)
+    elif arm in ("type0", "type1"):
+        y2 = 22 if arm == "type0" else 21
+        c.line(22, 16, 26, y2, "b3", width=3)
+        c.rect(26, y2, 28, y2, "b4")
+    bear_head(c, 21 + (0 if arm == "wave" else look), 7 + base, eye, mouth=mouth)
+    if arm == "wave":                                                # a big friendly wave, past the muzzle
+        w = look % 2
+        c.line(23, 15, 30 + w, 7 - w, "b2", width=3)
+        c.rect(30 + w, 5 - w, 33 + w, 6 - w, "b4")
+    if item == "honey":
+        honey_pot(c, 26, 13)
+        c.rect(26, 17, 28, 17, "b4")                                 # paw round the pot
+    return c.outline()
+
+
+def bear_sleeping(breath=0):
+    c = Pix()
+    c.ellipse(17.5, 23.5 - breath * 0.5, 11.4, 6.6 + breath * 0.5, bear_fur)
+    c.rect(9, 29, 12, 29, "b4")
+    c.rect(22, 29, 25, 29, "b4")
+    c.ellipse(29.5, 26, 3.4, 2.2, "b3")                              # paws under the chin
+    bear_head(c, 28, 23, "closed")
+    return c.outline()
+
+
+def bear_rump(c, ox, frame):
+    k = ((0, 0), (-1, 1), (1, -1), (0, 0))[frame]
+    c.line(14 + ox, 11, 8 + ox + k[0], 6 + k[0], "b3", width=3)
+    c.line(24 + ox, 11, 30 + ox + k[1], 6 - k[1], "b2", width=3)
+    c.rect(6 + ox + k[0], 4 + k[0], 9 + ox + k[0], 5 + k[0], "b4")
+    c.rect(30 + ox + k[1], 4 - k[1], 33 + ox + k[1], 5 - k[1], "b4")
+    c.ellipse(19.5 + ox, 11, 8.6, 5.2, lambda dx, dy, x, y: "b1" if dy < -0.5 else "b2")
+    wag = (0, 1, 0, -1)[frame]
+    c.ellipse(19.5 + ox + wag, 6, 1.6, 1.4, "b3")                    # the little tail
+
+
+def bear_face_in_dark(c, eyes):
+    e = eyes or 0
+    for ex in (14, 24):
+        c.rect(ex + e, 9, ex + 1 + e, 9, "b4")                       # round ears over the rim
+    c.rect(15 + e, 10, 24 + e, 10, "b4")
+    c.rect(18 + e, 12, 21 + e, 12, "b5")                             # muzzle
+    c.set(19 + e, 12, "b6")
+    if eyes is not None:
+        for ex in (16, 22):
+            c.set(ex + e, 11, "Y")
+            c.set(ex + e + 1, 11, "Y")
+
+
+def bear_frames():
+    f = {}
+    for i, (st, lf, bob) in enumerate(WALK_CYCLE):
+        f[f"walk_{i}"] = bear(st, lf, bob=bob)
+    f["idle_0"] = bear()
+    f["idle_1"] = bear(head_up=1)
+    f["idle_blink"] = bear(eye="none")
+    f["happy_0"] = bear(eye="closed", mouth="open")
+    f["happy_1"] = bear(eye="closed", bob=-1, mouth="open")
+    f["alert"] = bear(eye="wide", head_up=1)
+    f["stand_0"] = bear_standing()
+    f["stand_1"] = bear_standing(look=-1)
+    f["stand_blink"] = bear_standing(eye="none")
+    f["hold_0"] = bear_standing(arm="hold", item="honey")
+    f["hold_1"] = bear_standing(arm="hold", item="honey", eye="closed", mouth="open")
+    f["type_0"] = bear_standing(arm="type0")
+    f["type_1"] = bear_standing(arm="type1", look=-1)
+    f["wave_0"] = bear_standing(arm="wave", look=0, mouth="open")
+    f["wave_1"] = bear_standing(arm="wave", look=1, mouth="open")
+    f["dangle_0"] = bear_standing(hang=1, eye="wide")
+    f["dangle_1"] = bear_standing(hang=2, eye="wide")
+    f["sleep_0"] = bear_sleeping(0)
+    f["sleep_1"] = bear_sleeping(1)
+    for i in range(4):
+        f[f"can_dig_{i}"] = can_dig(i, bear_rump)
+    for n, e in (("0", 0), ("1", -1), ("2", 1), ("blink", None)):
+        f[f"can_peek_{n}"] = can_peek(e, bear_face_in_dark)
+    add_containers(f, bear_rump, bear_face_in_dark)
+    return f
+
+
+PESTS["bear"] = dict(
+    typing={"frames": ["type_1", "type_0"], "laptop": [23, 25]},
+    name="Brown Bear", kind="ground", spook="hide", can="dig", nocturnal=False,
+    grab=[0.5, 0.1], top_row=2, peek_cols=24, speeds={"walk": 42, "run": 210},
+    lines={
+        "hello": ["hello friend! *big friendly wave*", "a bear! (a nice one)", "*gentle bear noises*"],
+        "pet": ["♥", "*happy rumble*", "aww shucks", "♥ ♥", "*leans into it*"],
+        "dig": ["*rummage*", "*sniff sniff*", "*polite clatter*", "*crinkle*"],
+        "loot_real": ['found "{f}". smells like honey? no.', '"{f}"... I\'ll keep it safe for you',
+                      'you threw out "{f}"? I\'ll hibernate on it', 'ooh, "{f}". cosy.'],
+        "loot_junk": ["half a sandwich. sharing is caring.", "berries! a few squished ones", "a whole fish (?!)",
+                      "a honey wrapper. sticky. perfect.", "a pinecone. for later."],
+        "spook": ["!", "oh!"], "grabbed": ["whoa, you're strong", "*dangles politely*", "careful, I'm big"],
+        "land": ["*thump*", "oof"], "wake": ["*big yawn*", "is it spring?", "five more months"],
+        "evicted": ["oh! sorry, my bad", "I'll just... squeeze out", "*backs out apologetically*"],
+        "back": ["*peeks* hi again!", "is it safe?"], "bye": ["*lumbers off, waving*"],
+        "water": ["water break! bears love a good stream.", "have a drink. I'll wait."],
+        "move": ["big stretch! reach for the honey on the top shelf.", "shake it out, like a bear after a swim."],
+        "fire": ["FIRE! only you can prevent... wait", "*worried bear noises*"],
+    },
+    animations=dict(RACCOON_ANIMS, type={"fps": 1, "frames": ["type_0", "type_1"]},
+                    wave={"fps": 3, "frames": ["wave_0", "wave_1"]}))
+
+
 # =========================================================================== mossy ground strip
 
 PAL.update({"0": (34, 58, 38), "1": (56, 94, 50), "2": (84, 128, 60), "3": (128, 172, 84), "4": (100, 152, 62),
@@ -1651,6 +1849,7 @@ def main():
         "crow": crow_frames(),
         "magpie": bird_frames(BIRDS["magpie"]),
         "seagull": bird_frames(BIRDS["seagull"]),
+        "bear": bear_frames(),
     }
     only = [a for a in sys.argv[1:] if not a.startswith("-")]
     for pid, frames in built.items():

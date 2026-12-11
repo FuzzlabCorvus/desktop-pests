@@ -31,7 +31,7 @@ ITEMS = {
     "cheese": ("Cheese", {"hunger": 0.35}, ["rat"]),
     "fish": ("Fish", {"hunger": 0.4}, ["cat"]),
     "peanut": ("Peanut", {"hunger": 0.18}, ["crow"]),
-    "berries": ("Berries", {"hunger": 0.22, "thirst": 0.08}, ["magpie"]),
+    "berries": ("Berries", {"hunger": 0.22, "thirst": 0.08}, ["magpie", "bear"]),
     "fries": ("Fries", {"hunger": 0.35}, ["seagull"]),
     "bread": ("Bread crust", {"hunger": 0.25}, []),
     "water": ("Water bowl", {"thirst": 0.6}, []),
