@@ -1283,15 +1283,9 @@ public sealed partial class SkyLayer
         foreach (var (hw, pile) in piles)
         {
             if (!rects.TryGetValue(hw, out var rc) || pile.Length == 0 || pile.Max() < 0.8f) continue;
+            float cr = CornerR(hw);
             foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
-            {
-                int i0 = (int)((x0 - rc.l) / 8), i1 = (int)((x1 - rc.l) / 8);
-                var pts = new List<Vector2> { new(x0 - st.Gx, rc.t - st.Gy) };
-                for (int i = i0; i <= Math.Min(i1, pile.Length - 1); i++)
-                    pts.Add(new Vector2(Math.Clamp(rc.l + i * 8, x0, x1) - st.Gx, Snap(rc.t - st.Gy - pile[i])));
-                pts.Add(new Vector2(x1 - st.Gx, rc.t - st.Gy));
-                if (pts.Count >= 4) FillOutline(n, Clean(pts), fill, line, width);
-            }
+                DrawSnowCap(st, n, pile, rc, x0, x1, x0 <= rc.l + 1, x1 >= rc.r - 1, cr, fill, line, width);
         }
         foreach (var (hw, fm) in films)
             if (rects.TryGetValue(hw, out var rc))
@@ -1306,6 +1300,60 @@ public sealed partial class SkyLayer
                 }
             }
         DrawDrips(st, n);
+    }
+
+    /// <summary>Snow lying on a window top: the pile's 8-px columns smoothed into one soft drift (sampled every few
+    /// pixels), its base following the window's outline - round the corner's curve where the end is open, so it
+    /// sits on the rounding instead of hanging in the air - and rounding down to the frame at open ends like a
+    /// snow cap. Where another window cuts it off, it just stops at that window.</summary>
+    void DrawSnowCap(Strip st, ShapeNode n, float[] pile, (float l, float t, float r, float b) rc, float x0, float x1,
+                     bool openL, bool openR, float R, Color fill, Color line, float width)
+    {
+        int N = pile.Length;
+        float Col(int i) => pile[Math.Clamp(i, 0, N - 1)];
+        float H(float x)                         // smoothed height at screen x: a 5-tap kernel, then linear between columns
+        {
+            float u = (x - rc.l) / 8f;
+            int i = (int)MathF.Floor(u); float f = u - i;
+            float S(int j) => (Col(j - 2) + 4 * Col(j - 1) + 6 * Col(j) + 4 * Col(j + 1) + Col(j + 2)) / 16f;
+            return S(i) * (1 - f) + S(i + 1) * f;
+        }
+        float Base(float x)                      // the window's top outline, down round the corners
+        {
+            if (R <= 0) return rc.t;
+            float dl = x - rc.l, dr = rc.r - x, d = Math.Min(dl, dr);
+            if (d >= R) return rc.t;
+            float k = R - Math.Max(0, d);
+            return rc.t + R - MathF.Sqrt(Math.Max(0, R * R - k * k));
+        }
+        float hMax = 0;
+        for (int i = Math.Max(0, (int)((x0 - rc.l) / 8)); i <= Math.Min(N - 1, (int)((x1 - rc.l) / 8)); i++) hMax = Math.Max(hMax, pile[i]);
+        if (hMax < 0.8f) return;
+        float taper = Math.Max(R * 0.8f, hMax * 0.9f) + 1;           // how far in from an open end the cap rounds off
+        float step = PixelStyle ? Math.Max(1, Sc) : 3;
+        var top = new List<Vector2>();
+        var bot = new List<Vector2>();
+        int count = Math.Max(2, (int)MathF.Ceiling((x1 - x0) / step) + 1);
+        for (int q = 0; q < count; q++)
+        {
+            float x = q == count - 1 ? x1 : Math.Min(x1, x0 + q * step);
+            float h = H(x);
+            float e = 1;
+            if (openL) e = Math.Min(e, (x - x0) / taper);
+            if (openR) e = Math.Min(e, (x1 - x) / taper);
+            e = Math.Clamp(e, 0, 1);
+            h *= MathF.Sqrt(1 - (1 - e) * (1 - e));                     // a rounded shoulder over the edge, like a snow cap
+            float b = Base(x);
+            top.Add(new Vector2(x - st.Gx, Snap(b - st.Gy - h)));
+            bot.Add(new Vector2(x - st.Gx, b - st.Gy));
+        }
+        var poly = new List<Vector2>(top);
+        for (int q = bot.Count - 1; q >= 0; q--) poly.Add(bot[q]);
+        var pts = Clean(poly);
+        if (pts.Length >= 3 && Geometry2D.TriangulatePolygon(pts).Length > 0) n.DrawColoredPolygon(pts, fill);
+        var edge = new List<Vector2>();                                // the outline along the snow's surface only
+        foreach (var v in top) if (edge.Count == 0 || edge[^1] != v) edge.Add(v);
+        if (edge.Count >= 2) n.DrawPolyline(edge.ToArray(), line, width, !PixelStyle);
     }
 
     /// <summary>The water going round a window's top corner: a curved band following the corner's rounding, as
