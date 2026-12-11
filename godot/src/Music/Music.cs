@@ -48,7 +48,7 @@ public sealed class Music
     {
         var o = new List<(string, string)>();              // "Follow the weather" is its own switch (Feel), not a style
         if (AmeliaLib.Available)
-            for (int i = 0; i < AmeliaLib.amelia_palette_count(); i++) o.Add((i.ToString(), AmeliaLib.PaletteName(i)));
+            for (int i = 0; i < DeskPalettes.All.Count; i++) o.Add((i.ToString(), DeskPalettes.All[i].Name));
         else
             for (int i = 0; i < AmbientEngine.PALETTES.Length; i++) o.Add((i.ToString(), AmbientEngine.PALETTES[i].name));
         var ps = Presets();
@@ -159,13 +159,14 @@ public sealed class Music
 
     List<string> ShufflePool()
     {
-        int n = AmeliaLib.Available ? AmeliaLib.amelia_palette_count() : AmbientEngine.PALETTES.Length;
+        int n = AmeliaLib.Available ? DeskPalettes.All.Count : AmbientEngine.PALETTES.Length;
         var pal = Enumerable.Range(0, n).Select(i => i.ToString()).ToList();
         var pre = Enumerable.Range(0, Presets().Count).Select(i => "u:" + i).ToList();
+        bool Beat(int i) => AmeliaLib.Available ? DeskPalettes.All[i].Base >= 5 : i >= 5;
         var pool = Settings.Str("music_shuffle_pool", "all") switch
         {
-            "ambient" => pal.Take(Math.Min(5, n)).ToList(),
-            "beats" => pal.Skip(Math.Min(5, n)).ToList(),
+            "ambient" => Enumerable.Range(0, n).Where(i => !Beat(i)).Select(i => i.ToString()).ToList(),
+            "beats" => Enumerable.Range(0, n).Where(Beat).Select(i => i.ToString()).ToList(),
             "presets" => pre,
             "everything" => pal.Concat(pre).ToList(),
             _ => pal,
@@ -176,6 +177,7 @@ public sealed class Music
     /// <summary>Every frame (cheaply): the rules every two seconds, the shuffle when it's due.</summary>
     void Drift(double now)
     {
+        if (StudioMode) return;
         if (now >= rulesAt)
         {
             rulesAt = now + 2;
@@ -365,9 +367,7 @@ public sealed class Music
         {
             // desktop speakers: keep the bass (AMELIA's small speaker can't play it) and a gentler limiter; the
             // weather's temperatures and humidities span wider than a room's, so the ranges are fixed and wide
-            const string desk = "set eq.lo 0\nset limit -1\nset vol 0.8\nset room.follow 0\nset room.t 16\nset room.tspan 24\n" +
-                                "set room.h 55\nset room.hspan 60\nset room.react 20\n";
-            AmeliaLib.amelia_start((uint)Rng.R.Next(1, int.MaxValue), desk);
+            AmeliaLib.amelia_start((uint)Rng.R.Next(1, int.MaxValue), Desk);
             AmeliaLib.Output();
             shapesSent.Clear();
             ApplyAmelia(force: true);
@@ -406,7 +406,18 @@ public sealed class Music
         return (night ? "Dusk" : "Kalimba", -1);
     }
 
+    /// <summary>A Desktop Pests palette by name (the weather's picks), else one based on AMELIA's palette of that name.</summary>
     static int PaletteIndex(string name)
+    {
+        int i = DeskPalettes.IndexOf(name);
+        if (i >= 0) return i;
+        int fw = FirmwareIndex(name);
+        i = DeskPalettes.All.FindIndex(e => e.Base == fw);
+        return i >= 0 ? i : 0;
+    }
+
+    /// <summary>AMELIA's own palette by name (for the compositions).</summary>
+    static int FirmwareIndex(string name)
     {
         for (int i = 0; i < AmeliaLib.amelia_palette_count(); i++) if (AmeliaLib.PaletteName(i) == name) return i;
         return 0;
@@ -428,7 +439,7 @@ public sealed class Music
             if (AmeliaLib.ParamInfo(k) is { } info) set[k] = F(info.def);
         set["style"] = c.ToString();
         if (c > 0)
-            foreach (var (k, v) in AmeliaLib.PaletteSettings(PaletteIndex(Compositions[c]))) if (ComposeKeys.Contains(k)) set[k] = v;
+            foreach (var (k, v) in AmeliaLib.PaletteSettings(FirmwareIndex(Compositions[c]))) if (ComposeKeys.Contains(k)) set[k] = v;
         return set.Select(kv => $"set {kv.Key} {kv.Value}").ToList();
     }
 
@@ -439,7 +450,7 @@ public sealed class Music
     {
         if (paletteSpace.TryGetValue(idx, out var v)) return v;
         double e = AmeliaLib.ParamInfo("echo.lvl")?.def ?? 0.45, c = AmeliaLib.ParamInfo("chorus.lvl")?.def ?? 0.35;
-        foreach (var (k, val) in AmeliaLib.PaletteSettings(idx))
+        foreach (var (k, val) in DeskPalettes.Combined(idx))
         {
             if (k == "echo.lvl") e = double.Parse(val, System.Globalization.CultureInfo.InvariantCulture);
             if (k == "chorus.lvl") c = double.Parse(val, System.Globalization.CultureInfo.InvariantCulture);
@@ -447,11 +458,77 @@ public sealed class Music
         return paletteSpace[idx] = (e, c);
     }
 
+    string appliedName;
+
+    /// <summary>Plays one of Desktop Pests' palettes: its AMELIA palette, then its own settings on top.</summary>
+    void ApplyDeskPalette(int i)
+    {
+        var all = DeskPalettes.All;
+        if (all.Count == 0) return;
+        i = Math.Clamp(i, 0, all.Count - 1);
+        Exec($"palette {all[i].Base}");
+        foreach (var (k, v) in all[i].Settings()) Exec($"set {k} {v}");
+        appliedName = all[i].Name;
+    }
+
+    /// <summary>The palettes file changed (saved from the studio, or reverted): play from it again.</summary>
+    public void PalettesChanged()
+    {
+        paletteSpace.Clear();
+        appliedStyle = null;
+        if (!StudioMode) Apply();
+    }
+
     int CurrentPaletteIndex(string style) =>
         style == "weather" ? PaletteIndex((appliedStyle ?? "w:Kalimba")[2..]) : int.TryParse(style, out var n) ? n : 0;
 
+    // ---------------------------------------------------------------- the Sound studio
+    // While the AMELIA panel is connected (Studio.cs), it's in charge: the app stops setting things (palettes,
+    // the Sound page's extras, the weather's room readings, the shuffle and rules, the voices' shaping) and you hear
+    // the palettes plain. When it disconnects, the app puts its own settings back.
+    public bool StudioMode { get; private set; }
+
+    // desktop speakers: keep the bass (AMELIA's small speaker can't play it) and a gentler limiter; the weather's
+    // temperatures and humidities span wider than a room's, so the ranges are fixed and wide
+    const string Desk = "set eq.lo 0\nset limit -1\nset vol 0.8\nset mute 0\nset room.follow 0\nset room.t 16\nset room.tspan 24\n" +
+                        "set room.h 55\nset room.hspan 60\nset room.react 20\n";
+
+    public void StudioBegin()
+    {
+        if (player == null) { Settings.Set("music", true); Settings.Set("music_muted", false); Apply(); }
+        if (!amelia) return;
+        StudioMode = true;
+        tail = null;
+        AmeliaLib.amelia_set_stream(1);
+        AmeliaLib.amelia_shape_reset();
+        shapesSent.Clear();
+        ApplyDeskPalette(CurrentPaletteIndex(BaseStyle()));          // the palette as it is, re-sent unshaped
+        Main.Event("sound studio connected");
+    }
+
+    public void StudioEnd()
+    {
+        if (!StudioMode) return;
+        StudioMode = false;
+        AmeliaLib.amelia_set_stream(0);
+        // whatever the panel changed (settings, routes, volume, mute) goes back to how the app starts it; the
+        // palette and the Den's settings go back on top in Apply()
+        Exec("defaults");
+        foreach (var line in Desk.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Exec(line);
+        AmeliaLib.OutputAll();
+        appliedStyle = appliedCompose = null;
+        shapesSent.Clear();
+        paletteSpace.Clear();
+        Apply();
+        Main.Event("sound studio disconnected");
+    }
+
+    /// <summary>For the studio: which of AMELIA's palettes is underneath what's playing now.</summary>
+    public int FirmwarePaletteNow => Math.Max(0, AmeliaLib.State().palette);
+
     void ApplyAmelia(bool force)
     {
+        if (StudioMode) return;
         string style = BaseStyle();
         string compose = Settings.Str("music_compose", "palette");
         int air = -1;
@@ -464,7 +541,7 @@ public sealed class Music
             if (newPalette)
             {
                 appliedStyle = want;
-                Exec($"palette {CurrentPaletteIndex(style)}");
+                ApplyDeskPalette(CurrentPaletteIndex(style));
                 if (air >= 0) Exec($"set air.snd {air}");
             }
             appliedCompose = compose;
@@ -473,7 +550,7 @@ public sealed class Music
             else if (!newPalette)                                       // back to the palette's own composition
             {
                 foreach (var line in ComposeLines(0)) Exec(line);
-                foreach (var (pk, pv) in AmeliaLib.PaletteSettings(CurrentPaletteIndex(style))) if (ComposeKeys.Contains(pk)) Exec($"set {pk} {pv}");
+                foreach (var (pk, pv) in DeskPalettes.Combined(CurrentPaletteIndex(style))) if (ComposeKeys.Contains(pk)) Exec($"set {pk} {pv}");
             }
             ApplyVoices(afterPalette: true);
         }
@@ -491,9 +568,10 @@ public sealed class Music
         Exec($"set chorus.lvl {F(Math.Min(1, chorus * k))}");
         // the Sound page's extras: brightness and bass (EQ), how many notes, swing, how often chords change, key and scale
         double bright = Math.Clamp(Settings.Num("music_bright", 0), -1, 1), bass = Math.Clamp(Settings.Num("music_bass", 0), -1, 1);
-        Exec($"set eq.hi {F(8 * bright)}");
-        Exec($"set eq.mid {F(2 * bright)}");
-        Exec($"set eq.lo {F(Math.Min(6, 8 * bass))}");
+        int pidx = CurrentPaletteIndex(style);
+        Exec($"set eq.hi {F(Math.Clamp((DeskPalettes.Value(pidx, "eq.hi") ?? 0) + 8 * bright, -15, 15))}");
+        Exec($"set eq.mid {F(Math.Clamp((DeskPalettes.Value(pidx, "eq.mid") ?? 0) + 2 * bright, -15, 15))}");
+        Exec($"set eq.lo {F(Math.Clamp((DeskPalettes.Value(pidx, "eq.lo") ?? 0) + 8 * bass, -15, 6))}");
         double notes = Math.Clamp(Settings.Num("music_notes", 1), 0.25, 2);
         Exec($"route 3 driftB arp.dens {F(Math.Min(1, 0.35 * notes))} {F(Math.Min(1, 0.9 * notes))}");
         Exec($"route 5 in3 bell.dens {F(Math.Min(0.3, 0.015 * notes))} {F(Math.Min(0.3, 0.16 * notes))}");
@@ -578,6 +656,7 @@ public sealed class Music
 
     void FlushShapes(double now)
     {
+        if (StudioMode) return;
         if (now < shapeFlushAt) return;
         foreach (var (k, v) in shapesWanted)
         {
@@ -593,6 +672,7 @@ public sealed class Music
     /// <summary>Every couple of seconds: the room readings (from the weather) and how busy you are.</summary>
     void DriveAmelia(double now)
     {
+        if (StudioMode) return;
         if (now < nextRoom) return;
         nextRoom = now + 2;
         float t = 20, rh = 50;
@@ -826,7 +906,7 @@ public sealed class Music
         if (player == null) return "Music is off.";
         if (!amelia) return $"Ambient Machine: {classic.Describe()}";
         var s = state;
-        string pal = s.palette >= 0 && s.name.Length > 0 ? s.name : AmeliaLib.StyleNames[Math.Clamp(s.style, 0, 6)] + " (changed by autoplay)";
+        string pal = appliedName ?? (s.name.Length > 0 ? s.name : AmeliaLib.StyleNames[Math.Clamp(s.style, 0, 6)]);
         string comp = ComposeSuffix("");
         if (comp.Length > 0) pal += " sounds, " + comp;
         if (Reason.Length > 0) pal += $" ({Reason})";
@@ -875,7 +955,7 @@ public sealed class Music
                 state = AmeliaLib.State();
                 bool mute = app.Snoozed();
                 if (mute != muted) { muted = mute; Exec($"set mute {(mute ? 1 : 0)}"); }
-                AmeliaLib.Output();                    // don't let replies pile up
+                if (!StudioMode) AmeliaLib.Output();   // don't let replies pile up (the studio reads them itself)
             }
             DriveAmelia(now);
             FlushShapes(now);

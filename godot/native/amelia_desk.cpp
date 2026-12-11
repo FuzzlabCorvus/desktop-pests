@@ -38,6 +38,7 @@ extern "C" {
 #endif
 
 static std::string gOut, gSaved;
+static bool gStream = false;                      // the Sound studio panel is listening: pass its status stream too
 static bool gRunning = false;
 static uint32_t gLastMod = 0, gLastRoom = 0;
 static bool gRoomSeen = false;
@@ -45,8 +46,8 @@ static bool gRoomSeen = false;
 // ---- the platform layer the portable code expects
 uint32_t plat_ms() { return amy_sysclock(); }
 void plat_out(const char *line) {
-  if (line[0] == '@') return;                     // the panel's status stream: not needed here
-  if (gOut.size() < 16000) { gOut += line; gOut += '\n'; }
+  if (line[0] == '@' && !gStream) return;         // the panel's status stream: only for the Sound studio
+  if (gOut.size() < (gStream ? 400000u : 16000u)) { gOut += line; gOut += '\n'; }
 }
 void plat_logf(const char *fmt, ...) {
   char b[300];
@@ -132,6 +133,24 @@ AMELIA_API void amelia_room(float tempC, float rh) {
 }
 
 AMELIA_API void amelia_input(int n, float v) { if (gRunning && n >= 1 && n <= NUM_INPUTS) Mod::setInput(n - 1, v); }
+
+// the Sound studio: pass the panel's status stream (@ lines) through amelia_output
+AMELIA_API void amelia_set_stream(int on) { gStream = on != 0; }
+
+// every setting by number (for saving a palette), and a setting's chosen value (not its modulated one)
+AMELIA_API int amelia_param_count() { return P_COUNT; }
+AMELIA_API int amelia_param_name(int i, char *buf, int len) {
+  if (i < 0 || i >= P_COUNT || len <= 0) return 0;
+  strncpy(buf, PDEF[i].name, len - 1); buf[len - 1] = 0;
+  return 1;
+}
+AMELIA_API float amelia_param_base(const char *name) {
+  int id = Params::find(name);
+  return id < 0 ? NAN : Params::base(id);
+}
+
+// every part's shaping back to as designed (the Sound studio hears the palettes plain)
+AMELIA_API void amelia_shape_reset() { Sound::shapeReset(); }
 
 AMELIA_API float amelia_param(const char *name) {
   int id = Params::find(name);

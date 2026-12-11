@@ -1,0 +1,61 @@
+{
+  "about": "Desktop Pests' music palettes. Each is one of AMELIA's palettes (base: 0 Glass .. 10 Lo-Fi) plus the settings in 'set' on top. Made in the Sound studio (the AMELIA panel connected to the app). The app reads this file, or the copy in %APPDATA%\\DesktopPests\\palettes.json once you've saved one from the studio.",
+  "version": 1,
+  "palettes": [
+    {
+      "name": "Glass",
+      "base": 0,
+      "set": ""
+    },
+    {
+      "name": "Warm",
+      "base": 1,
+      "set": ""
+    },
+    {
+      "name": "Dusk",
+      "base": 2,
+      "set": ""
+    },
+    {
+      "name": "Organ",
+      "base": 3,
+      "set": ""
+    },
+    {
+      "name": "Kalimba",
+      "base": 4,
+      "set": ""
+    },
+    {
+      "name": "Groove",
+      "base": 5,
+      "set": ""
+    },
+    {
+      "name": "Adventure",
+      "base": 6,
+      "set": ""
+    },
+    {
+      "name": "Industrial",
+      "base": 7,
+      "set": ""
+    },
+    {
+      "name": "Epic",
+      "base": 8,
+      "set": ""
+    },
+    {
+      "name": "Glitch Hop",
+      "base": 9,
+      "set": ""
+    },
+    {
+      "name": "Lo-Fi",
+      "base": 10,
+      "set": ""
+    }
+  ]
+}

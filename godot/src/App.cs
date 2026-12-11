@@ -32,6 +32,7 @@ public sealed class App
     public TrashCan Can;
     public MusicDock Dock;
     public Streaming Stream;
+    public Studio Studio;
     public Forecast Weather;
     public WeatherFx Sky;
     public readonly InputWatcher Watcher = new();
@@ -88,6 +89,7 @@ public sealed class App
         Can = new TrashCan(this);
         Dock = new MusicDock(this);
         Stream = new Streaming(this);
+        Studio = new Studio(this);
         Can.PlaceDefault(Settings.IsNull("can_x") ? null : Settings.Num("can_x"));
         SnoozeTag = new SnoozeTag(this);
         CatchUpNeeds();
@@ -871,6 +873,7 @@ public sealed class App
         Guard("quit: music", Music.Stop);
         Guard("quit: sounds", Sfx.Stop);
         Guard("quit: chat", Stream.Stop);
+        Guard("quit: studio", () => Studio.SetEnabled(false));
         Guard("quit: crows", () => DisperseMurder());
         var leaving = Critters.Values.Where(c => !(c.Hidden && c.State == "offscreen") && c.ShySince == null).ToList();
         int left = leaving.Count;
@@ -942,6 +945,7 @@ public sealed class App
             Guard("sounds", Sfx.Tick);
             Guard("music dock", Dock.Update);
             Guard("streaming", () => Stream.Tick(now));
+            Guard("sound studio", Studio.Tick);
             return;
         }
         if (Snoozing) Unsnooze();
@@ -980,6 +984,7 @@ public sealed class App
         Guard("can", () => Can.Update(dt));
         Guard("music dock", Dock.Update);
         Guard("streaming", () => Stream.Tick(now));
+        Guard("sound studio", Studio.Tick);
         Guard("snacks", () => { foreach (var sn in Snacks.ToList()) sn.Update(dt); });
         Guard("layers", () => LayerUpkeep(now));
         if (canBubble != null && canBubble.Until > 0) canBubble.Follow(Can.Cx, Can.Y + 4 * Can.S.Scale, Can.Area);

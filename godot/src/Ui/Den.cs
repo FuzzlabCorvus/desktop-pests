@@ -1000,6 +1000,49 @@ public sealed class PestDen
         Kit.Text(pc, "Keeps the palette (or Follow the weather), the composition, every voice's level, sound and shaping, the tempo and the space. Presets join the Style menu and the mixer by the can.", 8, muted: true, wrap: 700);
         presetRow = Kit.Row(pc, 8);
         RebuildPresetRow();
+        StudioCard(body);
+    }
+
+    /// <summary>Sound studio: the AMELIA panel connected to the app, for shaping the palettes by ear and saving
+    /// them as the app's own.</summary>
+    void StudioCard(VBoxContainer body)
+    {
+        var sc = Kit.Card(body, 12);
+        Kit.Text(sc, "Sound studio", 10, true);
+        Kit.Text(sc, "Opens AMELIA's full control panel in your browser, playing through the app. Every setting and route is there; " +
+            "name what you like and press Save to Desktop Pests, and it joins the Style menu as a palette. While the panel is connected, " +
+            "the app's own changes (weather, shuffle, rules, the sliders here) wait.", 8, muted: true, wrap: 700);
+        var row = Kit.Row(sc, 8);
+        var sw = Kit.Toggle(row, "Sound studio", app.Studio.Enabled, on => { app.Studio.SetEnabled(on); }, "Listens on this computer only, until you switch it off or quit", 300);
+        var open = Kit.Pill(row, "Open the panel", () =>
+        {
+            if (!app.Studio.Enabled) { app.Studio.SetEnabled(true); sw.SetPressedNoSignal(true); }
+            Studio.OpenPanel();
+        }, "primary", small: true);
+        open.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        var state = Kit.Text(sc, "", 9, muted: true);
+        void Show()
+        {
+            if (!GodotObject.IsInstanceValid(state)) return;
+            state.Text = !app.Studio.Enabled ? "Off." : app.Studio.Connected ? "The panel is connected: you're hearing it." : "Waiting for the panel...";
+        }
+        Show();
+        var t = new Godot.Timer { WaitTime = 0.5, Autostart = true };
+        t.Timeout += Show;
+        sc.AddChild(t);
+        if (DeskPalettes.UsingUserCopy)
+        {
+            var r2 = Kit.Row(sc, 8);
+            Kit.Text(r2, $"Playing your saved palettes ({DeskPalettes.All.Count}).", 9, muted: true);
+            Kit.Pill(r2, "Go back to the built-in palettes", () =>
+            {
+                DeskPalettes.Revert();
+                app.Music.PalettesChanged();
+                RebuildStyle();
+                r2.QueueFree();
+            }, "ghost", small: true);
+            Kit.Pill(r2, "Show the file", () => OS.ShellShowInFileManager(DeskPalettes.UserPath), "ghost", small: true);
+        }
     }
 
     HBoxContainer presetRow;

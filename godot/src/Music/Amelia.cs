@@ -65,6 +65,32 @@ public static class AmeliaLib
     [DllImport(L)] static extern int amelia_output(byte[] buf, int len);
     [DllImport(L)] public static extern void amelia_stop();
     [DllImport(L)] public static extern void amelia_shape(int synth, int what, float v);
+    [DllImport(L)] public static extern void amelia_set_stream(int on);
+    [DllImport(L)] public static extern int amelia_param_count();
+    [DllImport(L)] static extern int amelia_param_name(int i, byte[] buf, int len);
+    [DllImport(L)] public static extern float amelia_param_base([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(L)] public static extern void amelia_shape_reset();
+
+    public static string ParamName(int i)
+    {
+        var b = new byte[64];
+        return amelia_param_name(i, b, b.Length) == 1 ? Encoding.UTF8.GetString(b).TrimEnd('\0') : null;
+    }
+
+    /// <summary>Everything the engine has said since last time (a big read, for the Sound studio).</summary>
+    public static string OutputAll()
+    {
+        var sb = new StringBuilder();
+        var b = new byte[65536];
+        for (int i = 0; i < 16; i++)
+        {
+            int n = amelia_output(b, b.Length);
+            if (n <= 0) break;
+            sb.Append(Encoding.UTF8.GetString(b, 0, n));
+            if (n < b.Length - 1) break;
+        }
+        return sb.ToString();
+    }
     [DllImport(L)] static extern int amelia_palette_settings(int i, byte[] buf, int len);
     [DllImport(L)] static extern int amelia_param_info([MarshalAs(UnmanagedType.LPUTF8Str)] string name, out float min, out float max, out float def, out int type, byte[] labels, int len);
 

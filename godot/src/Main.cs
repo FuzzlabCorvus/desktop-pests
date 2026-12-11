@@ -55,6 +55,8 @@ public partial class Main : Node2D
         if (Args.TryGetValue("music-style", out var ms)) { Settings.Set("music_style", ms); app.Music.Apply(); }
         if (Args.ContainsKey("music-advanced")) PestDen.advOpen = true;
         if (Args.TryGetValue("music-page", out var mp)) PestDen.musicPage = mp;
+        if (Args.ContainsKey("studio")) app.Studio.SetEnabled(true);
+        if (Args.ContainsKey("studio-write")) Studio.OpenPanel(false);       // tests: the panel file, not the browser
         if (Args.TryGetValue("pests", out var ps))
         {
             foreach (var id in app.Critters.Keys.ToList()) app.RemoveCritter(id);
@@ -320,6 +322,7 @@ public partial class Main : Node2D
                 ["windows"] = GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>().Where(w => w.Visible).Select(w => w.Title).ToList(),
                 ["music"] = app.Music.Status(),
                 ["streaming"] = app.Stream.Status(),
+                ["studio"] = app.Studio.Status(),
                 ["dock"] = app.Dock.Visible ? new[] { app.Dock.X, app.Dock.Y, app.Dock.W, app.Dock.H } : null,
                 ["events"] = events.TakeLast(30).ToList(),
             };

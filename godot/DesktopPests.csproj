@@ -7,4 +7,8 @@
     <RootNamespace>DesktopPests</RootNamespace>
     <LangVersion>12</LangVersion>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- the Sound studio panel, written out with this install's token when the Den opens it -->
+    <EmbeddedResource Include="studio/AMELIA_Studio.html" LogicalName="DesktopPests.studio.AMELIA_Studio.html" />
+  </ItemGroup>
 </Project>

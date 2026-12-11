@@ -1,0 +1,1902 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMELIA · Sound studio for Desktop Pests</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a fixed-height console. Header on top, parameters on the left, a live monitor column on the right. */
+:root {
+  --bg: #e6e9ed;
+  --panel: #f2f4f6;
+  --panel2: #e0e4e9;
+  --raised: #ffffff;
+  --line: #c7ced7;
+  --ink: #151b23;
+  --ink2: #4a5663;
+  --ink3: #76818e;
+  --accent: #b9530a;
+  --accent-ink: #ffffff;
+  --accent-soft: #f3dcc8;
+  --ok: #2c7a4b;
+  --warn: #b4271f;
+  --c-arp: #14907f;
+  --c-spk: #bf3f80;
+  --c-pad: #6a55cc;
+  --c-drn: #2a68c8;
+  --c-sub: #b0452f;
+  --c-echo: #6b8f12;
+  --c-rev: #4a8396;
+  --scope: #14907f;
+  --grid: #c7ced7;
+  --font-ui: "Barlow", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-lab: "Barlow Semi Condensed", "Segoe UI Semibold", "Segoe UI", system-ui, sans-serif;
+  --font-num: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1218; --panel: #151b23; --panel2: #1c2430; --raised: #202a37; --line: #2b3542;
+    --ink: #e5eaf0; --ink2: #a3afbc; --ink3: #6c7887;
+    --accent: #f0a04a; --accent-ink: #1b1206; --accent-soft: #3a2a14;
+    --ok: #5cc98a; --warn: #ff7d72;
+    --c-arp: #4cc3b4; --c-spk: #ec7db4; --c-pad: #a091f2; --c-drn: #6ea3f7; --c-sub: #e58a73; --c-echo: #a9cf55; --c-rev: #86b9cb;
+    --scope: #4cc3b4; --grid: #2b3542;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1218; --panel: #151b23; --panel2: #1c2430; --raised: #202a37; --line: #2b3542;
+  --ink: #e5eaf0; --ink2: #a3afbc; --ink3: #6c7887;
+  --accent: #f0a04a; --accent-ink: #1b1206; --accent-soft: #3a2a14;
+  --ok: #5cc98a; --warn: #ff7d72;
+  --c-arp: #4cc3b4; --c-spk: #ec7db4; --c-pad: #a091f2; --c-drn: #6ea3f7; --c-sub: #e58a73; --c-echo: #a9cf55; --c-rev: #86b9cb;
+  --scope: #4cc3b4; --grid: #2b3542;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 400 14px/1.4 var(--font-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+code, .mono { font-family: var(--font-num); }
+
+/* ---------- header ---------- */
+.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  padding: 10px 0; background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand svg { flex: none; }
+.brand h1 { margin: 0; font: 600 17px/1.1 var(--font-lab); letter-spacing: .02em; }
+.brand small { display: block; color: var(--ink3); font: 500 11px/1.2 var(--font-lab); letter-spacing: .08em; text-transform: uppercase; }
+.transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn {
+  border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; min-height: 34px;
+  font: 500 13px/1 var(--font-lab); letter-spacing: .04em; text-transform: uppercase; color: var(--ink);
+}
+.btn:hover { background: var(--panel2); }
+.btn[disabled] { opacity: .45; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; min-width: 92px; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.on { background: var(--accent-soft); border-color: var(--accent); }
+.btn.small { min-height: 28px; padding: 4px 9px; font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-right: 1px solid var(--line); background: var(--panel); padding: 6px 11px; min-height: 32px; font: 500 13px/1 var(--font-lab); letter-spacing: .05em; }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.vol { display: flex; align-items: center; gap: 8px; }
+.vol label { font: 500 11px/1 var(--font-lab); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
+.vol output { font: 400 12px var(--font-num); min-width: 34px; text-align: right; }
+.top .spacer { flex: 1 1 auto; }
+.hint { color: var(--ink3); font-size: 12px; }
+
+/* ---------- shell ---------- */
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; padding-block: 14px 40px; align-items: start; }
+.main { min-width: 0; }
+.side { position: sticky; top: calc(var(--topH, 60px) + env(safe-area-inset-top, 0px) + 14px); display: flex; flex-direction: column; gap: 10px; min-width: 0; max-height: calc(100vh - var(--topH, 60px) - 28px); overflow: auto; }
+@media (max-width: 1060px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  /* narrow window: a short strip (now playing, spectrum, levels) above the controls, not the whole column */
+  .side { position: static; max-height: none; order: -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .side .mon:nth-child(2), .side .mon:nth-child(4) { display: none; }
+}
+@media (max-width: 760px) {
+  .side { grid-template-columns: minmax(0, 1fr); }
+  .side .mon:nth-child(3) { display: none; }
+}
+
+/* ---------- tabs ---------- */
+.nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tab {
+  border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 7px 12px;
+  font: 500 14px/1 var(--font-lab); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2);
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.tab:hover { background: var(--panel); }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.tab .badge { font: 500 11px/1 var(--font-num); background: var(--accent); color: var(--accent-ink); border-radius: 9px; padding: 2px 6px; }
+.tab .badge:empty { display: none; }
+.nav .spacer { flex: 1 1 20px; }
+.search { position: relative; }
+.search input { width: 230px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 7px 10px; }
+.chip-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 5px 11px; font: 500 12px/1 var(--font-lab); letter-spacing: .05em; text-transform: uppercase; }
+.chip-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+/* ---------- cards & rows ---------- */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
+.card > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.card h3 { margin: 0; font: 600 15px/1.2 var(--font-lab); letter-spacing: .06em; text-transform: uppercase; }
+.card > header p { margin: 0; color: var(--ink3); font-size: 12px; flex: 1 1 auto; min-width: 0; }
+.card > header .grp-reset { margin-left: auto; flex: none; }
+.card.wide { grid-column: 1 / -1; }
+.sec-title { margin: 22px 0 10px; font: 600 13px/1 var(--font-lab); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); }
+.sec-title:first-child { margin-top: 0; }
+.lead { margin: 0 0 14px; color: var(--ink2); max-width: 80ch; }
+
+.prm { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; padding: 9px 0; border-top: 1px solid var(--line); }
+.card > .prm:first-of-type, .card > header + .prm { border-top: 0; }
+.prm-label { font-weight: 500; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.prm .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; opacity: 0; }
+.prm.changed .dot { opacity: 1; }
+.prm-ctl { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.prm .val {
+  width: 92px; text-align: right; border: 1px solid transparent; background: transparent; border-radius: 4px;
+  font: 400 13px var(--font-num); padding: 2px 4px;
+}
+.prm .val:hover { border-color: var(--line); }
+.prm .val:focus { border-color: var(--accent); background: var(--raised); }
+.rst { border: 0; background: transparent; color: var(--ink3); width: 24px; height: 24px; border-radius: 4px; font-size: 14px; line-height: 1; }
+.rst:hover:not([disabled]) { background: var(--panel2); color: var(--ink); }
+.rst[disabled] { opacity: .25; cursor: default; }
+.prm input[type=range] { grid-column: 1 / -1; width: 100%; margin: 4px 0 2px; }
+.prm-desc { grid-column: 1 / -1; color: var(--ink2); font-size: 12.5px; line-height: 1.35; }
+.compact .prm-desc { display: none; }
+.prm-hw { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; color: var(--ink3); }
+.compact .prm-hw { display: none; }
+.prm-hw code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hw { flex: none; border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; font: 500 10.5px/1.3 var(--font-lab); letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); }
+.hw.menu { border-color: var(--ok); color: var(--ok); }
+.hw.define { border-color: var(--c-drn); color: var(--c-drn); }
+.hw.code { border-color: var(--ink3); }
+.hw.new { border-style: dashed; }
+.prm-bool, .prm-sel { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.prm select { max-width: 190px; border: 1px solid var(--line); background: var(--raised); border-radius: 5px; padding: 4px 6px; }
+
+/* sliders */
+input[type=range] { -webkit-appearance: none; appearance: none; height: 20px; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; margin-top: -5px; background: var(--ink); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--ink); }
+input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--ink); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--ink); }
+.changed input[type=range]::-webkit-slider-thumb { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.changed input[type=range]::-moz-range-thumb { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* switch */
+.switch { position: relative; width: 38px; height: 22px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch i { position: absolute; inset: 0; border-radius: 11px; background: var(--line); transition: background .15s; }
+.switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--raised); box-shadow: 0 0 0 1px var(--ink3) inset; transition: transform .15s; }
+.switch input:checked + i { background: var(--accent); }
+.switch input:checked + i::after { transform: translateX(16px); box-shadow: none; }
+.switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- monitor ---------- */
+.mon { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.mon h4 { margin: 0 0 6px; font: 600 11px/1 var(--font-lab); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); display: flex; justify-content: space-between; gap: 8px; }
+.mon h4 span { font: 400 11px var(--font-num); letter-spacing: 0; text-transform: none; color: var(--ink2); }
+.now { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.now .big { font: 600 22px/1.1 var(--font-lab); letter-spacing: .02em; grid-column: 1 / -1; }
+.now .kv { font-size: 12px; color: var(--ink2); }
+.now .kv b { font: 500 12.5px var(--font-num); color: var(--ink); font-weight: 500; }
+canvas { display: block; width: 100%; background: var(--raised); border-radius: 4px; }
+.meters { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; font-size: 12px; }
+.meters .nm { font: 500 11.5px var(--font-lab); letter-spacing: .06em; text-transform: uppercase; }
+.meters .bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; position: relative; }
+.meters .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--bc, var(--accent)); border-radius: 4px; }
+.meters .db { font: 400 11px var(--font-num); color: var(--ink3); min-width: 42px; text-align: right; }
+.led { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--line); margin-right: 6px; }
+.led.hot { background: var(--warn); }
+.empty-note { color: var(--ink3); font-size: 12px; margin-top: 4px; }
+
+/* ---------- map (signal flow) ---------- */
+.flow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px 14px; }
+.flow .rail { font: 600 11px/1.2 var(--font-lab); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); padding-top: 12px; border-right: 2px solid var(--line); position: relative; }
+.flow .rail::after { content: "\2193"; position: absolute; right: -9px; bottom: -22px; background: var(--bg); color: var(--ink3); font-size: 14px; line-height: 1; width: 16px; text-align: center; }
+.flow .rail.last::after { content: none; }
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; margin-bottom: 14px; }
+.cell { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; text-align: left; display: flex; flex-direction: column; gap: 4px; min-width: 0; border-top: 3px solid var(--cc, var(--line)); }
+button.cell:hover { background: var(--panel2); }
+.cell .t { font: 600 13px/1.1 var(--font-lab); letter-spacing: .06em; text-transform: uppercase; display: flex; justify-content: space-between; gap: 6px; }
+.cell .t em { font-style: normal; font: 500 10.5px var(--font-num); color: var(--accent); }
+.cell .v { font: 500 15px var(--font-num); }
+.cell .s { font-size: 12px; color: var(--ink2); min-height: 1.3em; }
+.cell .bar { height: 5px; border-radius: 3px; background: var(--panel2); overflow: hidden; position: relative; }
+.cell .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--cc, var(--accent)); width: 0; }
+.cell .row { display: flex; gap: 6px; margin-top: 2px; }
+.cell .mini { border: 1px solid var(--line); background: var(--raised); border-radius: 4px; font: 500 11px/1 var(--font-lab); letter-spacing: .06em; padding: 4px 7px; text-transform: uppercase; }
+.cell .mini[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.cell.wide2 { grid-column: span 2; }
+.assign { font-size: 12.5px; color: var(--ink2); }
+.assign b { color: var(--ink); font-weight: 500; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: var(--ink2); margin: 0 0 16px; align-items: center; }
+
+/* ---------- room ---------- */
+.sens { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.sens .card { display: flex; flex-direction: column; gap: 6px; }
+.sens .big { font: 500 26px/1 var(--font-num); }
+.sens .big small { font: 500 12px var(--font-lab); color: var(--ink3); margin-left: 4px; }
+.sens .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sens .line label { font: 500 12px var(--font-lab); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+.scenes { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- mapping ---------- */
+.maprow { display: grid; grid-template-columns: minmax(150px, 1.1fr) 150px minmax(0, 2fr) 110px; gap: 10px 16px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
+.maprow:first-child { border-top: 0; }
+.maprow .dest b { display: block; font-weight: 600; }
+.maprow .dest span { color: var(--ink2); font-size: 12px; }
+.maprow select { width: 100%; border: 1px solid var(--line); background: var(--raised); border-radius: 5px; padding: 5px 6px; }
+.maprow .rng { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.maprow .rng label { display: flex; justify-content: space-between; font: 500 10.5px var(--font-lab); letter-spacing: .07em; text-transform: uppercase; color: var(--ink3); }
+.maprow .rng input.val { width: 78px; text-align: right; border: 1px solid transparent; background: transparent; font: 400 12.5px var(--font-num); color: var(--ink); border-radius: 4px; padding: 0 3px; }
+.maprow .rng input.val:hover { border-color: var(--line); }
+.maprow .rng input.val:focus { border-color: var(--accent); background: var(--raised); }
+.maprow .live { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
+.maprow .live canvas { height: 38px; }
+.maprow .live .o { font: 500 12.5px var(--font-num); text-align: right; }
+.maprow.changed { box-shadow: -3px 0 0 var(--accent); padding-left: 10px; }
+@media (max-width: 760px) { .maprow { grid-template-columns: 1fr; } }
+
+/* ---------- palette / sounds / mixer ---------- */
+.pals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.pal { text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.pal:hover { background: var(--panel2); }
+.pal[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-soft); }
+.pal b { font: 600 16px var(--font-lab); letter-spacing: .06em; text-transform: uppercase; display: flex; justify-content: space-between; }
+.pal b em { font: 500 10.5px var(--font-lab); font-style: normal; color: var(--accent); letter-spacing: .08em; }
+.pal span { font-size: 12px; color: var(--ink2); }
+.pal code { font-size: 11px; color: var(--ink3); }
+.sounds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.sound { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 7px 10px; display: flex; flex-direction: column; gap: 3px; text-align: left; min-width: 104px; }
+.sound[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sound b { font: 600 13px var(--font-lab); letter-spacing: .05em; text-transform: uppercase; }
+.sound span { font: 400 10.5px var(--font-num); opacity: .75; min-height: 1.2em; }
+.snd-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+@media (max-width: 800px) { .snd-grid { grid-template-columns: 1fr; } }
+.envplot { height: 150px; }
+
+.mixer { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.strip { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; border-top: 3px solid var(--cc); min-width: 0; }
+.strip .nm { font: 600 12px/1.1 var(--font-lab); letter-spacing: .06em; text-transform: uppercase; text-align: center; min-height: 2.2em; display: flex; align-items: center; }
+.strip .fad { display: flex; gap: 6px; height: 150px; align-items: stretch; }
+.strip .fad input[type=range] { writing-mode: vertical-lr; direction: rtl; height: 150px; width: 22px; margin: 0; }
+.strip .vm { width: 8px; background: var(--panel2); border-radius: 4px; position: relative; overflow: hidden; }
+.strip .vm i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--cc); height: 0; border-radius: 4px; }
+.strip output { font: 400 12px var(--font-num); }
+.strip .bt { display: flex; gap: 4px; }
+.strip .bt button { border: 1px solid var(--line); background: var(--raised); border-radius: 4px; width: 28px; height: 26px; font: 600 12px var(--font-lab); }
+.strip .bt button[aria-pressed="true"].m { background: var(--warn); border-color: var(--warn); color: #fff; }
+.strip .bt button[aria-pressed="true"].s { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* ---------- export ---------- */
+textarea.code { width: 100%; min-height: 220px; max-height: 420px; resize: vertical; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); padding: 10px; font: 400 12px/1.5 var(--font-num); white-space: pre; overflow: auto; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.row-actions input[type=text], .row-actions select { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 6px 8px; min-height: 34px; }
+.saved { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.saved li { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--raised); }
+.saved li b { flex: 1 1 auto; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); border-radius: 6px; padding: 8px 14px; font-size: 13px; z-index: 50; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90vw; }
+.toast.show { opacity: 1; }
+.results .none { color: var(--ink3); padding: 12px 0; }
+.res-path { font: 500 10.5px var(--font-lab); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); padding-top: 8px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+[hidden]{display:none!important}
+
+/* ---------- additions for the AMY panel ---------- */
+:root { --c-air: #7a6a3a; --c-drum: #5b6670; --live: #2a68c8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c-air: #cbb77a; --c-drum: #a8b4bf; --live: #6ea3f7; } }
+:root[data-theme="dark"] { --c-air: #cbb77a; --c-drum: #a8b4bf; --live: #6ea3f7; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px; font: 500 12px/1 var(--font-lab); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); background: var(--panel); }
+.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink3); }
+.pill.live i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.pill.demo i { background: var(--accent); }
+.pill.off i { background: var(--warn); }
+.banner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 9px 12px; margin: 0 0 14px; font-size: 13px; }
+.banner b { font-weight: 600; }
+.desk { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 9px 12px; margin: 0 0 14px; font-size: 13px; display: grid; gap: 8px; }
+.desk-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.desk-row .spacer { flex: 1 1 auto; }
+.desk select, .desk input { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 5px 8px; min-height: 30px; font: inherit; }
+.desk input { min-width: 200px; }
+.desk-note { color: var(--ink2); font-size: 12px; }
+.banner .spacer { flex: 1 1 auto; }
+.routechip { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--live); }
+.routechip .hw { border-color: var(--live); color: var(--live); }
+.routechip button { margin-left: auto; }
+.prm.routed input[type=range] { opacity: .55; }
+.prm .livev { font: 400 11.5px var(--font-num); color: var(--live); }
+.srcbar { height: 6px; border-radius: 3px; background: var(--panel2); position: relative; overflow: hidden; }
+.srcbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--live); width: 0; }
+.inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 10px; }
+.inp { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; border-top: 3px solid var(--live); }
+.inp b { font: 600 14px var(--font-lab); letter-spacing: .06em; text-transform: uppercase; display: flex; justify-content: space-between; }
+.inp b output { font: 500 13px var(--font-num); letter-spacing: 0; }
+.inp .uses { font-size: 12px; color: var(--ink2); min-height: 2.6em; }
+.inp input[type=range] { width: 100%; }
+.log { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: 400 12px/1.45 var(--font-num); height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.log .me { color: var(--accent); }
+.log .ev { color: var(--live); }
+.log .err { color: var(--warn); }
+.log .dim { color: var(--ink3); }
+.cmdline { display: flex; gap: 8px; margin-top: 8px; }
+.cmdline input { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 7px 10px; font: 400 13px var(--font-num); }
+.examples { display: grid; gap: 4px; font-size: 12.5px; }
+.examples button { text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 5px; padding: 5px 8px; display: flex; gap: 10px; }
+.examples code { min-width: 120px; color: var(--accent); }
+.evlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.evlist li { display: flex; gap: 10px; border-bottom: 1px solid var(--line); padding: 3px 0; }
+.evlist li span { font: 400 11.5px var(--font-num); color: var(--ink3); min-width: 58px; }
+.maprow2 { display: grid; grid-template-columns: 34px 150px minmax(150px, 1.1fr) minmax(0, 2fr) 120px; gap: 10px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.maprow2:first-of-type { border-top: 0; }
+.maprow2 .slot { font: 600 15px var(--font-lab); color: var(--ink3); }
+.maprow2 select { width: 100%; border: 1px solid var(--line); background: var(--raised); border-radius: 5px; padding: 5px 6px; }
+.maprow2.off { opacity: .6; }
+.maprow2 .rng { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.maprow2 .rng label { display: flex; justify-content: space-between; font: 500 10.5px var(--font-lab); letter-spacing: .07em; text-transform: uppercase; color: var(--ink3); }
+.maprow2 .rng input.val { width: 84px; text-align: right; border: 1px solid transparent; background: transparent; font: 400 12.5px var(--font-num); color: var(--ink); border-radius: 4px; padding: 0 3px; }
+.maprow2 .rng input.val:focus { border-color: var(--accent); background: var(--raised); }
+.maprow2 .live { display: flex; flex-direction: column; gap: 3px; }
+.maprow2 .live canvas { height: 38px; }
+.maprow2 .live .o { font: 500 12.5px var(--font-num); text-align: right; }
+@media (max-width: 860px) { .maprow2 { grid-template-columns: 30px 1fr; } .maprow2 > :nth-child(n+4) { grid-column: 1 / -1; } }
+.kvgrid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12.5px; }
+.kvgrid span { color: var(--ink2); }
+.kvgrid b { font: 500 12.5px var(--font-num); }
+.spark { height: 46px; }
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="3" fill="var(--accent)"/><circle cx="15" cy="15" r="8" fill="none" stroke="var(--accent)" stroke-width="1.6" opacity=".7"/><circle cx="15" cy="15" r="13" fill="none" stroke="var(--accent)" stroke-width="1.6" opacity=".35"/></svg>
+    <div><h1>AMELIA</h1><small>Sound studio · Desktop Pests</small></div>
+  </div>
+  <div class="transport">
+    <button class="btn primary" id="connBtn" type="button">Connect</button>
+    <button class="btn small" id="usbBtn" type="button" title="Control an AMELIA board over USB instead (Chrome or Edge)">USB…</button>
+    <span class="pill demo" id="linkPill"><i></i><span id="linkTxt">Demo</span></span>
+    <button class="btn" id="muteBtn" type="button" aria-pressed="false" title="Mute (M)">Mute</button>
+    <div class="vol"><label for="volSl">Volume</label><input type="range" id="volSl" min="0" max="1000" step="1" aria-label="Volume"><output id="volOut" for="volSl">70 %</output></div>
+  </div>
+  <span class="spacer"></span>
+  <div class="transport">
+    <div class="seg" role="group" aria-label="Compare two versions"><button type="button" id="abA" aria-pressed="true">A</button><button type="button" id="abB" aria-pressed="false">B</button></div>
+    <button class="btn small" id="abCopy" type="button" title="Copy the version you are on into the other slot">Copy A to B</button>
+    <label class="sr" for="palSel">Palette</label><select id="palSel" style="border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 8px;min-height:34px"></select>
+    <button class="btn small" id="compactBtn" type="button" aria-pressed="false" title="Hide the explanations under each setting">Compact</button>
+    <button class="btn small" id="themeBtn" type="button" title="Colour theme">Auto</button>
+  </div>
+</header>
+<div class="shell">
+  <main class="main" id="main">
+    <div class="banner" id="banner" hidden></div>
+    <div class="banner" id="siteBanner" hidden></div>
+    <section class="desk" id="desk" hidden>
+      <div class="desk-row">
+        <b>Desktop Pests palettes</b>
+        <label class="sr" for="deskSel">Palette</label><select id="deskSel"></select>
+        <button class="btn small" id="deskUse" type="button" title="Play this palette as the app has it">Play</button>
+        <button class="btn small" id="deskDel" type="button" title="Remove it from the app's palettes">Delete</button>
+        <span class="spacer"></span>
+        <label class="sr" for="deskName">Name</label><input id="deskName" type="text" placeholder="Name for what's playing" autocomplete="off" spellcheck="false">
+        <button class="btn small primary" id="deskSave" type="button" title="Saves the palette underneath and every setting you changed from it. Same name: replaces it.">Save to Desktop Pests</button>
+      </div>
+      <div class="desk-row desk-note"><span id="deskFile"></span><span class="spacer"></span>
+        <button class="btn small" id="deskRevert" type="button" title="Set your saved palettes aside (kept as palettes.old.json) and use the ones the app ships">Use the app's own palettes</button></div>
+    </section>
+    <nav class="nav" aria-label="Sections">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <span class="spacer"></span>
+      <button class="chip-btn" id="chgBtn" type="button" aria-pressed="false" title="List every setting that differs from the firmware default">Changed <span id="chgN">0</span></button>
+      <button class="chip-btn" id="resetAll" type="button" title="Every setting and route back to the firmware default">Reset all</button>
+      <div class="search"><label class="sr" for="q">Find a setting</label><input type="search" id="q" placeholder="Find a setting (press /)" autocomplete="off"></div>
+    </nav>
+    <div id="view"></div>
+  </main>
+  <aside class="side" id="side" aria-label="Live monitor">
+    <section class="mon">
+      <h4>Now playing <span id="idleNote"></span></h4>
+      <div class="now">
+        <div class="big" id="nowBig">–</div>
+        <div class="kv">Chord <b id="nowChord">–</b></div>
+        <div class="kv">Tempo <b id="nowBpm">–</b></div>
+        <div class="kv">Drone <b id="nowDrone">–</b></div>
+        <div class="kv">Step <b id="nowStep">–</b></div>
+        <div class="kv" style="grid-column:1/-1">Style <b id="nowStyle">–</b></div>
+        <div class="kv" style="grid-column:1/-1">Last <b id="nowEv">–</b></div>
+      </div>
+    </section>
+    <section class="mon"><h4>Notes <span>last 40 s</span></h4><canvas id="roll" height="150" aria-label="Notes played"></canvas></section>
+    <section class="mon"><h4>Engine <span id="engTxt"></span></h4><canvas id="eng" class="spark" height="46" aria-label="Render load over the last minute"></canvas>
+      <div class="kvgrid" style="margin-top:6px"><span>Render load</span><b id="engLoad">–</b><span>Free heap</span><b id="engHeap">–</b><span>Echo</span><b id="engEcho">–</b></div></section>
+    <section class="mon"><h4><span><i class="led" id="clipLed"></i>Levels</span><span id="lvlTxt"></span></h4><div class="meters" id="meters"></div></section>
+  </aside>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+// =====================================================================================================================
+// AMELIA (AmbientAMY firmware) - control panel. Talks to the ESP32 over Web Serial (Chrome / Edge) using the firmware's text
+// console. Without a device it runs a silent demo that speaks the same protocol, so every control can be explored.
+// The parameter table below is the firmware's own (params_table.h, dumped by the host test); a connected device
+// replaces it with whatever its firmware reports.
+// =====================================================================================================================
+const EMB = {"info":{"name":"AmbientAMY","ver":"0.7.7","sr":44100,"block":256,"oscs":64,"echoMax":0,"params":115,"routes":8,"inputs":6,"mono":1,"palettes":["Glass","Warm","Dusk","Organ","Kalimba","Groove","Adventure","Industrial","Epic","Glitch Hop","Lo-Fi"]},"params":[{"i":0,"id":"vol","g":"mix","t":"num","min":0,"max":1,"def":0.7,"u":"%","opts":"","d":"Master volume. The curve is squared so each step sounds about the same size."},{"i":1,"id":"mute","g":"mix","t":"bool","min":0,"max":1,"def":0,"u":"","opts":"","d":"Silences the output. The music keeps running underneath."},{"i":2,"id":"vol.max","g":"mix","t":"num","min":0.1,"max":1,"def":1,"u":"%","opts":"","d":"Ceiling for the volume: vol never plays louder than this. Set it just below where the amp or power supply starts to glitch, then save."},{"i":3,"id":"glow.lvl","g":"mix","t":"num","min":0,"max":1,"def":0.5,"u":"%","opts":"","d":"Brightness of the LED glow under AMELIA (0 = off). LED_MAX in config.h caps it."},{"i":4,"id":"glow.react","g":"mix","t":"num","min":0,"max":1,"def":0.5,"u":"%","opts":"","d":"How much the glow flickers with the notes (0 = a steady breathing glow)."},{"i":5,"id":"limit","g":"mix","t":"num","min":-12,"max":0,"def":-3,"u":"dB","opts":"","d":"Peak limiter ceiling at the output. Loud moments are turned down smoothly instead of clipping. 0 = off."},{"i":6,"id":"eq.lo","g":"mix","t":"num","min":-15,"max":6,"def":-6,"u":"dB","opts":"","d":"Low shelf around 800 Hz. A small speaker cannot move bass, so cutting it keeps the sound clean and louder."},{"i":7,"id":"eq.mid","g":"mix","t":"num","min":-15,"max":15,"def":0,"u":"dB","opts":"","d":"Peak around 2.5 kHz."},{"i":8,"id":"eq.hi","g":"mix","t":"num","min":-15,"max":15,"def":0,"u":"dB","opts":"","d":"High shelf around 7 kHz."},{"i":9,"id":"drone.on","g":"mix","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Drone on or off (fades over a few seconds)."},{"i":10,"id":"drone.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"Drone level. 100 % is the designed balance."},{"i":11,"id":"pad.on","g":"mix","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Pad chords on or off."},{"i":12,"id":"pad.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"Pad level."},{"i":13,"id":"arp.on","g":"mix","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Arpeggio on or off."},{"i":14,"id":"arp.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"Arpeggio level."},{"i":15,"id":"bell.on","g":"mix","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Bells on or off."},{"i":16,"id":"bell.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"Bell level."},{"i":17,"id":"air.on","g":"mix","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Air (filtered noise: wind, surf, rain) on or off."},{"i":18,"id":"air.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":0.7,"u":"%","opts":"","d":"Air level."},{"i":19,"id":"bass.on","g":"mix","t":"bool","min":0,"max":1,"def":0,"u":"","opts":"","d":"Bass line on or off (the beat palettes switch it on)."},{"i":20,"id":"bass.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"Bass level."},{"i":21,"id":"drums.on","g":"mix","t":"bool","min":0,"max":1,"def":0,"u":"","opts":"","d":"Drums on or off (Adventure, Industrial and Epic switch them on; Groove leaves them off, like the arcade)."},{"i":22,"id":"drums.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"Drum level."},{"i":23,"id":"drone.snd","g":"sound","t":"enum","min":0,"max":4,"def":1,"u":"","opts":"Pure|Warm|Reed|Organ|Machine","d":"Drone character: which waves make up the root, fifth and shimmer."},{"i":24,"id":"drone.cut","g":"sound","t":"log","min":80,"max":4000,"def":650,"u":"Hz","opts":"","d":"Drone filter. Lower is darker."},{"i":25,"id":"drone.move","g":"sound","t":"num","min":0,"max":1,"def":0.5,"u":"","opts":"","d":"How far a slow LFO sweeps the drone filter. 0 holds it still."},{"i":26,"id":"drone.fifth","g":"sound","t":"num","min":0,"max":1,"def":0.35,"u":"","opts":"","d":"Level of the fifth (an octave and a fifth above the root)."},{"i":27,"id":"drone.shim","g":"sound","t":"num","min":0,"max":1,"def":0.2,"u":"","opts":"","d":"Level of the detuned voice two octaves up."},{"i":28,"id":"drone.sub","g":"sound","t":"num","min":0,"max":1,"def":0.5,"u":"","opts":"","d":"Level of the octave below. Small speakers barely play it."},{"i":29,"id":"drone.glide","g":"sound","t":"log","min":0.3,"max":20,"def":3,"u":"s","opts":"","d":"Time constant of the slide to a new key."},{"i":30,"id":"pad.snd","g":"sound","t":"enum","min":0,"max":6,"def":0,"u":"","opts":"Strings|Glass|Choir|Organ|Saw|Brass|Rhodes","d":"Pad sound. Brass swells open as each chord grows (Epic). Rhodes is an electric piano whose chords ring and fade (Lo-Fi)."},{"i":31,"id":"pad.cut","g":"sound","t":"log","min":150,"max":8000,"def":1400,"u":"Hz","opts":"","d":"Pad filter cutoff."},{"i":32,"id":"pad.res","g":"sound","t":"num","min":0.5,"max":6,"def":0.8,"u":"","opts":"","d":"Pad filter resonance."},{"i":33,"id":"pad.atk","g":"sound","t":"log","min":0.05,"max":8,"def":2.5,"u":"s","opts":"","d":"Pad swell time."},{"i":34,"id":"pad.rel","g":"sound","t":"log","min":0.2,"max":10,"def":4,"u":"s","opts":"","d":"Pad release after each chord."},{"i":35,"id":"pad.detune","g":"sound","t":"num","min":0,"max":30,"def":7,"u":"ct","opts":"","d":"Detune between the two oscillators of each pad voice, in cents."},{"i":36,"id":"arp.snd","g":"sound","t":"enum","min":0,"max":8,"def":0,"u":"","opts":"E-piano|Pluck|Kalimba|Soft tri|Marimba|Chip|Stab|Harp|Blip","d":"Arpeggio sound. Chip is a square wave for Adventure; Stab is bitcrushed for Industrial; Harp is for Epic; Blip is a crushed zap with a falling pitch for Glitch Hop."},{"i":37,"id":"arp.cut","g":"sound","t":"log","min":300,"max":10000,"def":3200,"u":"Hz","opts":"","d":"Arpeggio filter (for the sounds that have one)."},{"i":38,"id":"arp.decay","g":"sound","t":"log","min":0.1,"max":4,"def":1.2,"u":"s","opts":"","d":"How long each arpeggio note rings."},{"i":39,"id":"bell.snd","g":"sound","t":"enum","min":0,"max":6,"def":0,"u":"","opts":"Bell|Glass|Music box|Chime|Chip lead|Anvil|Horn","d":"Bell sound. In Adventure and Epic the bell part plays the lead melody (Chip lead, Horn)."},{"i":40,"id":"bell.decay","g":"sound","t":"log","min":0.3,"max":8,"def":3,"u":"s","opts":"","d":"How long each bell rings."},{"i":41,"id":"air.snd","g":"sound","t":"enum","min":0,"max":3,"def":0,"u":"","opts":"Wind|Surf|Rain|Hum","d":"Air texture."},{"i":42,"id":"air.freq","g":"sound","t":"log","min":100,"max":6000,"def":900,"u":"Hz","opts":"","d":"Centre of the air filter."},{"i":43,"id":"air.move","g":"sound","t":"num","min":0,"max":1,"def":0.6,"u":"","opts":"","d":"How much the air swells and sweeps."},{"i":44,"id":"bass.snd","g":"sound","t":"enum","min":0,"max":5,"def":0,"u":"","opts":"Acid|Round|Grit|Sub|Cello|Wobble","d":"Bass sound: resonant saw with slides (Groove), round chip bass (Adventure), distorted saw (Industrial), clean sub, bowed low strings (Epic), two saws through a filter that wobbles in time (Glitch Hop: the conductor changes the wobble speed each bar)."},{"i":45,"id":"bass.cut","g":"sound","t":"log","min":60,"max":4000,"def":320,"u":"Hz","opts":"","d":"Bass filter cutoff before the envelope opens it."},{"i":46,"id":"bass.res","g":"sound","t":"num","min":0.5,"max":12,"def":4,"u":"","opts":"","d":"Bass filter resonance. High values squelch."},{"i":47,"id":"bass.env","g":"sound","t":"num","min":0,"max":5,"def":3,"u":"oct","opts":"","d":"How far each note opens the bass filter, in octaves (accents open it further)."},{"i":48,"id":"bass.decay","g":"sound","t":"log","min":0.05,"max":1.5,"def":0.22,"u":"s","opts":"","d":"How fast the bass filter closes again."},{"i":49,"id":"drums.kit","g":"sound","t":"enum","min":0,"max":5,"def":0,"u":"","opts":"808|Chip|Metal|War|Glitch|Dusty","d":"Drum kit: AMY's TR-808 samples clean, lightly crushed, crushed and clipped, or tuned down into war drums and timpani (Epic), or punchy and crushed with high zaps (Glitch). Dusty is the 808 slowed, softened and sample-rate crushed, like an old sampler (Lo-Fi)."},{"i":50,"id":"grit","g":"sound","t":"num","min":0,"max":1,"def":0.6,"u":"%","opts":"","d":"Industrial dirt: bass drive and fold, bitcrush on the Metal kit, Stab arpeggio, Anvil bells and Machine drone."},{"i":51,"id":"style","g":"music","t":"enum","min":0,"max":6,"def":0,"u":"","opts":"Ambient|Groove|Adventure|Industrial|Epic|Glitch Hop|Lo-Fi","d":"How the conductor plays. Ambient: slow chords. The others play bars of 16 steps with 4-chord progressions, a bass line and (if on) drums, after the arcade's Groove and Adventure modes. Epic: sword-and-sorcery, with war drums, a low string ostinato and a horn theme. Glitch Hop: swung half-time beats with stutters, ratchets and tape stops, a wobble bass, lush chords."},{"i":52,"id":"beat.tempo","g":"music","t":"num","min":70,"max":170,"def":120,"u":"bpm","opts":"","d":"Tempo of the beat styles (Groove 140, Adventure 120, Industrial 100, Epic 84, Glitch Hop 104, Lo-Fi 80). The ambient tempo is the tempo setting; tempo.all scales both."},{"i":53,"id":"energy","g":"music","t":"num","min":0,"max":1,"def":0.5,"u":"%","opts":"","d":"How busy the beat styles are: which bass pattern, how many drum hits, how fast the arpeggio. Drift B moves it by default."},{"i":54,"id":"key","g":"music","t":"enum","min":0,"max":11,"def":3,"u":"","opts":"C|C#|D|Eb|E|F|F#|G|Ab|A|Bb|B","d":"Key. Autoplay may move it (see Autoplay)."},{"i":55,"id":"mode","g":"music","t":"enum","min":0,"max":5,"def":4,"u":"","opts":"Phrygian|Aeolian|Dorian|Mixolydian|Ionian|Lydian","d":"Scale, darkest to brightest."},{"i":56,"id":"tempo","g":"music","t":"num","min":30,"max":120,"def":56,"u":"bpm","opts":"","d":"Tempo. One step is a sixteenth note."},{"i":57,"id":"chord.len","g":"music","t":"int","min":16,"max":256,"def":64,"u":"steps","opts":"","d":"Steps between chord changes. 64 steps is about 17 s at 56 BPM."},{"i":58,"id":"cw.I","g":"music","t":"int","min":0,"max":8,"def":4,"u":"","opts":"","d":"Chance weight of chord I. 0 never plays it."},{"i":59,"id":"cw.ii","g":"music","t":"int","min":0,"max":8,"def":1,"u":"","opts":"","d":"Chance weight of chord ii."},{"i":60,"id":"cw.iii","g":"music","t":"int","min":0,"max":8,"def":1,"u":"","opts":"","d":"Chance weight of chord iii."},{"i":61,"id":"cw.IV","g":"music","t":"int","min":0,"max":8,"def":2,"u":"","opts":"","d":"Chance weight of chord IV."},{"i":62,"id":"cw.V","g":"music","t":"int","min":0,"max":8,"def":2,"u":"","opts":"","d":"Chance weight of chord V."},{"i":63,"id":"cw.vi","g":"music","t":"int","min":0,"max":8,"def":2,"u":"","opts":"","d":"Chance weight of chord vi."},{"i":64,"id":"cw.vii","g":"music","t":"int","min":0,"max":8,"def":0,"u":"","opts":"","d":"Chance weight of chord vii."},{"i":65,"id":"pad.four","g":"music","t":"num","min":0,"max":1,"def":0.3,"u":"%","opts":"","d":"How often the pad adds the seventh."},{"i":66,"id":"pad.base","g":"music","t":"int","min":36,"max":72,"def":48,"u":"note","opts":"","d":"Lowest pad note before the key is added."},{"i":67,"id":"arp.rate","g":"music","t":"enum","min":0,"max":5,"def":3,"u":"","opts":"every step|every 2|every 3|every 4|every 6|every 8","d":"How often the arpeggio may play, in steps."},{"i":68,"id":"arp.dir","g":"music","t":"enum","min":0,"max":3,"def":2,"u":"","opts":"Up|Down|Up and down|Random","d":"Arpeggio direction."},{"i":69,"id":"arp.oct","g":"music","t":"int","min":1,"max":3,"def":2,"u":"oct","opts":"","d":"Octaves of chord tones the arpeggio covers."},{"i":70,"id":"arp.dens","g":"music","t":"num","min":0,"max":1,"def":0.7,"u":"%","opts":"","d":"Chance that an arpeggio step plays."},{"i":71,"id":"arp.len","g":"music","t":"log","min":0.3,"max":8,"def":2,"u":"x","opts":"","d":"Note length in arpeggio steps. Long notes overlap."},{"i":72,"id":"arp.base","g":"music","t":"int","min":48,"max":84,"def":60,"u":"note","opts":"","d":"Lowest arpeggio note before the key is added."},{"i":73,"id":"arp.jump","g":"music","t":"num","min":0,"max":1,"def":0.12,"u":"%","opts":"","d":"Chance of leaping to a random chord tone."},{"i":74,"id":"bell.dens","g":"music","t":"num","min":0,"max":0.3,"def":0.05,"u":"%","opts":"","d":"Chance of a bell on each step."},{"i":75,"id":"bell.base","g":"music","t":"int","min":60,"max":96,"def":72,"u":"note","opts":"","d":"Lowest bell note before the key is added."},{"i":76,"id":"bell.span","g":"music","t":"int","min":2,"max":14,"def":9,"u":"deg","opts":"","d":"How many scale degrees above that the bells reach."},{"i":77,"id":"human","g":"music","t":"num","min":0,"max":1,"def":0.3,"u":"%","opts":"","d":"Looseness: velocity spread and up to 25 ms of timing drift."},{"i":78,"id":"rev.lvl","g":"space","t":"num","min":0,"max":1,"def":0.55,"u":"%","opts":"","d":"Reverb level."},{"i":79,"id":"rev.live","g":"space","t":"num","min":0,"max":0.97,"def":0.88,"u":"","opts":"","d":"Reverb liveness: how long the tail lasts."},{"i":80,"id":"rev.damp","g":"space","t":"num","min":0,"max":1,"def":0.5,"u":"","opts":"","d":"How much the tail loses its highs."},{"i":81,"id":"rev.xover","g":"space","t":"log","min":200,"max":8000,"def":3000,"u":"Hz","opts":"","d":"Damping crossover frequency."},{"i":82,"id":"echo.lvl","g":"space","t":"num","min":0,"max":1,"def":0.45,"u":"%","opts":"","d":"Level of the first echo. 0 switches the echo off."},{"i":83,"id":"echo.steps","g":"space","t":"int","min":1,"max":8,"def":3,"u":"steps","opts":"","d":"Echo time in sixteenth-note steps, locked to the tempo. 3 is a dotted eighth."},{"i":84,"id":"echo.fb","g":"space","t":"num","min":0,"max":0.9,"def":0.5,"u":"","opts":"","d":"Each further repeat is this much quieter. Higher gives more repeats (up to 4)."},{"i":85,"id":"echo.parts","g":"space","t":"enum","min":0,"max":2,"def":2,"u":"","opts":"Arp|Bells|Arp and bells","d":"Which parts echo, with the note echo. (The audio echo repeats everything.)"},{"i":86,"id":"chorus.lvl","g":"space","t":"num","min":0,"max":1,"def":0.35,"u":"%","opts":"","d":"Chorus level."},{"i":87,"id":"chorus.rate","g":"space","t":"log","min":0.05,"max":5,"def":0.3,"u":"Hz","opts":"","d":"Chorus LFO rate."},{"i":88,"id":"chorus.depth","g":"space","t":"num","min":0,"max":1,"def":0.5,"u":"","opts":"","d":"Chorus depth."},{"i":89,"id":"auto.on","g":"auto","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Autoplay: every so often the machine changes something by itself."},{"i":90,"id":"auto.every","g":"auto","t":"log","min":15,"max":600,"def":90,"u":"s","opts":"","d":"Average time between autoplay events."},{"i":91,"id":"auto.keys","g":"auto","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Autoplay may change key and mode."},{"i":92,"id":"auto.sounds","g":"auto","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Autoplay may swap sounds."},{"i":93,"id":"auto.thin","g":"auto","t":"bool","min":0,"max":1,"def":1,"u":"","opts":"","d":"Autoplay may rest a part for a while."},{"i":94,"id":"drift.speed","g":"auto","t":"log","min":0.1,"max":5,"def":1,"u":"x","opts":"","d":"Speed of the four drift sources (slow random walks, about a minute per swing at 1x)."},{"i":95,"id":"breath","g":"auto","t":"log","min":20,"max":600,"def":120,"u":"s","opts":"","d":"Period of the breath source (a slow sine)."},{"i":96,"id":"seed","g":"auto","t":"int","min":0,"max":99999,"def":0,"u":"","opts":"","d":"0 = a new piece every boot. Any other number replays the same piece."},{"i":97,"id":"room.follow","g":"room","t":"num","min":0,"max":1,"def":0.7,"u":"%","opts":"","d":"How much the warmth and damp ranges centre on the room's own average over the last hour. 0 = fixed ranges around room.t and room.h; 100 % = any change from the recent average is heard, whatever the season."},{"i":98,"id":"room.t","g":"room","t":"num","min":10,"max":32,"def":21,"u":"C","opts":"","d":"Middle of the warmth range (in1 = 50 %) when it is not following the room."},{"i":99,"id":"room.tspan","g":"room","t":"num","min":0.5,"max":20,"def":3,"u":"C","opts":"","d":"Temperature from coolest to warmest (in1 0 to 100 %). Smaller is more sensitive. A hand on the sensor warms it 2 to 5 C."},{"i":100,"id":"room.h","g":"room","t":"num","min":10,"max":90,"def":45,"u":"%RH","opts":"","d":"Middle of the damp range (in2 = 50 %) when it is not following the room."},{"i":101,"id":"room.hspan","g":"room","t":"num","min":2,"max":60,"def":16,"u":"%RH","opts":"","d":"Humidity from driest to dampest (in2 0 to 100 %). Smaller is more sensitive. A breath on the sensor adds 10 to 30 %RH."},{"i":102,"id":"room.stir","g":"room","t":"log","min":0.2,"max":5,"def":1,"u":"x","opts":"","d":"Sensitivity of stir (in3): at 1x, 1 C or 6 %RH away from the 10-minute baseline counts as fully stirred."},{"i":103,"id":"room.react","g":"room","t":"log","min":2,"max":120,"def":6,"u":"s","opts":"","d":"How quickly warmth and damp follow the readings. Shorter answers a breath or a hand within seconds; longer hears only the room's slow changes."},{"i":104,"id":"texture.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"TEXTURE group level (drone, pad, air), on top of each part's level. Hold PAL- and turn the knob."},{"i":105,"id":"melody.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"MELODY group level (arpeggio, bells), on top of each part's level. Hold PAL+ or NEW and turn the knob."},{"i":106,"id":"rhythm.lvl","g":"mix","t":"num","min":0,"max":1.5,"def":1,"u":"%","opts":"","d":"RHYTHM group level (bass, drums), on top of each part's level. Hold STYLE and turn the knob."},{"i":107,"id":"joy.turn","g":"joy","t":"enum","min":0,"max":3,"def":0,"u":"","opts":"As built|Turned right|Upside down|Turned left","d":"How the joystick board sits. If pushing left does what up should, try Turned right or Turned left; if left and right are swapped, Upside down."},{"i":108,"id":"joy.space","g":"joy","t":"enum","min":0,"max":1,"def":1,"u":"","opts":"Up and down|Left and right","d":"Which way the joystick sets the space: left (or down) fully dry, centre as set, right (or up) full reverb and echo. The other way sets the brightness."},{"i":109,"id":"echo.type","g":"space","t":"enum","min":0,"max":1,"def":1,"u":"","opts":"Notes|Audio","d":"Audio: a real delay line, every part echoes and echo.fb is true feedback (ESP32-S3 with PSRAM; up to 1.48 s). Notes: the arp and bell notes are replayed, quieter, up to 4 times (any board, no memory). Without room for the delay line, the notes are used."},{"i":110,"id":"beat.swing","g":"music","t":"num","min":0,"max":0.5,"def":0,"u":"%","opts":"","d":"Swing in the beat styles: every second 16th comes this much of a step late. Glitch Hop uses 18 %; 0 = straight."},{"i":111,"id":"screen.view","g":"joy","t":"enum","min":0,"max":1,"def":0,"u":"","opts":"Trend|Scope","d":"What the right half of the screen shows: Trend = the room's last 6 hours, Scope = the sound as it plays (an oscilloscope). On AMELIA, push the joystick to switch."},{"i":112,"id":"tempo.all","g":"music","t":"num","min":0.5,"max":1.5,"def":1,"u":"%","opts":"","d":"Global tempo: every style plays this much faster or slower than its own tempo (100 % = as set). Picking a palette leaves it alone. On AMELIA: push and turn the volume knob."},{"i":113,"id":"wow","g":"sound","t":"num","min":0,"max":1,"def":0,"u":"%","opts":"","d":"Tape wow and flutter: the whole sound wavers in pitch like a worn cassette (Lo-Fi uses 55 %). 0 = steady."},{"i":114,"id":"beat.glitch","g":"music","t":"num","min":0,"max":1,"def":0.5,"u":"%","opts":"","d":"How often the glitch edits happen: in Glitch Hop, ratchets, stutter rolls, drop-outs and tape stops (more as the energy rises); in the Ambient style, with the RHYTHM switch on, arp ratchets and rolls, chime stutters, pad chops and tape stops. 0 = none."}],"routes":["route 1 driftA pad.cut 700 2600","route 2 driftA arp.cut 1800 6000","route 3 driftB arp.dens 0.35 0.9","route 4 driftC rev.lvl 0.4 0.7","route 5 breath bell.dens 0.015 0.09","route 6 driftD tempo 52 60","route 7 driftB drone.move 0.25 0.8","route 8 driftB energy 0.25 0.85"],"palettes":[{"i":0,"name":"Glass","set":"drone.snd 0;pad.snd 1;arp.snd 0;bell.snd 1;air.snd 0"},{"i":1,"name":"Warm","set":"drone.snd 1;pad.snd 0;arp.snd 1;bell.snd 0;air.snd 1"},{"i":2,"name":"Dusk","set":"drone.snd 2;pad.snd 2;arp.snd 3;bell.snd 3;air.snd 3"},{"i":3,"name":"Organ","set":"drone.snd 3;pad.snd 3;arp.snd 4;bell.snd 2;air.snd 2"},{"i":4,"name":"Kalimba","set":"drone.snd 1;pad.snd 4;arp.snd 2;bell.snd 0;air.snd 0"},{"i":5,"name":"Groove","set":"style 1;beat.tempo 140;drone.on 0;bass.on 1;bass.snd 0;bass.cut 300;bass.res 5;drums.on 0;pad.snd 4;pad.atk 0.3;pad.rel 1;arp.snd 1;arp.decay 0.45;arp.len 0.8;bell.snd 2;air.snd 0;rev.live 0.72;echo.lvl 0.35;echo.steps 3;echo.parts 0;chorus.lvl 0.25"},{"i":6,"name":"Adventure","set":"style 2;beat.tempo 120;drone.on 0;bass.on 1;bass.snd 1;bass.cut 900;bass.res 0.8;bass.env 1.2;drums.on 1;drums.kit 1;pad.snd 1;pad.atk 0.1;pad.rel 0.5;arp.snd 5;arp.decay 0.3;arp.len 0.8;bell.snd 4;bell.decay 0.9;air.on 0;rev.live 0.6;echo.lvl 0.2;echo.steps 3;echo.parts 0;chorus.lvl 0.15"},{"i":7,"name":"Industrial","set":"style 3;beat.tempo 100;grit 0.7;drone.snd 4;drone.cut 380;bass.on 1;bass.snd 2;bass.cut 220;bass.res 6;bass.env 3.5;bass.decay 0.18;drums.on 1;drums.kit 2;pad.snd 4;pad.atk 0.8;pad.rel 1;pad.four 0;pad.res 2.5;arp.snd 6;arp.rate 1;arp.len 0.5;arp.decay 0.35;bell.snd 5;bell.decay 1.4;air.snd 3;air.freq 300;rev.live 0.78;rev.damp 0.85;echo.lvl 0.3;echo.steps 3;echo.parts 2;chorus.lvl 0"},{"i":8,"name":"Epic","set":"style 4;beat.tempo 84;drone.snd 2;drone.cut 240;bass.on 1;bass.snd 4;bass.cut 420;bass.res 1.2;bass.env 1.5;bass.decay 0.35;drums.on 1;drums.kit 3;pad.snd 5;pad.atk 0.7;pad.rel 1.5;pad.res 1.2;pad.four 0;arp.snd 7;arp.decay 1.6;arp.len 1.5;bell.snd 6;bell.decay 1.5;air.snd 0;air.freq 500;rev.live 0.9;rev.damp 0.55;echo.lvl 0.15;echo.steps 4;echo.parts 0;chorus.lvl 0.2"},{"i":9,"name":"Glitch Hop","set":"style 5;beat.tempo 104;beat.swing 0.18;grit 0.35;drone.on 0;bass.on 1;bass.snd 5;bass.cut 360;bass.res 1.6;bass.env 1.2;bass.decay 0.3;drums.on 1;drums.kit 4;pad.snd 1;pad.atk 0.35;pad.rel 1.2;pad.four 0.75;arp.snd 8;arp.decay 0.22;arp.len 0.5;bell.snd 1;bell.decay 0.7;air.snd 2;air.freq 2400;rev.live 0.78;rev.damp 0.5;echo.lvl 0.22;echo.steps 3;echo.parts 2;chorus.lvl 0.45"},{"i":10,"name":"Lo-Fi","set":"style 6;beat.tempo 80;beat.swing 0.22;grit 0.4;wow 0.55;drone.on 0;bass.on 1;bass.snd 3;bass.cut 420;bass.res 0.7;bass.env 0.4;bass.decay 0.5;drums.on 1;drums.kit 5;pad.snd 6;pad.atk 0.01;pad.rel 0.6;pad.four 1;pad.res 0.7;arp.snd 1;arp.decay 0.6;arp.len 1.5;bell.snd 2;bell.decay 1.2;air.snd 2;air.freq 3200;rev.live 0.55;rev.damp 0.8;echo.lvl 0.18;echo.steps 3;echo.parts 2;chorus.lvl 0.4"}],"owned":["style","beat.tempo","grit","drone.on","pad.on","arp.on","bell.on","air.on","bass.on","drums.on","drone.snd","pad.snd","arp.snd","bell.snd","air.snd","bass.snd","drums.kit","drone.cut","pad.atk","pad.rel","pad.res","pad.four","arp.rate","arp.len","arp.decay","bell.decay","air.freq","bass.cut","bass.res","bass.env","bass.decay","rev.live","rev.damp","echo.lvl","echo.steps","echo.parts","chorus.lvl","beat.swing","wow"]};
+
+// ----------------------------------------------------------------------- tiny helpers (from the Studio)
+const $ = (s, r) => (r || document).querySelector(s);
+function h(tag, props) {
+  const e = document.createElement(tag);
+  if (props) for (const k in props) {
+    const v = props[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (let i = 2; i < arguments.length; i++) {
+    const kids = [].concat(arguments[i]);
+    for (const c of kids) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return e;
+}
+const clamp = (x, lo, hi) => x < lo ? lo : (x > hi ? hi : x);
+const clamp01 = x => clamp(x, 0, 1);
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+let toastT = 0;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+function copyText(text, ta) {
+  const fallback = () => { if (ta) { ta.focus(); ta.select(); } toast('Select the text and press Ctrl+C'); };
+  try { navigator.clipboard.writeText(text).then(() => toast('Copied'), fallback); } catch (e) { fallback(); }
+}
+const NOTE = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const MODE = ['Phrygian', 'Aeolian', 'Dorian', 'Mixolydian', 'Ionian', 'Lydian'];
+const MODES = [[0, 1, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 2, 4, 5, 7, 9, 10], [0, 2, 4, 5, 7, 9, 11], [0, 2, 4, 6, 7, 9, 11]];
+const ROMANS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii'];
+const PARTS = [
+  { k: 'drone', name: 'Drone', col: '--c-drn' }, { k: 'pad', name: 'Pad', col: '--c-pad' }, { k: 'arp', name: 'Arp', col: '--c-arp' },
+  { k: 'bell', name: 'Bells', col: '--c-spk' }, { k: 'air', name: 'Air', col: '--c-air' },
+  { k: 'bass', name: 'Bass', col: '--c-sub' }, { k: 'drums', name: 'Drums', col: '--c-drum' },
+];
+const STYLES = ['Ambient', 'Groove', 'Adventure', 'Industrial', 'Epic', 'Glitch Hop', 'Lo-Fi'];
+const SOURCES = ['driftA', 'driftB', 'driftC', 'driftD', 'breath', 'in1', 'in2', 'in3', 'in4', 'in5', 'in6'];
+const SRC_LABEL = { off: 'Off', driftA: 'Drift A', driftB: 'Drift B', driftC: 'Drift C', driftD: 'Drift D', breath: 'Breath', in1: 'Input 1', in2: 'Input 2', in3: 'Input 3', in4: 'Input 4', in5: 'Input 5', in6: 'Input 6' };
+function noteName(n) { n = Math.round(n); return NOTE[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); }
+
+// ----------------------------------------------------------------------- parameter model
+const M = { defs: [], by: {}, base: {}, live: {}, info: {}, routes: [], defRoutes: [] };
+function loadDefs(list) {
+  M.defs = list.map(p => Object.assign({}, p, { optList: p.opts ? p.opts.split('|') : [] }));
+  M.by = {};
+  for (const d of M.defs) { M.by[d.id] = d; if (!(d.id in M.base)) { M.base[d.id] = d.def; M.live[d.id] = d.def; } }
+}
+function parseRoute(line) {   // "route 3 driftC rev.lvl 0.4 0.7" / "route 8 off"
+  const w = line.trim().split(/\s+/);
+  const slot = +w[1] - 1;
+  if (!(slot >= 0)) return null;
+  if (w[2] === 'off') return { slot: slot, r: { src: 'off' } };
+  return { slot: slot, r: { src: w[2], dest: w[3], lo: +w[4], hi: +w[5] } };
+}
+function routeLine(i, r) { return r.src === 'off' || !r.dest ? 'route ' + (i + 1) + ' off' : 'route ' + (i + 1) + ' ' + r.src + ' ' + r.dest + ' ' + num(r.lo) + ' ' + num(r.hi); }
+function num(v) { return String(+(+v).toPrecision(5)); }
+loadDefs(EMB.params);
+M.info = EMB.info;
+M.palettes = EMB.palettes || []; M.owned = EMB.owned || [];
+function parsePalSet(str) { const o = {}; for (const t of String(str).split(';')) { const w = t.trim().split(/\s+/); if (w.length === 2) o[w[0]] = +w[1]; } return o; }
+M.defRoutes = []; for (const l of EMB.routes) { const p = parseRoute(l); if (p) M.defRoutes[p.slot] = p.r; }
+for (let i = 0; i < 8; i++) if (!M.defRoutes[i]) M.defRoutes[i] = { src: 'off' };
+M.routes = M.defRoutes.map(r => Object.assign({}, r));
+const routedBy = id => { for (let i = M.routes.length - 1; i >= 0; i--) if (M.routes[i].src !== 'off' && M.routes[i].dest === id) return i; return -1; };
+const isChanged = id => M.by[id] && Math.abs(M.base[id] - M.by[id].def) > 1e-6;
+const changedIds = () => M.defs.filter(d => isChanged(d.id)).map(d => d.id);
+const routesChanged = () => M.routes.some((r, i) => routeLine(i, r) !== routeLine(i, M.defRoutes[i]));
+
+function decimalsOf(d) { return d.t === 'int' || d.t === 'enum' ? 0 : 3; }
+function fmt(d, v) {
+  if (v == null || isNaN(v)) return '–';
+  if (d.t === 'bool') return v >= 0.5 ? 'On' : 'Off';
+  if (d.t === 'enum') return d.optList[Math.round(v)] || String(v);
+  switch (d.u) {
+    case '%': return Math.round(v * 100) + ' %';
+    case 'Hz': return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) + ' kHz' : (v < 10 ? v.toFixed(2) : Math.round(v)) + ' Hz';
+    case 's': return v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(v < 10 ? 2 : 1) + ' s';
+    case 'dB': return (v > 0 ? '+' : '') + v.toFixed(1) + ' dB';
+    case 'bpm': return v.toFixed(1) + ' BPM';
+    case 'note': return noteName(v);
+    case 'x': return v.toFixed(2) + '×';
+    case 'ct': return v.toFixed(1) + ' ct';
+    case 'steps': case 'oct': case 'deg': return Math.round(v) + ' ' + d.u;
+    default: return d.t === 'int' ? String(Math.round(v)) : String(+v.toFixed(3));
+  }
+}
+function parseVal(d, str) {
+  const s = String(str).trim().toLowerCase().replace(',', '.');
+  if (d.u === 'note') { const m = s.match(/^([a-g])([#b]?)(-?\d)$/); if (m) return (parseInt(m[3], 10) + 1) * 12 + { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0); }
+  const n = parseFloat(s);
+  if (!isFinite(n)) return null;
+  if (d.u === '%') return n / 100;
+  if (d.u === 's') return /ms\s*$/.test(s) ? n / 1000 : n;
+  if (d.u === 'Hz') return /k(hz)?\s*$/.test(s) ? n * 1000 : n;
+  return n;
+}
+function coerce(d, v) {
+  v = clamp(+v, d.min, d.max);
+  if (d.t === 'int' || d.t === 'enum') return Math.round(v);
+  if (d.t === 'bool') return v >= 0.5 ? 1 : 0;
+  if (d.t === 'log') return +v.toPrecision(3);
+  const step = Math.pow(10, Math.floor(Math.log10((d.max - d.min) / 200)));
+  return +(Math.round(v / step) * step).toFixed(6);
+}
+const isLog = d => d.t === 'log' && d.min > 0;
+const toPos = (d, v) => isLog(d) ? 1000 * Math.log(v / d.min) / Math.log(d.max / d.min) : 1000 * (v - d.min) / (d.max - d.min);
+const fromPos = (d, p) => coerce(d, isLog(d) ? d.min * Math.pow(d.max / d.min, p / 1000) : d.min + (d.max - d.min) * p / 1000);
+
+// ----------------------------------------------------------------------- UI bookkeeping (from the Studio)
+const rows = {}, permRows = {};
+let live = [];
+function reg(id, fn, perm) { const m = perm ? permRows : rows; (m[id] || (m[id] = [])).push(fn); fn(); }
+function syncRows(id) { for (const m of [rows, permRows]) { const a = m[id]; if (a) for (const f of a) f(); } }
+function syncAll() { for (const id in rows) syncRows(id); for (const id in permRows) syncRows(id); }
+const st = { tab: 'map', compact: false, query: '', onlyChanged: false, theme: null, ab: 'A', slots: { A: null, B: null }, saved: [], name: '' };
+
+// =====================================================================================================================
+// The link: Web Serial to the ESP32, or the demo
+// =====================================================================================================================
+const link = { mode: 'none', port: null, writer: null, reader: null, demo: null, rxCount: 0, lastRx: 0, ws: null, wantDesk: true };
+const pendingSet = new Map(), pendingIn = new Map();
+const touched = {};                     // id -> time of the last local change (incoming values don't fight the slider)
+function sendLine(line) {
+  if (link.mode === 'desk' && link.ws) {
+    // the app keeps its palettes itself: the device's own save slot means nothing here
+    if (/^(save|load|forget|reboot)\b/.test(line)) { toast('In Desktop Pests, name the sound and press Save to Desktop Pests'); return; }
+    try { link.ws.send(line); } catch (e) { /* closing */ }
+    return;
+  }
+  if (link.mode === 'serial' && link.writer) { link.writer.write(new TextEncoder().encode(line + '\n')).catch(() => {}); }
+  else if (link.mode === 'demo' && link.demo) link.demo.exec(line);
+}
+function flushPending() {
+  for (const [id, v] of pendingSet) sendLine('set ' + id + ' ' + num(v));
+  pendingSet.clear();
+  for (const [n, v] of pendingIn) sendLine('in ' + n + ' ' + v.toFixed(3));
+  pendingIn.clear();
+}
+setInterval(flushPending, 40);
+
+// Ask the device for everything the panel shows (on connect, and again whenever the firmware reboots).
+function handshake() { sendLine(''); sendLine('stream on'); sendLine('info'); sendLine('params'); sendLine('palettes'); sendLine('routes'); sendLine('values'); }
+let lastPort = null;                    // the port to reopen by itself if it disappears and comes back
+
+// ----------------------------------------------------------------------- Desktop Pests (the app, on this computer)
+// The app listens on 127.0.0.1:47800 while Sound studio is on in the Pest Den, and answers only a page it opened. This page keeps knocking every few
+// seconds, so it connects by itself whenever the app is ready.
+const DESK_URL = 'ws://127.0.0.1:47800';
+// the app fills this in when it opens this page (Pest Den: Open the sound studio): any other page can't use the link
+const DESK_TOKEN = '__DESK_TOKEN__';
+const desk = { list: [], listIn: null, file: '', pick: null };
+function connectDesk(loud) {
+  if (link.mode === 'desk' || link.mode === 'serial' || (link.ws && link.ws.readyState === 0)) return;
+  let ws;
+  try { ws = new WebSocket(DESK_URL); } catch (e) { return; }
+  link.ws = ws;
+  let buf = '';
+  ws.onopen = () => {
+    if (link.ws !== ws) { ws.close(); return; }
+    stopDemo();
+    link.mode = 'desk';
+    M.palettes = []; palIn = null;
+    logLine('connected to Desktop Pests', 'me');
+    updateLink();
+    sendLine('desk hello ' + DESK_TOKEN);
+    handshake();
+    sendLine('desk list');
+  };
+  ws.onmessage = ev => {
+    buf += typeof ev.data === 'string' ? ev.data : '';
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { const ln = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); onLine(ln); }
+  };
+  ws.onclose = () => {
+    if (link.ws !== ws) return;
+    link.ws = null;
+    if (link.mode === 'desk') {
+      link.mode = 'none';
+      logLine('Desktop Pests closed the connection (Sound studio switched off, or the app quit)', 'err');
+      startDemo();
+    } else if (loud) toast('Desktop Pests is not listening. Turn on Sound studio in the Pest Den (Music, Voices).');
+  };
+}
+function disconnectDesk() {
+  link.wantDesk = false;
+  const ws = link.ws; link.ws = null;
+  if (link.mode === 'desk') link.mode = 'none';
+  try { if (ws) ws.close(); } catch (e) { /* closing anyway */ }
+  logLine('disconnected from Desktop Pests', 'err');
+  startDemo();
+}
+setInterval(() => { if (link.wantDesk && link.mode !== 'desk' && link.mode !== 'serial') connectDesk(false); }, 3000);
+function onDeskLine(ln) {
+  if (ln === '@D end') { desk.list = desk.listIn || []; desk.listIn = null; fillDesk(); return; }
+  if (ln.startsWith('@D file ')) { desk.file = ln.slice(8); return; }
+  try { (desk.listIn || (desk.listIn = [])).push(JSON.parse(ln.slice(3))); } catch (e) { /* ignore */ }
+}
+function fillDesk() {
+  const sel = $('#deskSel'), keep = sel.value;
+  sel.replaceChildren(...desk.list.map(p => h('option', { value: String(p.i) }, p.name + (p.n ? '  (' + p.n + ' changes)' : ''))));
+  const picked = desk.pick && desk.list.find(p => p.name.toLowerCase() === desk.pick.toLowerCase());
+  if (picked) sel.value = String(picked.i);
+  else if (keep !== '' && desk.list.some(p => String(p.i) === keep)) sel.value = keep;
+  desk.pick = null;
+  $('#deskFile').textContent = desk.file.startsWith('(') ? 'Saved palettes: none yet. The app plays the ones it ships.' : 'Saved in ' + desk.file;
+  $('#deskRevert').hidden = desk.file.startsWith('(');
+}
+function deskName() { const p = desk.list.find(p => String(p.i) === $('#deskSel').value); return p ? p.name : null; }
+async function connectSerial() {
+  if (!('serial' in navigator)) { toast('This browser has no Web Serial. Use Chrome or Edge on a computer.'); return; }
+  let port;
+  try { port = await navigator.serial.requestPort(); }
+  catch (e) { return; }                 // chooser closed
+  await openPort(port, true);
+}
+async function openPort(port, loud) {
+  try {
+    try { await port.open({ baudRate: 115200 }); }
+    catch (e) {
+      if (e.name !== 'InvalidStateError') throw e;
+      // "already open": a connection from earlier in this tab never closed. Close it and try once more.
+      try { await port.close(); } catch (e2) { /* it may be half-closed */ }
+      await port.open({ baudRate: 115200 });
+    }
+    // DTR and RTS equal: the DevKit's auto-reset circuit leaves the board running (no reset, no boot mode).
+    try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* not all adapters */ }
+    stopDemo();
+    link.port = port; link.writer = port.writable.getWriter(); link.mode = 'serial';
+    lastPort = port;
+    logLine('connected', 'me');
+    updateLink();
+    link.readDone = readLoop(port);
+    link.heard = false; link.silent = false;
+    setTimeout(handshake, 250);
+    setTimeout(() => checkAnswer(port), 4000);
+    return true;
+  } catch (e) {
+    if (!loud) return false;
+    if (e.name === 'NetworkError') toast('The port is busy. Close the Arduino Serial Monitor (in IDE 2, close its tab or the IDE) and any other tab with this panel, then Connect again. Still stuck: unplug the USB cable and plug it back in.');
+    else toast('Could not open the port: ' + e.message);
+    logLine('could not open the port: ' + e.message, 'err');
+    return false;
+  }
+}
+async function readLoop(port) {
+  let buf = '';
+  const dec = new TextDecoder();
+  // port.readable is replaced after a non-fatal error (framing, break, overrun: e.g. the ESP32's boot message at
+  // 74880 baud after a reset), so keep reading; it becomes null only when the port is really gone.
+  while (port.readable && link.port === port) {
+    const reader = port.readable.getReader();
+    link.reader = reader;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) { const ln = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); onLine(ln); }
+        if (buf.length > 20000) buf = '';
+      }
+    } catch (e) {
+      if (link.port === port) logLine('serial: ' + e.message + ' (still connected)', 'dim');
+      buf = '';
+    } finally { reader.releaseLock(); }
+  }
+  link.reader = null;
+  if (link.port === port) disconnect(true);
+}
+async function disconnect(lost) {
+  const port = link.port, writer = link.writer, reader = link.reader, done = link.readDone;
+  link.mode = 'none'; link.port = null; link.writer = null;
+  try { if (reader) await reader.cancel(); } catch (e) { /* closing anyway */ }
+  try { if (done) await done; } catch (e) { /* closing anyway */ }      // the reader has let go of the port
+  if (writer) {
+    try { await writer.close(); } catch (e) { /* closing anyway */ }
+    try { writer.releaseLock(); } catch (e) { /* closing anyway */ }   // close() alone keeps the lock: port.close() would then fail
+  }
+  try { if (port) await port.close(); } catch (e) { logLine('port did not close cleanly: ' + e.message, 'dim'); }
+  link.reader = null; link.readDone = null;
+  if (!lost) lastPort = null;           // you pressed Disconnect: don't reconnect by itself
+  logLine(lost ? 'connection lost - it reconnects by itself when the board comes back' : 'disconnected', 'err');
+  updateLink();
+}
+// The port opening only means a USB device is there. AMELIA proves it is listening by answering the handshake.
+function checkAnswer(port) {
+  if (link.port !== port || link.heard) return;
+  link.silent = true;
+  logLine('the port is open, but AMELIA is not answering', 'err');
+  updateLink();
+}
+function retryAnswer() {
+  const port = link.port;
+  if (!port) return;
+  link.silent = false; updateLink();
+  handshake();
+  setTimeout(() => checkAnswer(port), 3000);
+}
+function startDemo() {
+  if (link.mode === 'serial') return;
+  link.demo = new Demo(onLine);
+  link.mode = 'demo';
+  sendLine('stream on'); sendLine('info'); sendLine('params'); sendLine('palettes'); sendLine('routes'); sendLine('values');
+  updateLink();
+}
+function stopDemo() { if (link.demo) { link.demo.stop(); link.demo = null; } if (link.mode === 'demo') link.mode = 'none'; }
+
+// ----------------------------------------------------------------------- incoming lines
+let defsIn = null, status = null, palIn = null;
+const routeTouched = {};
+let routesRaf = 0;
+function afterRoutesSoon() { if (!routesRaf) routesRaf = requestAnimationFrame(() => { routesRaf = 0; afterRoutes(); }); }
+const notes = [], events = [], hist = { load: [], heap: [] };
+let lastT = 0;
+function onLine(ln) {
+  link.rxCount++; link.lastRx = performance.now();
+  if (link.mode === 'serial' && !link.heard && ln.startsWith('@')) {   // AMELIA answered
+    link.heard = true;
+    if (link.silent) { link.silent = false; updateLink(); handshake(); }
+  }
+  if (ln.startsWith('@D ')) { onDeskLine(ln); return; }
+  if (link.mode === 'desk' && /^(ok (saved|deleted|back to)|\? (desk|no palette|that's))/.test(ln)) toast(ln.replace(/^ok /, '').replace(/ -> .*/, ''));
+  if (ln.startsWith('@S ')) { try { onStatus(JSON.parse(ln.slice(3))); } catch (e) { /* partial line after connect */ } return; }
+  if (ln.startsWith('@V ')) { try { onValues(JSON.parse(ln.slice(3))); } catch (e) { /* ignore */ } return; }
+  if (ln.startsWith('@P ')) {
+    if (ln === '@P end') { if (defsIn && defsIn.length) { loadDefs(defsIn); renderView(); } defsIn = null; return; }
+    try { (defsIn || (defsIn = [])).push(JSON.parse(ln.slice(3))); } catch (e) { /* ignore */ }
+    return;
+  }
+  if (ln.startsWith('@R ')) {
+    if (ln === '@R end') { afterRoutesSoon(); return; }
+    const p = parseRoute(ln.slice(3));
+    // a route being dragged here wins over the device's echo of an older value
+    if (p && !(routeTouched[p.slot] > performance.now() - 700)) { M.routes[p.slot] = p.r; afterRoutesSoon(); }
+    return;
+  }
+  if (ln.startsWith('@L ')) {
+    if (ln === '@L end') { palIn = null; fillPalettes(); if (st.tab === 'sounds') renderView(); return; }
+    if (ln.startsWith('@L owned ')) { M.owned = ln.slice(9).split(','); return; }
+    try { const o = JSON.parse(ln.slice(3)); if (!palIn) { palIn = []; M.palettes = palIn; } palIn[o.i] = o; } catch (e) { /* ignore */ }
+    return;
+  }
+  if (ln.startsWith('@I ')) { try { M.info = JSON.parse(ln.slice(3)); fillPalettes(); } catch (e) { /* ignore */ } return; }
+  if (/^# AmbientAMY .* on AMY/.test(ln) && link.mode === 'serial') { logLine('the board restarted (power dip?)', 'err'); toast('The ESP32 restarted'); setTimeout(handshake, 2500); }
+  if (ln.startsWith('# auto: ')) { events.unshift({ t: status ? status.t : 0, txt: ln.slice(8) }); if (events.length > 60) events.pop(); }
+  // "name = value" is the device confirming a slider move: only worth showing when you typed the command
+  if (/^\S+ = \S+$/.test(ln) && performance.now() - lastTyped > 1500) return;
+  if (/^\s+\(route \d+ drives/.test(ln) && performance.now() - lastTyped > 1500) return;
+  logLine(ln, ln.startsWith('#') ? 'ev' : ln.startsWith('?') ? 'err' : '');
+}
+let lastTyped = -1e9;
+function onValues(v) {
+  const now = performance.now();
+  M.defs.forEach((d, i) => {
+    if (v.b && i < v.b.length && !(touched[d.id] > now - 1500) && M.base[d.id] !== v.b[i]) { M.base[d.id] = v.b[i]; syncRows(d.id); }
+    if (v.l && i < v.l.length && M.live[d.id] !== v.l[i]) { M.live[d.id] = v.l[i]; if (routedBy(d.id) >= 0) syncRows(d.id); }
+  });
+  afterChange();
+}
+function onStatus(s) {
+  if (s.t < lastT - 1000) { notes.length = 0; hist.load.length = 0; hist.heap.length = 0; }
+  lastT = s.t;
+  status = s;
+  hist.load.push(s.load); hist.heap.push(s.heap);
+  if (hist.load.length > 240) { hist.load.shift(); hist.heap.shift(); }
+  for (const e of s.n || []) {
+    const [t, part, note, vel, len] = e;
+    if (vel > 0) notes.push({ part: part, note: note, t0: t, t1: len ? t + len : null, v: vel / 127 });
+    else for (let i = notes.length - 1; i >= 0; i--) if (notes[i].part === part && notes[i].note === note && notes[i].t1 === null) { notes[i].t1 = t; break; }
+  }
+  const cut = s.t - 45000;
+  while (notes.length && (notes[0].t1 !== null ? notes[0].t1 : notes[0].t0 + 60000) < cut) notes.shift();
+  if (notes.length > 600) notes.splice(0, notes.length - 600);
+}
+function afterRoutes() { for (const d of M.defs) syncRows(d.id); syncRows('@routes'); afterChange(); }
+
+// ----------------------------------------------------------------------- changing things
+function setParam(id, v, opts) {
+  const d = M.by[id];
+  if (!d) return;
+  v = coerce(d, v);
+  touched[id] = performance.now();
+  if (M.base[id] === v) { syncRows(id); return; }
+  M.base[id] = v;
+  if (routedBy(id) < 0) M.live[id] = v;
+  pendingSet.set(id, v);
+  syncRows(id);
+  afterChange();
+  if (!(opts && opts.quiet)) scheduleSave();
+}
+function resetParam(id) { setParam(id, M.by[id].def); }
+function resetMany(ids) { for (const id of ids) if (isChanged(id)) resetParam(id); }
+let routeT = {};
+function setRoute(i, r, now) {
+  M.routes[i] = r;
+  routeTouched[i] = performance.now();
+  clearTimeout(routeT[i]);
+  const go = () => sendLine(routeLine(i, M.routes[i]));
+  if (now) go(); else routeT[i] = setTimeout(go, 120);
+  afterRoutes(); scheduleSave();
+}
+function settingsText() {
+  const L = [];
+  for (const d of M.defs) if (isChanged(d.id)) L.push('set ' + d.id + ' ' + num(M.base[d.id]));
+  if (routesChanged()) M.routes.forEach((r, i) => L.push(routeLine(i, r)));
+  return L.join('\n');
+}
+function applyText(text, quiet) {
+  // the same lines the firmware saves: start from the defaults, then apply each one
+  flushPending();
+  sendLine('defaults');
+  for (const d of M.defs) { M.base[d.id] = d.def; M.live[d.id] = d.def; }
+  M.routes = M.defRoutes.map(r => Object.assign({}, r));
+  let n = 0;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const ln = raw.trim();
+    if (!ln || ln[0] === '#') continue;
+    let m = ln.match(/^set\s+(\S+)\s+(\S+)/) || ln.match(/^(\S+)=(\S+)$/);
+    if (m && M.by[m[1]]) { const v = coerce(M.by[m[1]], +m[2]); M.base[m[1]] = v; M.live[m[1]] = v; sendLine('set ' + m[1] + ' ' + num(v)); n++; continue; }
+    const p = ln.startsWith('route') ? parseRoute(ln) : null;
+    if (p) { M.routes[p.slot] = p.r; sendLine(routeLine(p.slot, p.r)); n++; continue; }
+    sendLine(ln); n++;
+  }
+  syncAll(); afterRoutes();
+  if (!quiet) scheduleSave();
+  return n;
+}
+let saveT = 0;
+function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(saveLocal, 500); }
+function saveLocal() { return lsSet('amyPanel.v1', JSON.stringify({ text: settingsText(), theme: st.theme, compact: st.compact, tab: st.tab, ab: st.ab, slots: st.slots, saved: st.saved, name: st.name })); }
+let badgeRaf = 0;
+function afterChange() { if (badgeRaf) return; badgeRaf = requestAnimationFrame(() => { badgeRaf = 0; updateBadges(); }); }
+</script>
+<script>
+'use strict';
+// =====================================================================================================================
+// The demo device: a small JS model of the firmware (conductor, drift, routes, console) that speaks the same lines.
+// It makes no sound. Its job is to let the panel be explored and checked without the ESP32.
+// =====================================================================================================================
+class Demo {
+  constructor(emit) {
+    this.emit = l => setTimeout(() => emit(l), 0);
+    this.P = {}; for (const d of EMB.params) this.P[d.id] = d.def;
+    this.defs = EMB.params; this.by = {}; for (const d of this.defs) this.by[d.id] = d;
+    this.routes = M.defRoutes.map(r => Object.assign({}, r));
+    this.inp = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+    this.t0 = performance.now();
+    this.seed = 4242; this.s = 4242 * 2654435761 >>> 0;
+    this.drift = [0, 1, 2, 3].map(i => { const v = 0.2 + 0.6 * this.rnd(); return { v: v, mid: v, tgt: v, hold: 5 + 15 * this.rnd(), rate: [0.8, 1, 0.6, 0.5][i] }; });
+    this.breath = this.rnd();
+    this.root = this.P.key; this.mode = this.P.mode; this.chord = -1; this.pad = []; this.step = 0; this.next = 1500;
+    this.arpPos = 0; this.arpDir = 1; this.pool = [];
+    this.out = []; this.ev = 'start'; this.evT = 0; this.nextEv = 1000 * this.P['auto.every'];
+    this.rest = -1; this.restUntil = 0; this.gain = [0, 0, 0, 0, 0, 0, 0]; this.stream = false; this.bar = 0; this.prog = null; this.bassName = '';
+    this.lastS = 0; this.lastV = 0; this.lastTick = 0; this.live = {};
+    this.timer = setInterval(() => this.tick(), 30);
+    this.emit('# demo: a silent simulation of the firmware (connect the ESP32 to hear it)');
+  }
+  stop() { clearInterval(this.timer); }
+  now() { return Math.round(performance.now() - this.t0); }
+  rnd() { let x = this.s; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; this.s = x; return (x >>> 8) / 16777216; }
+  L(id) { return this.live[id] !== undefined ? this.live[id] : this.P[id]; }
+  src(name) { const i = SOURCES.indexOf(name); if (i < 0) return 0; if (i < 4) return this.drift[i].v; if (i === 4) return 0.5 - 0.5 * Math.cos(2 * Math.PI * this.breath); return this.inp[i - 5]; }
+  applyRoutes() {
+    this.live = Object.assign({}, this.P);
+    for (const r of this.routes) {
+      if (r.src === 'off' || !this.by[r.dest]) continue;
+      const d = this.by[r.dest], x = this.src(r.src);
+      let v = d.t === 'log' && r.lo > 0 && r.hi > 0 ? r.lo * Math.pow(r.hi / r.lo, x) : r.lo + (r.hi - r.lo) * x;
+      v = clamp(v, d.min, d.max); if (d.t === 'int' || d.t === 'enum') v = Math.round(v);
+      this.live[r.dest] = v;
+    }
+  }
+  scale(deg) { const o = Math.floor(deg / 7), d = deg - o * 7; return o * 12 + MODES[this.mode][d]; }
+  reg(m) { return m + this.root - (this.root > 6 ? 12 : 0); }
+  note(part, n, v, len, dl) { this.out.push([this.now() + (dl || 0), part, n, Math.round(v * 127), Math.round(len || 0)]); }
+  newChord() {
+    this.root = Math.round(this.L('key')) % 12; this.mode = Math.round(this.L('mode')) % 6;
+    for (const n of this.pad) this.note(1, n, 0, 0);
+    let tot = 0; for (let i = 0; i < 7; i++) tot += this.L(['cw.I', 'cw.ii', 'cw.iii', 'cw.IV', 'cw.V', 'cw.vi', 'cw.vii'][i]);
+    let r = Math.floor(this.rnd() * Math.max(1, tot)); this.chord = 0;
+    for (let i = 0; i < 7; i++) { r -= this.L(['cw.I', 'cw.ii', 'cw.iii', 'cw.IV', 'cw.V', 'cw.vi', 'cw.vii'][i]); if (r < 0) { this.chord = i; break; } }
+    const k = this.rnd() < this.L('pad.four') ? 4 : 3;
+    this.pad = [];
+    for (let i = 0; i < k; i++) { const n = this.L('pad.base') + this.root + this.scale(this.chord + [0, 2, 4, 6][i]); this.pad.push(n); if (this.L('pad.on') >= 0.5) this.note(1, n, 0.7, 0); }
+    this.pool = []; for (let o = 0; o < this.L('arp.oct'); o++) for (const c of [0, 2, 4]) this.pool.push((this.chord + c) % 7 + 7 * o);
+    this.pool.sort((a, b) => a - b);
+  }
+  bpm() { const st = this.L('style'), all = this.L('tempo.all') || 1; return all * (st ? this.L('beat.tempo') * (1 + ([0, 0, 0.067, 0.04, 0.06, 0.03, 0.025][st] || 0) * (2 * this.L('energy') - 1)) : this.L('tempo')); }
+  beatStep() {   // a sketch of the firmware's beat styles: enough to watch, not to hear
+    const st = this.L('style'), s = this.step % 16, stepMs = 15000 / this.bpm(), e = this.L('energy');
+    if (s === 0) {
+      if (!this.prog || ++this.bar >= 8) { this.bar = 0; const k = Math.min(st, 6) - 1;
+        this.prog = [[0, 4, 5, 3], [0, 5, 3, 4], [0, 0, 1, 0], [0, 5, 6, 0], [0, 5, 2, 6], [1, 4, 0, 0]][k];
+        this.bassName = [['eighths', 'walk', 'gallop'], ['march', 'oom-pah', 'quest'], ['stomp', 'pulse', 'grind'], ['toll', 'ostinato', 'battle'], ['growl', 'talk', 'chop'], ['lazy', 'knock', 'stroll']][k][Math.floor(this.rnd() * 3)];
+        this.root = Math.round(this.L('key')) % 12;
+        this.mode = [0, [0, 1, 2, 1, 4, 5], [1, 1, 2, 3, 4, 4], [0, 0, 1, 1, 1, 0], [0, 1, 2, 3, 1, 2], [0, 1, 2, 2, 1, 5], [1, 1, 2, 4, 4, 5]][Math.min(st, 6)][Math.round(this.L('mode')) % 6]; }
+      this.chord = this.prog[this.bar % 4];
+      for (const n of this.pad) this.note(1, n, 0, 0);
+      this.pad = [0, 2, 4].map(k => this.L('pad.base') + this.root + this.scale(this.chord + k));
+      if (this.L('pad.on') >= 0.5) for (const n of this.pad) this.note(1, n, 0.6, 0);
+      this.pool = [0, 2, 4, 7, 9, 11].map(k => this.chord + k);
+    }
+    if (this.L('bass.on') >= 0.5 && (s % (e > 0.6 ? 1 : 2) === 0)) this.note(5, 48 + ((this.root + this.scale(this.chord)) % 12) + (s % 8 === 6 ? 7 : 0), s % 4 ? 0.7 : 1, stepMs * 0.8);
+    const div = st === 2 ? 1 : 2;
+    if (s % div === 0 && this.L('arp.on') >= 0.5 && this.rnd() < this.L('arp.dens')) this.note(2, this.reg(this.L('arp.base')) + this.scale(this.pool[Math.floor(this.rnd() * this.pool.length)]), 0.7, stepMs * div * 0.8);
+    if (st === 2 && this.L('bell.on') >= 0.5 && s % 4 === 0 && this.rnd() < 0.7) this.note(3, this.reg(72) + this.scale(this.chord + [0, 2, 4][Math.floor(this.rnd() * 3)]), 0.8, stepMs * 3);
+    if (this.L('drums.on') >= 0.5) { if (s % (st === 2 ? 8 : 4) === 0) this.note(6, 39, 1, 120); if (s === 4 || s === 12) this.note(6, 45, 0.9, 120); }
+    this.step++;
+    this.next += stepMs;
+  }
+  doStep() {
+    if (this.L('style') > 0) { this.beatStep(); return; }
+    this.prog = null; this.bassName = '';
+    const stepMs = 15000 / this.bpm(), div = [1, 2, 3, 4, 6, 8][this.L('arp.rate')];
+    if (this.step % this.L('chord.len') === 0 || this.rechord) { this.newChord(); this.rechord = false; }
+    if (this.step % div === 0 && this.L('arp.on') >= 0.5 && this.rnd() < this.L('arp.dens')) {
+      const n = this.pool.length, d = this.L('arp.dir');
+      if (d === 0) this.arpPos = (this.arpPos + 1) % n; else if (d === 1) this.arpPos = (this.arpPos + n - 1) % n;
+      else if (d === 2) { this.arpPos += this.arpDir; if (this.arpPos >= n - 1) { this.arpPos = n - 1; this.arpDir = -1; } else if (this.arpPos <= 0) { this.arpPos = 0; this.arpDir = 1; } }
+      else this.arpPos = Math.floor(this.rnd() * n);
+      const note = this.reg(this.L('arp.base')) + this.scale(this.pool[this.arpPos]);
+      const v = 0.5 + 0.4 * this.rnd(), len = stepMs * div * this.L('arp.len');
+      this.note(2, note, v, len);
+      this.echo(2, note, v, len, stepMs);
+    }
+    if (this.L('bell.on') >= 0.5 && this.rnd() < this.L('bell.dens')) {
+      const note = this.reg(this.L('bell.base')) + this.scale(Math.floor(this.rnd() * this.L('bell.span')));
+      const v = 0.45 + 0.4 * this.rnd();
+      this.note(3, note, v, this.L('bell.decay') * 1000);
+      this.echo(3, note, v, this.L('bell.decay') * 1000, stepMs);
+    }
+    this.step++;
+    this.next += stepMs;
+  }
+  echo(part, n, v, len, stepMs) {
+    const which = this.L('echo.parts'), lvl = this.L('echo.lvl');
+    if (lvl <= 0 || (part === 2 && which === 1) || (part === 3 && which === 0)) return;
+    const gap = stepMs * this.L('echo.steps');
+    v *= lvl;
+    for (let k = 1; k <= 4 && v >= 0.06; k++) { this.note(part, n, v, Math.min(len, gap * 0.95), gap * k); v *= this.L('echo.fb'); }
+  }
+  event() {
+    const kinds = ['chord'];
+    if (this.P['auto.keys']) kinds.push('key');
+    if (this.P['auto.sounds']) kinds.push('sound');
+    if (this.P['auto.thin'] && this.rest < 0) kinds.push('rest');
+    kinds.push('flurry');
+    const k = kinds[Math.floor(this.rnd() * kinds.length)];
+    let txt = 'new chord';
+    if (k === 'chord') this.rechord = true;
+    if (k === 'key') {
+      const r = this.rnd();
+      if (r < 0.5) this.P.key = (this.P.key + (r < 0.25 ? 7 : 5)) % 12; else { let m = this.P.mode + (r < 0.75 ? 1 : -1); if (m < 0) m = 1; if (m > 5) m = 4; this.P.mode = m; }
+      txt = 'key ' + NOTE[this.P.key] + ' ' + MODE[this.P.mode];
+    }
+    if (k === 'sound') {
+      const ids = ['drone.snd', 'pad.snd', 'arp.snd', 'bell.snd', 'air.snd'], id = ids[Math.floor(this.rnd() * 5)], d = this.by[id];
+      this.P[id] = (this.P[id] + 1 + Math.floor(this.rnd() * d.max)) % (d.max + 1);
+      txt = id.split('.')[0] + ' sound ' + d.opts.split('|')[this.P[id]];
+    }
+    if (k === 'rest') { const p = [2, 3, 1][Math.floor(this.rnd() * 3)]; this.P[PARTS[p].k + '.on'] = 0; this.rest = p; this.restUntil = this.now() + 25000 + 55000 * this.rnd(); txt = PARTS[p].k + ' rests'; }
+    if (k === 'flurry') { let t = 0; for (let i = 0; i < 4; i++) { this.note(3, this.reg(this.L('bell.base')) + this.scale(Math.floor(this.rnd() * 9)), 0.6, 2000, t); t += 200 + 300 * this.rnd(); } txt = 'bell flurry'; }
+    this.setEv(txt);
+  }
+  setEv(t) { this.ev = t; this.evT = this.now(); this.emit('# auto: ' + t); }
+  tick() {
+    const now = this.now(), dt = Math.min(0.5, (now - this.lastTick) / 1000); this.lastTick = now;
+    const sp = this.P['drift.speed'];
+    for (const d of this.drift) {
+      const r = sp * d.rate;
+      d.hold -= dt * r;
+      if (d.hold <= 0) { let t = d.tgt + (this.rnd() < 0.25 ? 1.6 : 0.7) * (this.rnd() - 0.5); if (t < 0) t = -t; if (t > 1) t = 2 - t; d.tgt = clamp01(t); d.hold = 12 + 28 * this.rnd(); }
+      const k = 1 - Math.exp(-dt * r / 9); d.mid += k * (d.tgt - d.mid); d.v += k * (d.mid - d.v);
+    }
+    this.breath = (this.breath + dt / this.P.breath) % 1;
+    this.applyRoutes();
+    if (Math.round(this.L('key')) % 12 !== this.root || Math.round(this.L('mode')) % 6 !== this.mode) this.rechord = true;
+    if (this.rest >= 0) { if (this.P[PARTS[this.rest].k + '.on']) this.rest = -1; else if (now > this.restUntil) { this.P[PARTS[this.rest].k + '.on'] = 1; this.setEv(PARTS[this.rest].k + ' back'); this.rest = -1; } }
+    if (this.P['auto.on']) { if (now > this.nextEv) { this.event(); this.nextEv = now + 1000 * this.P['auto.every'] * (0.5 + this.rnd()); } } else this.nextEv = now + 1000 * this.P['auto.every'];
+    let g = 0; while (now >= this.next && g++ < 4) this.doStep();
+    for (let p = 0; p < PARTS.length; p++) { const tg = this.L(PARTS[p].k + '.on') >= 0.5 ? this.L(PARTS[p].k + '.lvl') : 0; this.gain[p] += (1 - Math.exp(-dt / 1.2)) * (tg - this.gain[p]); }
+    if (!this.stream) return;
+    if (now - this.lastS >= 250) { this.lastS = now; this.status(); }
+    if (now - this.lastV >= 1000) { this.lastV = now; this.values(); }
+  }
+  status() {
+    const n = this.out.filter(e => e[0] <= this.now() + 4000).slice(0, 40);
+    this.out = this.out.filter(e => n.indexOf(e) < 0);
+    const lvl = 20 * Math.log10(0.12 * (0.6 + 0.4 * this.drift[2].v) + 1e-6);
+    this.emit('@S ' + JSON.stringify({
+      t: this.now(), key: this.root, mode: this.mode, chord: this.chord, bpm: this.bpm(), step: this.step, pad: this.pad,
+      style: this.L('style'), bar: this.L('style') ? this.bar : -1, bass: this.bassName,
+      drone: 48 + this.root > 54 ? 36 + this.root : 48 + this.root, load: 0.32 + 0.08 * Math.sin(this.now() / 7000) + 0.05 * this.drift[1].v, heap: 63, heapMin: 58,
+      peak: lvl + 9 + 3 * this.rnd(), rms: lvl, src: SOURCES.map(s => +this.src(s).toFixed(3)), gain: this.gain.map(x => +x.toFixed(3)),
+      ev: this.ev, evAge: Math.round((this.now() - this.evT) / 1000), next: Math.round((this.nextEv - this.now()) / 1000), rest: this.rest, lite: 0, echo: -2, msgs: 0, n: n,
+    }));
+  }
+  values() { this.emit('@V ' + JSON.stringify({ b: this.defs.map(d => this.P[d.id]), l: this.defs.map(d => this.L(d.id)) })); }
+  exec(line) {
+    const w = line.trim().split(/\s+/), c = (w[0] || '').toLowerCase();
+    const say = s => this.emit(s);
+    if (!c) return;
+    if (c === 'stream') { this.stream = w[1] !== 'off'; if (this.stream) { this.values(); this.status(); } return; }
+    if (c === 'info') { say('@I ' + JSON.stringify(EMB.info)); return; }
+    if (c === 'params') { for (const d of EMB.params) say('@P ' + JSON.stringify(d)); say('@P end'); return; }
+    if (c === 'values') { this.values(); return; }
+    if (c === 'routes') { this.routes.forEach((r, i) => say('@R ' + routeLine(i, r))); say('@R end'); return; }
+    if (c === 'set' && this.by[w[1]]) { const d = this.by[w[1]]; let v = +w[2];
+      if (isNaN(v) && d.t === 'enum') { v = d.opts.split('|').findIndex(o => o.toLowerCase() === String(w[2]).toLowerCase()); if (v < 0) { say('? \'' + w[2] + '\' is not a choice for ' + w[1]); return; } }
+      if (isNaN(v)) { say('? set NAME VALUE'); return; } v = clamp(v, d.min, d.max); if (d.t !== 'num' && d.t !== 'log') v = Math.round(v); this.P[w[1]] = v; say(w[1] + ' = ' + num(v)); return; }
+    if (c === 'route') { const p = parseRoute(line); if (p) { this.routes[p.slot] = p.r; say('@R ' + routeLine(p.slot, p.r)); } return; }
+    if (c === 'in') { this.inp[+w[1] - 1] = clamp01(+w[2]); return; }
+    if (c === 'chord') { this.rechord = true; say('ok chord'); return; }
+    if (c === 'bell') { this.note(3, this.reg(this.P['bell.base']) + this.scale(Math.floor(this.rnd() * 9)), 0.95, 2500); say('ok bell'); return; }
+    if (c === 'next') { this.event(); this.nextEv = this.now() + 1000 * this.P['auto.every']; say('ok next: ' + this.ev); return; }
+    if (c === 'palette') {
+      const p = (EMB.palettes || [])[+w[1]];
+      if (!p) { say('? palette N'); return; }
+      for (const id of EMB.owned || []) if (this.by[id]) this.P[id] = this.by[id].def;
+      const o = parsePalSet(p.set); for (const id in o) if (this.by[id]) this.P[id] = o[id];
+      this.prog = null; this.bar = 0;
+      this.setEv('palette ' + p.name); say('ok palette ' + p.name); return;
+    }
+    if (c === 'palettes') { (EMB.palettes || []).forEach(p => say('@L ' + JSON.stringify(p))); say('@L owned ' + (EMB.owned || []).join(',')); say('@L end'); return; }
+    if (c === 'newpiece' || c === 'restart') { this.rechord = true; this.step = 0; this.setEv(c === 'restart' ? 'restart' : 'new piece'); say('ok ' + c); return; }
+    if (c === 'defaults') { for (const d of this.defs) this.P[d.id] = d.def; this.routes = M.defRoutes.map(r => Object.assign({}, r)); say('ok every setting back to default (not saved yet: \'save\' keeps it)'); return; }
+    if (c === 'save') { say('# saved settings (demo: nothing is stored)'); say('ok saved'); return; }
+    if (c === 'load') { say('? nothing saved'); return; }
+    if (c === 'panic') { say('ok panic'); return; }
+    if (c === 'status') { say(NOTE[this.root] + ' ' + MODE[this.mode] + ', chord ' + ROMANS[this.chord] + ', ' + this.L('tempo').toFixed(1) + ' BPM (demo)'); return; }
+    if (c === 'mem') { say('heap free 63 KB, largest block 60 KB (demo figures - connect the ESP32 for real ones)'); return; }
+    if (c === 'amy') { say('ok amy ' + w.slice(1).join(' ') + '   (demo: nothing to play it)'); return; }
+    if (c === 'help') { say('demo device: set get route in chord bell next palette newpiece restart defaults save status mem amy (connect the ESP32 for the full console)'); return; }
+    if (this.by[c] && w[1] !== undefined) { this.exec('set ' + c + ' ' + w[1]); return; }
+    if (c === 'get' && this.by[w[1]]) { say(w[1] + ' ' + num(this.P[w[1]])); return; }
+    say('? unknown command \'' + c + '\' (demo)');
+  }
+}
+</script>
+<script>
+'use strict';
+// =====================================================================================================================
+// Views
+// =====================================================================================================================
+const TABS = [
+  { id: 'map', label: 'Map' }, { id: 'mix', label: 'Mix' }, { id: 'sounds', label: 'Sounds' }, { id: 'music', label: 'Music' },
+  { id: 'space', label: 'Space' }, { id: 'mapping', label: 'Mapping' }, { id: 'inputs', label: 'Inputs' }, { id: 'auto', label: 'Autoplay' },
+  { id: 'console', label: 'Console' }, { id: 'export', label: 'Export' },
+];
+const GROUPS = [
+  { id: 'g_master', tab: 'mix', title: 'Master', sub: 'Volume and tone for a small speaker', ids: ['vol', 'mute', 'eq.lo', 'eq.mid', 'eq.hi'] },
+  { id: 'g_groups', tab: 'mix', title: 'Groups', sub: 'The toggles\' groups, on top of each part. On AMELIA: hold the button under a toggle and turn the knob', ids: ['texture.lvl', 'melody.lvl', 'rhythm.lvl'] },
+  { id: 'g_parts', tab: 'mix', title: 'Parts', sub: 'On, off and level (fades over a second or two)', ids: ['drone.on', 'drone.lvl', 'pad.on', 'pad.lvl', 'arp.on', 'arp.lvl', 'bell.on', 'bell.lvl', 'air.on', 'air.lvl', 'bass.on', 'bass.lvl', 'drums.on', 'drums.lvl'] },
+  { id: 'g_drone', tab: 'sounds', title: 'Drone', sub: 'One voice: root, fifth, shimmer, sub', ids: ['drone.snd', 'drone.cut', 'drone.move', 'drone.fifth', 'drone.shim', 'drone.sub', 'drone.glide'] },
+  { id: 'g_pad', tab: 'sounds', title: 'Pad', sub: 'Chords, two oscillators a voice', ids: ['pad.snd', 'pad.cut', 'pad.res', 'pad.atk', 'pad.rel', 'pad.detune'] },
+  { id: 'g_arp', tab: 'sounds', title: 'Arpeggio', sub: 'Notes that climb the chord', ids: ['arp.snd', 'arp.cut', 'arp.decay'] },
+  { id: 'g_bell', tab: 'sounds', title: 'Bells', sub: 'Occasional high notes', ids: ['bell.snd', 'bell.decay'] },
+  { id: 'g_air', tab: 'sounds', title: 'Air', sub: 'Filtered noise', ids: ['air.snd', 'air.freq', 'air.move'] },
+  { id: 'g_bass', tab: 'sounds', title: 'Bass', sub: 'One voice, 303-style slides and accents', ids: ['bass.snd', 'bass.cut', 'bass.res', 'bass.env', 'bass.decay'] },
+  { id: 'g_drums', tab: 'sounds', title: 'Drums, grit and tape', sub: 'AMY\'s TR-808 samples; AMY\'s clip, fold and bitcrush; tape wow on everything', ids: ['drums.kit', 'grit', 'wow'] },
+  { id: 'g_beat', tab: 'music', title: 'Style', sub: 'Ambient, or the arcade\'s beat modes', ids: ['style', 'beat.tempo', 'energy', 'beat.swing', 'beat.glitch'] },
+  { id: 'g_key', tab: 'music', title: 'Key and tempo', sub: 'Where the music sits', ids: ['tempo.all', 'key', 'mode', 'tempo', 'chord.len', 'human'] },
+  { id: 'g_chords', tab: 'music', title: 'Chords', sub: 'Which chords come up, and the pad voicing', ids: ['cw.I', 'cw.ii', 'cw.iii', 'cw.IV', 'cw.V', 'cw.vi', 'cw.vii', 'pad.four', 'pad.base'] },
+  { id: 'g_arpm', tab: 'music', title: 'Arpeggio notes', sub: 'Melody', ids: ['arp.rate', 'arp.dir', 'arp.oct', 'arp.dens', 'arp.len', 'arp.base', 'arp.jump'] },
+  { id: 'g_bellm', tab: 'music', title: 'Bell notes', sub: 'Sparkle', ids: ['bell.dens', 'bell.base', 'bell.span'] },
+  { id: 'g_rev', tab: 'space', title: 'Reverb', sub: 'AMY stereo reverb (110 KB)', ids: ['rev.lvl', 'rev.live', 'rev.damp', 'rev.xover'] },
+  { id: 'g_echo', tab: 'space', title: 'Echo', sub: 'Tempo-locked repeats', ids: ['echo.type', 'echo.lvl', 'echo.steps', 'echo.fb', 'echo.parts'] },
+  { id: 'g_cho', tab: 'space', title: 'Chorus', sub: 'Width and shimmer', ids: ['chorus.lvl', 'chorus.rate', 'chorus.depth'] },
+  { id: 'g_auto', tab: 'auto', title: 'Autoplay', sub: 'What the machine may change by itself', ids: ['auto.on', 'auto.every', 'auto.keys', 'auto.sounds', 'auto.thin'] },
+  { id: 'g_src', tab: 'auto', title: 'Drift and breath', sub: 'The slow sources behind the routes', ids: ['drift.speed', 'breath', 'seed'] },
+  { id: 'g_joy', tab: 'inputs', title: 'Joystick and screen', sub: 'How it is mounted, which way sets the space (in4 = left/right, in5 = up/down below), and what the screen\'s right half shows (push the joystick to switch)', ids: ['joy.turn', 'joy.space', 'screen.view'] },
+  { id: 'g_room', tab: 'inputs', title: 'Room sensor (SHT45)', sub: 'How far temperature and humidity move in1, in2 and in3', ids: ['room.tspan', 'room.hspan', 'room.follow', 'room.t', 'room.h', 'room.react', 'room.stir'] },
+];
+const G_TAB = { mix: 'mix', sound: 'sounds', music: 'music', space: 'space', auto: 'auto', room: 'inputs', joy: 'inputs' };
+const tabOf = id => { for (const g of GROUPS) if (g.ids.indexOf(id) >= 0) return g.tab; const d = M.by[id]; return d ? (G_TAB[d.g] || 'music') : 'music'; };
+function groupsFor(tab) {
+  const gs = GROUPS.filter(g => g.tab === tab).map(g => Object.assign({}, g, { ids: g.ids.filter(id => M.by[id]) }));
+  const known = new Set(GROUPS.reduce((a, g) => a.concat(g.ids), []));
+  const extra = M.defs.filter(d => !known.has(d.id) && tabOf(d.id) === tab).map(d => d.id);   // settings added in newer firmware
+  if (extra.length) gs.push({ id: 'g_more_' + tab, tab: tab, title: 'More', sub: 'Settings this panel has no card for yet', ids: extra });
+  return gs;
+}
+function countIn(tab) { return changedIds().filter(id => tabOf(id) === tab).length + (tab === 'mapping' && routesChanged() ? 1 : 0); }
+function updateBadges() {
+  $('#chgN').textContent = changedIds().length + (routesChanged() ? 1 : 0);
+  for (const t of TABS) { const b = $('#tab_' + t.id + ' .badge'); if (b) { const c = countIn(t.id); b.textContent = c ? String(c) : ''; } }
+}
+
+// ----------------------------------------------------------------------- parameter rows
+let rowSeq = 0;
+function routeChip(id, root) {
+  const chip = h('div', { class: 'routechip' });
+  reg('@routes', upd);
+  reg(id, upd);
+  function upd() {
+    const i = routedBy(id);
+    root.classList.toggle('routed', i >= 0);
+    if (i < 0) { chip.hidden = true; return; }
+    chip.hidden = false;
+    const r = M.routes[i];
+    chip.replaceChildren(h('span', { class: 'hw' }, 'Route ' + (i + 1)),
+      h('span', null, 'driven by ' + SRC_LABEL[r.src] + ', now ', h('span', { class: 'livev' }, fmt(M.by[id], M.live[id]))),
+      h('button', { class: 'btn small', type: 'button', title: 'Switch this route off so the slider sets the value again', onclick: () => setRoute(i, { src: 'off' }, true) }, 'Unroute'));
+  }
+  return chip;
+}
+function makeRow(id) {
+  const d = M.by[id];
+  const uid = 'f' + (++rowSeq) + '_' + id.replace(/[^\w]/g, '_');
+  const root = h('div', { class: 'prm prm-' + (d.t === 'bool' ? 'bool' : d.t === 'enum' ? 'sel' : 'num'), 'data-id': id });
+  const dot = h('span', { class: 'dot', title: 'Different from the firmware default' });
+  const rst = h('button', { class: 'rst', type: 'button', title: 'Back to the firmware default', 'aria-label': 'Reset ' + id, onclick: () => resetParam(id) }, '↺');
+  const label = d.id;
+  const foot = [h('div', { class: 'prm-desc' }, d.d), routeChip(id, root)];
+  if (d.t === 'bool') {
+    const cb = h('input', { type: 'checkbox', id: uid, onchange: () => setParam(id, cb.checked ? 1 : 0) });
+    root.append(h('label', { class: 'prm-label', for: uid }, label, dot), h('div', { class: 'prm-ctl' }, h('span', { class: 'switch' }, cb, h('i')), rst), ...foot);
+    reg(id, () => { cb.checked = M.base[id] >= 0.5; root.classList.toggle('changed', isChanged(id)); rst.disabled = !isChanged(id); });
+  } else if (d.t === 'enum') {
+    const sel = h('select', { id: uid, onchange: () => setParam(id, +sel.value) }, d.optList.map((o, i) => h('option', { value: i }, o)));
+    root.append(h('label', { class: 'prm-label', for: uid }, label, dot), h('div', { class: 'prm-ctl' }, sel, rst), ...foot);
+    reg(id, () => { sel.value = String(Math.round(M.base[id])); root.classList.toggle('changed', isChanged(id)); rst.disabled = !isChanged(id); });
+  } else {
+    const val = h('input', { class: 'val', type: 'text', id: uid + '_v', inputmode: 'decimal', 'aria-label': id + ' value', spellcheck: 'false' });
+    const sl = h('input', { type: 'range', id: uid, min: 0, max: 1000, step: 1, 'aria-label': id });
+    sl.addEventListener('input', () => setParam(id, fromPos(d, +sl.value)));
+    val.addEventListener('focus', () => val.select());
+    val.addEventListener('change', () => { const n = parseVal(d, val.value); if (n !== null) setParam(id, n); syncRows(id); });
+    val.addEventListener('keydown', e => { if (e.key === 'Enter') val.blur(); });
+    root.append(h('label', { class: 'prm-label', for: uid }, label, dot), h('div', { class: 'prm-ctl' }, val, rst), sl, ...foot);
+    reg(id, () => {
+      if (document.activeElement !== val) val.value = fmt(d, M.base[id]);
+      if (document.activeElement !== sl) sl.value = String(Math.round(toPos(d, M.base[id])));
+      root.classList.toggle('changed', isChanged(id)); rst.disabled = !isChanged(id);
+    });
+  }
+  return root;
+}
+function groupCard(g, opts) {
+  const card = h('section', { class: 'card' + (opts && opts.wide ? ' wide' : '') },
+    h('header', null, h('h3', null, g.title), g.sub ? h('p', null, g.sub) : null,
+      h('button', { class: 'btn small grp-reset', type: 'button', title: 'Every setting in this card back to the firmware default', onclick: () => resetMany(g.ids) }, 'Reset')));
+  for (const id of g.ids) card.append(makeRow(id));
+  return card;
+}
+function gridOf(tab) { const grid = h('div', { class: 'grid' }); for (const g of groupsFor(tab)) grid.append(groupCard(g)); return grid; }
+
+// a block on the Map: title, big figure, small line, optional bar; clicking opens a tab
+function cell(o) {
+  const c = h('div', { class: 'cell', style: '--cc:' + (o.col ? 'var(' + o.col + ')' : 'var(--line)'), tabindex: o.tab ? '0' : null, role: o.tab ? 'link' : null });
+  const em = h('em'), v = h('div', { class: 'v' }), s = h('div', { class: 's' }), bar = o.bar ? h('div', { class: 'bar' }, h('i')) : null;
+  c.append(h('div', { class: 't' }, h('span', null, o.title), em), v, s);
+  if (bar) c.append(bar);
+  if (o.tab) {
+    c.style.cursor = 'pointer';
+    c.addEventListener('click', e => { if (!e.target.closest('button')) go(o.tab); });
+    c.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === c) go(o.tab); });
+  }
+  let last = '';
+  live.push(() => {
+    const r = o.read(status);
+    if (!r) return;
+    const sig = r.v + '|' + r.s + '|' + (r.bar === undefined ? '' : r.bar.toFixed(3));
+    if (sig !== last) { last = sig; v.textContent = r.v; s.textContent = r.s || ''; if (bar) bar.firstChild.style.width = (clamp01(r.bar || 0) * 100) + '%'; }
+    if (o.tab && !o.noCount) { const n = countIn(o.tab); em.textContent = n ? n + ' changed' : ''; }
+  });
+  return c;
+}
+function go(tab) { st.tab = tab; st.query = ''; st.onlyChanged = false; $('#q').value = ''; renderView(); saveLocal(); window.scrollTo({ top: 0 }); }
+const pct0 = v => Math.round(v * 100) + ' %';
+const dbPct = db => clamp01((db + 60) / 60) * 100;
+const statusOk = () => !!status;
+
+function buildMap(v) {
+  v.append(h('p', { class: 'lead' }, 'The machine from sources to speaker. Drift and breath move slowly by themselves; inputs are where knobs and sensors will plug in. Routes carry them to settings, the conductor writes the notes, AMY plays them. Click a block to open its settings.'));
+  const flow = h('div', { class: 'flow' });
+  const add = (label, cells, last) => flow.append(h('div', { class: 'rail' + (last ? ' last' : '') }, label), h('div', { class: 'cells' }, cells));
+  add('Sources', SOURCES.map((s, i) => cell({ title: SRC_LABEL[s], tab: i < 5 ? 'auto' : 'inputs', col: i < 5 ? '--live' : '--accent', bar: true, noCount: true,
+    read: st2 => st2 ? { v: st2.src[i].toFixed(2), s: i < 4 ? 'slow random walk' : i === 4 ? 'slow sine' : usesOf(s) || 'not routed', bar: st2.src[i] } : null })));
+  const rcells = M.routes.map((r, i) => cell({ title: 'Route ' + (i + 1), tab: 'mapping', col: '--accent', noCount: true,
+    read: () => { const r2 = M.routes[i]; return r2.src === 'off' ? { v: 'off', s: '' } : { v: SRC_LABEL[r2.src] + ' → ' + r2.dest, s: fmt(M.by[r2.dest] || {}, r2.lo) + ' to ' + fmt(M.by[r2.dest] || {}, r2.hi) + ', now ' + fmt(M.by[r2.dest] || {}, M.live[r2.dest]) }; } }));
+  add('Routes', rcells);
+  add('Conductor', [
+    cell({ title: 'Style', tab: 'music', col: '--accent', read: s => s ? { v: STYLES[s.style || 0], s: s.style ? 'bar ' + (s.bar + 1) + ' of 8' + (s.bass ? ', bass ' + s.bass : '') : 'slow chords' } : null }),
+    cell({ title: 'Harmony', tab: 'music', col: '--accent', read: s => s ? { v: NOTE[s.key] + ' ' + MODE[s.mode], s: 'chord ' + (ROMANS[s.chord] || '–') + ': ' + s.pad.map(noteName).join(' ') } : null }),
+    cell({ title: 'Clock', tab: 'music', col: '--accent', read: s => s ? { v: s.bpm.toFixed(1) + ' BPM', s: 'step ' + s.step + (s.style ? ', a chord a bar' : ', chord every ' + Math.round(M.live['chord.len'] * 15 / s.bpm) + ' s') } : null }),
+    cell({ title: 'Autoplay', tab: 'auto', col: '--accent', read: s => s ? { v: s.ev, s: s.evAge + ' s ago' + (M.base['auto.on'] >= 0.5 ? ', next in about ' + Math.max(0, s.next) + ' s' : ', autoplay off') } : null }),
+  ]);
+  add('Parts', PARTS.map((p, i) => {
+    const c = cell({ title: p.name, tab: i === 0 || i === 4 ? 'sounds' : 'mix', col: p.col, bar: true,
+      read: s => s ? { v: fmt(M.by[sndOf(p.k)], M.live[sndOf(p.k)]), s: 'level ' + pct0(M.base[p.k + '.lvl']) + (M.base[p.k + '.on'] >= 0.5 ? '' : ', off') + (s.rest === i ? ' (resting)' : ''), bar: s.gain[i] / 1.5 } : null });
+    const m = h('button', { class: 'mini', type: 'button', 'aria-pressed': 'false', onclick: () => setParam(p.k + '.on', M.base[p.k + '.on'] >= 0.5 ? 0 : 1) }, 'On');
+    c.append(h('div', { class: 'row' }, m));
+    reg(p.k + '.on', () => m.setAttribute('aria-pressed', String(M.base[p.k + '.on'] >= 0.5)));
+    return c;
+  }));
+  add('Effects', [
+    cell({ title: 'Echo', tab: 'space', col: '--c-echo', read: s => s ? { v: M.live['echo.lvl'] > 0 ? Math.round(15000 / s.bpm * M.live['echo.steps']) + ' ms' : 'off', s: s.echo === -2 ? 'note echo, ' + fmt(M.by['echo.parts'], M.live['echo.parts']).toLowerCase() : s.echo === 1 ? 'AMY audio echo' : s.echo === -1 ? 'refused: not enough memory' : 'off' } : null }),
+    cell({ title: 'Reverb', tab: 'space', col: '--c-rev', read: () => ({ v: pct0(M.live['rev.lvl']), s: 'liveness ' + (+M.live['rev.live']).toFixed(2) + ', damping ' + (+M.live['rev.damp']).toFixed(2) }) }),
+    cell({ title: 'Chorus', tab: 'space', col: '--c-rev', read: s => ({ v: s && s.lite ? 'off (lite mode)' : pct0(M.live['chorus.lvl']), s: fmt(M.by['chorus.rate'], M.live['chorus.rate']) }) }),
+  ]);
+  add('Output', [
+    cell({ title: 'Volume', tab: 'mix', col: '--ink2', bar: true, read: s => ({ v: M.base.mute >= 0.5 ? 'muted' : pct0(M.base.vol), s: s ? 'peak ' + s.peak.toFixed(0) + ' dB, rms ' + s.rms.toFixed(0) + ' dB' : '', bar: s ? dbPct(s.peak) / 100 : 0 }) }),
+    cell({ title: 'Engine', col: '--ink2', bar: true, read: s => s ? { v: Math.round(s.load * 100) + ' % load', s: s.heap + ' KB heap free' + (s.lite ? ', lite mode' : ''), bar: s.load } : null }),
+  ], true);
+  v.append(flow);
+}
+const sndOf = k => k === 'drums' ? 'drums.kit' : k + '.snd';
+function usesOf(src) { return M.routes.map((r, i) => r.src === src ? r.dest : null).filter(Boolean).join(', '); }
+
+// ----------------------------------------------------------------------- mix (faders from the Studio)
+function strip(o) {
+  const d = M.by[o.lvl];
+  const uid = 'f' + (++rowSeq) + '_strip_' + o.k;
+  const out = h('output', { class: 'mono', for: uid }), vm = h('div', { class: 'vm' }, h('i'));
+  const fad = h('input', { type: 'range', id: uid, min: 0, max: 1000, step: 1, orient: 'vertical', 'aria-label': o.name + ' level' });
+  fad.addEventListener('input', () => setParam(o.lvl, fromPos(d, +fad.value)));
+  fad.addEventListener('dblclick', () => resetParam(o.lvl));
+  const bt = h('div', { class: 'bt' });
+  if (o.noBtn) { bt.style.visibility = 'hidden'; }
+  const mBtn = h('button', { class: 'm', type: 'button', 'aria-pressed': 'false', title: 'Switch ' + o.name + ' off', onclick: () => o.on ? setParam(o.on, M.base[o.on] >= 0.5 ? 0 : 1) : setParam('mute', M.base.mute >= 0.5 ? 0 : 1) }, 'M');
+  bt.append(mBtn);
+  const el = h('div', { class: 'strip', style: '--cc:var(' + o.col + ')' }, h('div', { class: 'nm' }, o.name), h('div', { class: 'fad' }, fad, vm), out, bt);
+  reg(o.lvl, () => { fad.value = String(Math.round(toPos(d, M.base[o.lvl]))); out.textContent = fmt(d, M.base[o.lvl]); });
+  if (!o.noBtn) reg(o.on || 'mute', () => mBtn.setAttribute('aria-pressed', String(o.on ? M.base[o.on] < 0.5 : M.base.mute >= 0.5)));
+  live.push(() => { const s = status; const g = o.part >= 0 ? (s ? s.gain[o.part] / 1.5 : 0) : o.part === -2 ? M.live[o.lvl] : (s ? dbPct(s.peak) / 100 : 0); vm.firstChild.style.height = (clamp01(g) * 100) + '%'; });
+  return el;
+}
+function buildMix(v) {
+  v.append(h('p', { class: 'lead' }, 'Faders set each part against the balance it was designed at (100 %). M switches a part off with a fade. The meters show each part\'s fade position; the last one is the output level.'));
+  const mixer = h('div', { class: 'mixer' });
+  PARTS.forEach((p, i) => mixer.append(strip({ k: p.k, name: p.name, col: p.col, on: p.k + '.on', lvl: p.k + '.lvl', part: i })));
+  mixer.append(strip({ k: 'rev', name: 'Reverb', col: '--c-rev', lvl: 'rev.lvl', on: null, part: -2, noBtn: true }));
+  mixer.append(strip({ k: 'echo', name: 'Echo', col: '--c-echo', lvl: 'echo.lvl', on: null, part: -2, noBtn: true }));
+  mixer.append(strip({ k: 'vol', name: 'Volume', col: '--ink2', lvl: 'vol', on: null, part: -1 }));
+  v.append(mixer, gridOf('mix'));
+}
+
+// ----------------------------------------------------------------------- sounds
+function palMatches(p) {
+  const o = parsePalSet(p.set);
+  for (const id of M.owned) if (M.by[id] && !(id in o) && Math.abs(M.base[id] - M.by[id].def) > 1e-6) return false;
+  for (const id in o) if (M.by[id] && Math.abs(M.base[id] - coerce(M.by[id], o[id])) > 1e-6) return false;
+  return true;
+}
+function choosePalette(i) {
+  const p = M.palettes[i];
+  sendLine('palette ' + i);
+  if (p) {   // the same as the firmware: owned settings to default, then the palette's own
+    const o = parsePalSet(p.set);
+    for (const id of M.owned) if (M.by[id]) { M.base[id] = M.by[id].def; if (routedBy(id) < 0) M.live[id] = M.base[id]; }
+    for (const id in o) if (M.by[id]) { M.base[id] = coerce(M.by[id], o[id]); if (routedBy(id) < 0) M.live[id] = M.base[id]; }
+    syncAll(); afterChange(); scheduleSave();
+    toast('Palette ' + p.name);
+  }
+  setTimeout(() => sendLine('values'), 150);
+}
+function palSummary(p) {
+  const o = parsePalSet(p.set), parts = [];
+  if (o.style) parts.push(STYLES[o.style] + ' style' + (o['beat.tempo'] ? ' at ' + o['beat.tempo'] + ' BPM' : ''));
+  for (const id of ['drone.snd', 'pad.snd', 'arp.snd', 'bell.snd', 'bass.snd', 'drums.kit']) if (id in o && M.by[id]) parts.push(M.by[id].optList[o[id]] + ' ' + id.split('.')[0]);
+  return parts.join(' · ');
+}
+function buildSounds(v) {
+  v.append(h('p', { class: 'lead' }, 'Each part is an AMY synth built from a few oscillators (see sound.cpp). A palette sets a sound for every part, and the beat palettes also switch the style, the tempo and which parts play. The cards below change one part. Filter settings may be driven by a route: the blue line says so.'));
+  const pals = h('div', { class: 'pals' });
+  M.palettes.forEach((p, i) => {
+    const b = h('button', { class: 'pal', type: 'button', 'aria-pressed': 'false', title: p.set.replace(/;/g, '\n'), onclick: () => choosePalette(i) },
+      h('b', null, p.name), h('span', null, palSummary(p)));
+    pals.append(b);
+    const upd = () => b.setAttribute('aria-pressed', String(palMatches(p)));
+    for (const id of new Set(M.owned.concat(Object.keys(parsePalSet(p.set))))) reg(id, upd);
+  });
+  v.append(h('div', { class: 'sec-title' }, 'Palettes'), pals, h('div', { class: 'sec-title' }, 'Parts'), gridOf('sounds'));
+}
+
+// ----------------------------------------------------------------------- music, space, autoplay
+function actions(list) { return h('div', { class: 'row-actions' }, list.map(a => h('button', { class: 'btn small', type: 'button', title: a[2] || '', onclick: () => { sendLine(a[1]); toast(a[0]); } }, a[0]))); }
+function buildMusic(v) {
+  v.append(h('p', { class: 'lead' }, 'Everything the conductor decides. Ambient: slow chords every chord.len steps, picked by the chord weights. Groove, Adventure, Industrial, Epic, Glitch Hop and Lo-Fi (after the arcade\'s beat modes): bars of 16 steps, a 4-chord progression played twice, a bass pattern picked by the energy; Adventure adds a lead melody on the bell part, Industrial keeps to minor modes, Epic (sword and sorcery) has war drums, a low string ostinato and a horn theme, Glitch Hop swings and stutters over a wobble bass, Lo-Fi plays dusty boom-bap under Rhodes sevenths and ninths. One step is a sixteenth note. tempo.all speeds up or slows down every style at once.'));
+  v.append(actions([['New chord / progression', 'chord', 'C'], ['Ring a bell', 'bell', 'B'], ['New piece', 'newpiece', 'A new seed: different choices, same settings']]));
+  v.append(gridOf('music'));
+}
+function buildSpace(v) {
+  v.append(h('p', { class: 'lead' }, 'Reverb and chorus are AMY\'s own. The echo is a note echo: the conductor replays arpeggio and bell notes on the tempo grid, quieter each time. On a no-PSRAM ESP32 that leaves memory for the reverb (AMY\'s audio echo needs 64 to 128 KB more).'));
+  v.append(gridOf('space'));
+}
+function buildAuto(v) {
+  v.append(h('p', { class: 'lead' }, 'Until the controls are wired, the machine plays itself. Drift A to D are slow random walks and Breath is a slow sine; routes connect them to settings (Mapping tab). Every so often an autoplay event changes something bigger.'));
+  v.append(actions([['Autoplay event now', 'next', 'N'], ['New chord', 'chord'], ['New piece', 'newpiece'], ['Restart this piece', 'restart']]));
+  const grid = gridOf('auto');
+  const list = h('ul', { class: 'evlist' });
+  const card = h('section', { class: 'card' }, h('header', null, h('h3', null, 'Recent events'), h('p', null, 'Newest first')), list);
+  let seen = -1;
+  live.push(() => {
+    if (seen === events.length && events.length) return; seen = events.length;
+    list.replaceChildren(...(events.length ? events.slice(0, 14).map(e => h('li', null, h('span', null, fmtClock(e.t)), e.txt)) : [h('li', null, 'Nothing yet. Events come every ' + Math.round(M.base['auto.every']) + ' s or so.')]));
+  });
+  grid.append(card);
+  v.append(grid);
+}
+function fmtClock(t) { t = Math.floor(t / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+
+// ----------------------------------------------------------------------- mapping
+function routeDests() { return M.defs.filter(d => d.t !== 'bool'); }
+function drawXfer(cv, r) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, dpr = window.devicePixelRatio || 1;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = cssVar('--grid'); g.lineWidth = 1; g.strokeRect(.5, .5, W - 1, H - 1);
+  const d = M.by[r.dest];
+  if (r.src === 'off' || !d) return;
+  const yv = x => H - 4 * dpr - clamp01(toPos(d, clamp(x, d.min, d.max)) / 1000) * (H - 8 * dpr);
+  const val = t => isLog(d) && r.lo > 0 && r.hi > 0 ? r.lo * Math.pow(r.hi / r.lo, t) : r.lo + (r.hi - r.lo) * t;
+  g.strokeStyle = cssVar('--accent'); g.lineWidth = 2 * dpr; g.beginPath();
+  for (let k = 0; k <= 24; k++) { const t = k / 24, x = t * W, y = yv(val(t)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.stroke();
+  if (status) {
+    const t = clamp01(status.src[SOURCES.indexOf(r.src)]);
+    g.fillStyle = cssVar('--ink'); g.beginPath(); g.arc(clamp(t * W, 4 * dpr, W - 4 * dpr), yv(val(t)), 4 * dpr, 0, 6.2832); g.fill();
+  }
+}
+function fitCanvas(cv, cssH) {
+  const dpr = window.devicePixelRatio || 1, w = Math.max(10, cv.clientWidth);
+  if (cv.__w !== w || cv.__d !== dpr) { cv.__w = w; cv.__d = dpr; cv.width = Math.round(w * dpr); cv.height = Math.round(cssH * dpr); cv.style.height = cssH + 'px'; }
+}
+function rangeBox(label, getD, get, set) {
+  const lab = h('span', null, label);
+  const val = h('input', { class: 'val', type: 'text', inputmode: 'decimal', spellcheck: 'false', 'aria-label': label });
+  const sl = h('input', { type: 'range', min: 0, max: 1000, step: 1, 'aria-label': label });
+  sl.addEventListener('input', () => { const d = getD(); if (d) set(fromPos(d, +sl.value)); });
+  val.addEventListener('focus', () => val.select());
+  val.addEventListener('change', () => { const d = getD(); const n = d ? parseVal(d, val.value) : null; if (n !== null) set(coerce(d, n)); upd(); });
+  val.addEventListener('keydown', e => { if (e.key === 'Enter') val.blur(); });
+  function upd() {
+    const d = getD(), on = !!d;
+    sl.disabled = !on; val.disabled = !on;
+    if (!on) { val.value = ''; return; }
+    if (document.activeElement !== val) val.value = fmt(d, get());
+    if (document.activeElement !== sl) sl.value = String(Math.round(toPos(d, get())));
+  }
+  return { el: h('div', null, h('label', null, lab, val), sl), upd: upd };
+}
+function routeRow(i) {
+  const row = h('div', { class: 'maprow2' });
+  const r = () => M.routes[i];
+  const srcSel = h('select', { 'aria-label': 'Route ' + (i + 1) + ' source' }, [h('option', { value: 'off' }, 'Off')].concat(SOURCES.map(s => h('option', { value: s }, SRC_LABEL[s]))));
+  const dstSel = h('select', { 'aria-label': 'Route ' + (i + 1) + ' destination' });
+  const groups = {};
+  for (const d of routeDests()) { const t = tabOf(d.id); (groups[t] || (groups[t] = [])).push(d); }
+  for (const t of TABS) if (groups[t.id]) dstSel.append(h('optgroup', { label: t.label }, groups[t.id].map(d => h('option', { value: d.id }, d.id))));
+  srcSel.addEventListener('change', () => {
+    const s = srcSel.value;
+    if (s === 'off') { setRoute(i, { src: 'off' }, true); return; }
+    const cur = r();
+    const dest = cur.src !== 'off' && cur.dest ? cur.dest : 'pad.cut';
+    const d = M.by[dest];
+    setRoute(i, { src: s, dest: dest, lo: cur.src !== 'off' ? cur.lo : d.min, hi: cur.src !== 'off' ? cur.hi : d.max }, true);
+  });
+  dstSel.addEventListener('change', () => {
+    const d = M.by[dstSel.value];
+    const s = r().src === 'off' ? 'driftA' : r().src;
+    // start from the current setting, spread a little either way
+    const b = M.base[d.id], span = (d.max - d.min) * 0.25;
+    let lo = isLog(d) ? b / 1.8 : b - span, hi = isLog(d) ? b * 1.8 : b + span;
+    setRoute(i, { src: s, dest: d.id, lo: coerce(d, lo), hi: coerce(d, hi) }, true);
+  });
+  const getD = () => r().src !== 'off' ? M.by[r().dest] : null;
+  const lo = rangeBox('Source at 0', getD, () => r().lo, v => setRoute(i, Object.assign({}, r(), { lo: v })));
+  const hi = rangeBox('Source at 1', getD, () => r().hi, v => setRoute(i, Object.assign({}, r(), { hi: v })));
+  const cv = h('canvas', { 'aria-label': 'Route ' + (i + 1) + ' response' }), o = h('div', { class: 'o' });
+  row.append(h('div', { class: 'slot' }, String(i + 1)), srcSel, dstSel, h('div', { class: 'rng' }, lo.el, hi.el), h('div', { class: 'live' }, cv, o));
+  reg('@routes', () => {
+    const rr = r();
+    srcSel.value = rr.src;
+    dstSel.value = rr.src !== 'off' ? rr.dest : '';
+    dstSel.disabled = rr.src === 'off';
+    row.classList.toggle('off', rr.src === 'off');
+    lo.upd(); hi.upd();
+  });
+  live.push(() => { fitCanvas(cv, 38); drawXfer(cv, r()); const rr = r(); o.textContent = rr.src !== 'off' && M.by[rr.dest] ? fmt(M.by[rr.dest], M.live[rr.dest]) : ''; });
+  return row;
+}
+function sourceCells() {
+  const cells = h('div', { class: 'cells' });
+  SOURCES.forEach((s, i) => cells.append(cell({ title: SRC_LABEL[s], col: i < 5 ? '--live' : '--accent', bar: true, read: st2 => st2 ? { v: st2.src[i].toFixed(2), s: usesOf(s) || '–', bar: st2.src[i] } : null })));
+  return cells;
+}
+function buildMapping(v) {
+  v.append(h('p', { class: 'lead' }, 'Eight routes. Each drives one setting from one source: the first value when the source is at 0, the second at 1. While a setting is routed its own slider has no effect (its card says so). These are the Studio\'s room mappings, with drift standing in for the room until real inputs arrive.'));
+  v.append(h('div', { class: 'sec-title' }, 'Sources now'), sourceCells());
+  const card = h('section', { class: 'card wide' }, h('header', null, h('h3', null, 'Routes'), h('p', null, 'Source, destination, range'),
+    h('button', { class: 'btn small grp-reset', type: 'button', onclick: () => { M.defRoutes.forEach((r, i) => setRoute(i, Object.assign({}, r), true)); toast('Default routes'); } }, 'Defaults'),
+    h('button', { class: 'btn small', type: 'button', onclick: () => { for (let i = 0; i < 8; i++) setRoute(i, { src: 'off' }, true); toast('All routes off'); } }, 'All off')));
+  for (let i = 0; i < 8; i++) card.append(routeRow(i));
+  v.append(h('div', { class: 'sec-title' }, 'Routes'), card);
+}
+
+// ----------------------------------------------------------------------- inputs
+const inVals = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+function buildInputs(v) {
+  v.append(h('p', { class: 'lead' }, 'Six control inputs, in1 to in6. With the SHT45 connected, the room drives the first three: in1 warmth, in2 damp, in3 stir (how fast the room is changing), and the sliders follow it. The others stand in for knobs not wired yet. Route an input on the Mapping tab, then move it.'));
+  if (groupsFor('inputs').some(g => g.ids.length)) {
+    v.append(h('div', { class: 'sec-title' }, 'Joystick and room sensor'), gridOf('inputs'),
+      h('p', { class: 'hint' }, 'To test: breathe on the sensor. Damp should rise within a few seconds (more reverb and air), warmth a little later (a brighter pad). Smaller spans are more sensitive. The console command "room" shows the readings and ranges. Save on the Export tab to keep your changes.'),
+      h('div', { class: 'sec-title' }, 'Inputs'));
+  }
+  const box = h('div', { class: 'inputs' });
+  for (let n = 1; n <= 6; n++) {
+    const s = 'in' + n, out = h('output', null, '0.50'), uses = h('div', { class: 'uses' });
+    const sl = h('input', { type: 'range', min: 0, max: 1000, step: 1, value: Math.round(inVals[n - 1] * 1000), 'aria-label': 'Input ' + n });
+    sl.addEventListener('input', () => { inVals[n - 1] = +sl.value / 1000; pendingIn.set(n, inVals[n - 1]); out.textContent = inVals[n - 1].toFixed(2); });
+    const quick = h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => addRouteFor(s) }, 'Route it…'));
+    box.append(h('div', { class: 'inp' }, h('b', null, 'Input ' + n, out), sl, uses, quick));
+    reg('@routes', () => {
+      const list = M.routes.map((r, i) => r.src === s ? 'route ' + (i + 1) + ': ' + r.dest + ' ' + fmt(M.by[r.dest], r.lo) + ' – ' + fmt(M.by[r.dest], r.hi) : null).filter(Boolean);
+      uses.textContent = list.length ? list.join('; ') : 'Not routed yet.';
+    });
+    live.push(() => { if (status && document.activeElement !== sl && performance.now() - (touched['@in' + n] || 0) > 1500) { const x = status.src[4 + n]; if (Math.abs(x - inVals[n - 1]) > 0.004) { inVals[n - 1] = x; sl.value = String(Math.round(x * 1000)); out.textContent = x.toFixed(2); } } });
+    sl.addEventListener('input', () => { touched['@in' + n] = performance.now(); });
+  }
+  v.append(box);
+  v.append(h('section', { class: 'card', style: 'margin-top:14px' }, h('header', null, h('h3', null, 'Wiring them later'), h('p', null, 'controls.h')),
+    h('p', { class: 'hint' }, 'Add a line to POTS[] in controls.h, for example { 32, 0 } for a pot on GPIO 32 feeding in1. Suggested pins are listed in config.h (ADC1: 32 33 34 35 36 39). Switches go in SWITCHES[] and set an on/off setting directly. Routes made here are kept on the device with Save on the Export tab.')));
+}
+function addRouteFor(src) {
+  let i = M.routes.findIndex(r => r.src === 'off');
+  if (i < 0) { toast('All eight routes are in use: switch one off on the Mapping tab'); return; }
+  const d = M.by['pad.cut'];
+  setRoute(i, { src: src, dest: d.id, lo: 300, hi: 6000 }, true);
+  toast('Route ' + (i + 1) + ': ' + SRC_LABEL[src] + ' → pad.cut. Change the destination on the Mapping tab.');
+  go('mapping');
+}
+
+// ----------------------------------------------------------------------- console
+const logLines = [];
+let logEl = null;
+function logLine(txt, cls) {
+  logLines.push([txt, cls || '']);
+  if (logLines.length > 600) logLines.splice(0, logLines.length - 600);
+  if (logEl) { appendLog(txt, cls); }
+}
+function appendLog(txt, cls) {
+  const atEnd = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 30;
+  logEl.append(h('div', { class: cls || null }, txt));
+  while (logEl.childNodes.length > 600) logEl.removeChild(logEl.firstChild);
+  if (atEnd) logEl.scrollTop = logEl.scrollHeight;
+}
+const cmdHist = [];
+function buildConsole(v) {
+  v.append(h('p', { class: 'lead' }, 'The firmware\'s serial console. Everything the panel does is a line typed here, so anything here works in the Arduino Serial Monitor too (115200 baud, Newline). Status lines for the panel are hidden.'));
+  const grid = h('div', { class: 'snd-grid' });
+  logEl = h('div', { class: 'log', role: 'log', 'aria-live': 'off' });
+  for (const [t, c] of logLines) logEl.append(h('div', { class: c || null }, t));
+  const inp = h('input', { type: 'text', placeholder: 'help, status, set tempo 60, amy i4n84l1 ...', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Command' });
+  let hi = 0;
+  const run = () => { const c = inp.value.trim(); if (!c) return; lastTyped = performance.now(); logLine('> ' + c, 'me'); flushPending(); sendLine(c); cmdHist.push(c); hi = cmdHist.length; inp.value = ''; afterCommand(c); };
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') run();
+    else if (e.key === 'ArrowUp') { if (hi > 0) { hi--; inp.value = cmdHist[hi]; e.preventDefault(); } }
+    else if (e.key === 'ArrowDown') { if (hi < cmdHist.length) { hi++; inp.value = cmdHist[hi] || ''; e.preventDefault(); } }
+  });
+  const left = h('section', { class: 'card' }, h('header', null, h('h3', null, 'Console'), h('p', null, link.mode === 'desk' ? 'Desktop Pests' : link.mode === 'serial' ? 'Connected' : link.mode === 'demo' ? 'Demo device' : 'Not connected'),
+    h('button', { class: 'btn small grp-reset', type: 'button', onclick: () => { logLines.length = 0; logEl.replaceChildren(); } }, 'Clear')),
+    logEl, h('div', { class: 'cmdline' }, inp, h('button', { class: 'btn small primary', type: 'button', onclick: run }, 'Send')),
+    h('div', { class: 'row-actions' }, ['help', 'status', 'mem', 'list music', 'trace on', 'trace off'].map(c => h('button', { class: 'btn small', type: 'button', onclick: () => { inp.value = c; run(); } }, c))));
+  const ex = [
+    ['amy i4n84l1', 'ring a bell on C6 (synth 4)'],
+    ['amy i3n67l0.8', 'one arpeggio note'],
+    ['amy i2v0F600', 'darker pad filter for now (a route may move it back)'],
+    ['amy h0.8,0.95,0.3,2000', 'a huge reverb (level, liveness, damping, crossover)'],
+    ['amy i1v2a0', 'silence the drone\'s fifth'],
+    ['amy V0.5', 'AMY master volume directly'],
+  ];
+  const right = h('section', { class: 'card' }, h('header', null, h('h3', null, 'Talk to AMY directly'), h('p', null, 'Wire messages')),
+    h('p', { class: 'hint' }, 'amy WIRE sends a raw AMY wire message. Synths: 1 drone, 2 pad, 3 arpeggio, 4 bells, 5 air; with i the osc number (v) is per voice. The firmware sends its own messages too, so changes may be overwritten - "trace on" shows them.'),
+    h('div', { class: 'examples' }, ex.map(e => h('button', { type: 'button', onclick: () => { inp.value = e[0]; inp.focus(); } }, h('code', null, e[0]), h('span', null, e[1])))),
+    h('p', { class: 'hint' }, h('a', { href: 'https://github.com/shorepine/amy/blob/main/docs/api.md', target: '_blank', rel: 'noopener' }, 'AMY wire codes'), ' · ', h('a', { href: 'https://shorepine.github.io/amy/', target: '_blank', rel: 'noopener' }, 'AMY home')));
+  grid.append(left, right);
+  v.append(grid);
+  requestAnimationFrame(() => { logEl.scrollTop = logEl.scrollHeight; });
+}
+function afterCommand(c) {
+  // keep the panel's picture in step with what was typed
+  const m = c.match(/^set\s+(\S+)\s+(\S+)/) || c.match(/^(\S+)=(\S+)$/);
+  if (m && M.by[m[1]] && isFinite(+m[2])) { M.base[m[1]] = coerce(M.by[m[1]], +m[2]); syncRows(m[1]); afterChange(); }
+  if (/^(defaults|load|palette|route)/.test(c)) setTimeout(() => { sendLine('values'); sendLine('routes'); }, 150);
+}
+
+// ----------------------------------------------------------------------- export
+function buildExport(v) {
+  v.append(h('p', { class: 'lead' }, 'Your settings as text: one console line per change, the same lines the device keeps when you press Save. Paste them into the Serial Monitor, keep them in a file, or load them here.'));
+  const grid = h('div', { class: 'grid' });
+  const ta = h('textarea', { class: 'code', readonly: true, spellcheck: 'false', 'aria-label': 'Settings text' });
+  const nameIn = h('input', { type: 'text', placeholder: 'Name these settings', value: st.name || '', 'aria-label': 'Name' });
+  nameIn.addEventListener('input', () => { st.name = nameIn.value; });
+  grid.append(h('section', { class: 'card wide' }, h('header', null, h('h3', null, 'Current settings'), h('p', null, 'Only what differs from the firmware defaults')),
+    h('div', { class: 'row-actions' }, nameIn,
+      h('button', { class: 'btn small', type: 'button', onclick: () => copyText(ta.value, ta) }, 'Copy'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => download(ta.value) }, 'Download .txt'),
+      h('button', { class: 'btn small', type: 'button', title: 'Opens the share page on ' + SITE.replace(/^https?:\/\//, '') + ' with these settings filled in', onclick: shareToSite }, 'Share…'),
+      h('button', { class: 'btn small primary', type: 'button', title: 'The device stores them in flash and plays them after every power-up', onclick: () => { flushPending(); sendLine('save'); toast(link.mode === 'serial' ? 'Saved on the device' : 'Connect the ESP32 to save on it'); } }, 'Save on device'),
+      h('button', { class: 'btn small', type: 'button', title: 'Erase what the device has saved (the sound now does not change)', onclick: () => { sendLine('forget'); toast('Device settings erased'); } }, 'Forget on device')),
+    ta));
+  const paste = h('textarea', { class: 'code', placeholder: 'set tempo 60\nset arp.snd 2\nroute 8 in1 pad.cut 300 6000', style: 'min-height:110px', spellcheck: 'false', 'aria-label': 'Settings to load' });
+  grid.append(h('section', { class: 'card' }, h('header', null, h('h3', null, 'Load settings'), h('p', null, 'Starts from the defaults')), paste,
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => { const n = applyText(paste.value); toast(n + ' lines applied'); } }, 'Apply'))));
+  const list = h('ul', { class: 'saved' });
+  const refresh = () => {
+    list.replaceChildren();
+    if (!st.saved.length) list.append(h('li', null, h('b', { class: 'hint' }, 'Nothing saved in this browser yet')));
+    st.saved.forEach((s, i) => list.append(h('li', null, h('b', null, s.name || 'Untitled'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { applyText(s.text); st.name = s.name; nameIn.value = s.name; toast('Loaded ' + s.name); } }, 'Load'),
+      h('button', { class: 'btn small', type: 'button', 'aria-label': 'Delete ' + s.name, onclick: () => { st.saved.splice(i, 1); saveLocal(); refresh(); } }, 'Delete'))));
+  };
+  refresh();
+  grid.append(h('section', { class: 'card' }, h('header', null, h('h3', null, 'Kept in this browser'), h('p', null, 'This computer only')),
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => { const nm = (st.name || '').trim() || 'Untitled ' + (st.saved.length + 1); st.saved.push({ name: nm, text: settingsText() }); saveLocal(); refresh(); toast('Kept ' + nm); } }, 'Keep current')), list));
+  const sheet = h('textarea', { class: 'code', readonly: true, spellcheck: 'false', style: 'min-height:160px', 'aria-label': 'Firmware defaults' });
+  grid.append(h('section', { class: 'card wide' }, h('header', null, h('h3', null, 'Bake into the firmware'), h('p', null, 'New defaults for params_table.h')),
+    h('p', { class: 'hint' }, 'Saving on the device is usually enough. To make your sound the default of a fresh flash, change the default column of these lines in params_table.h (and the routes in Mod::defaultRoutes() in modulation.cpp).'), sheet,
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => copyText(sheet.value, sheet) }, 'Copy'))));
+  let seen = '';
+  live.push(() => {
+    const t = settingsText();
+    if (t === seen) return; seen = t;
+    ta.value = t || '# nothing differs from the firmware defaults';
+    const L = changedIds().map(id => { const d = M.by[id]; return '"' + id + '"'.padEnd(Math.max(1, 14 - id.length)) + ' default ' + num(d.def) + '  ->  ' + num(M.base[id]) + (d.t === 'enum' ? '   (' + d.optList[Math.round(M.base[id])] + ')' : ''); });
+    if (routesChanged()) { L.push('', '// routes (Mod::defaultRoutes in modulation.cpp):'); M.routes.forEach((r, i) => { if (r.src !== 'off') L.push('//   ' + routeLine(i, r)); }); }
+    sheet.value = L.length ? L.join('\n') : '// nothing to change';
+  });
+  v.append(grid);
+}
+function download(text) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' })), download: ((st.name || 'ambient-amy').replace(/[^\w-]+/g, '_')) + '.txt' });
+  document.body.append(a); a.click(); a.remove();
+}
+
+// ----------------------------------------------------------------------- search and changed list (from the Studio)
+function buildResults(v) {
+  const words = st.query.toLowerCase().split(/\s+/).filter(Boolean);
+  let ids = M.defs.map(d => d.id);
+  if (st.onlyChanged) ids = changedIds();
+  if (words.length) ids = ids.filter(id => { const d = M.by[id]; const hay = (id + ' ' + d.d + ' ' + d.opts + ' ' + tabOf(id)).toLowerCase(); return words.every(w => hay.indexOf(w) >= 0); });
+  const order = id => TABS.findIndex(t => t.id === tabOf(id));
+  ids.sort((a, b) => order(a) - order(b));
+  const head = h('div', { class: 'row-actions' }, h('b', null, ids.length + (ids.length === 1 ? ' setting' : ' settings') + (st.onlyChanged ? ' differ from the firmware default' : ' found')));
+  if (st.onlyChanged && ids.length) head.append(h('button', { class: 'btn small', type: 'button', onclick: () => { resetMany(ids); renderView(); } }, 'Reset them'));
+  if (st.onlyChanged && routesChanged()) head.append(h('span', { class: 'hint' }, 'Routes differ from the defaults too (Mapping tab).'));
+  v.append(head);
+  const card = h('div', { class: 'card results' });
+  if (!ids.length) card.append(h('div', { class: 'none' }, st.onlyChanged ? 'Nothing has been changed.' : 'No setting matches. Try a plainer word, such as filter, echo or tempo.'));
+  let last = '';
+  for (const id of ids.slice(0, 80)) {
+    const t = TABS.find(x => x.id === tabOf(id)).label;
+    if (t !== last) { card.append(h('div', { class: 'res-path' }, t)); last = t; }
+    card.append(makeRow(id));
+  }
+  v.append(card);
+}
+
+// ----------------------------------------------------------------------- monitor column
+const cssCache = {};
+const cssVar = n => cssCache[n] || (cssCache[n] = getComputedStyle(document.documentElement).getPropertyValue(n).trim());
+const clearCss = () => { for (const k in cssCache) delete cssCache[k]; };
+const metEls = [];
+function buildMeters() {
+  const box = $('#meters');
+  const mk = (name, col) => { const i = h('i'), db = h('span', { class: 'db' }, '–'); box.append(h('span', { class: 'nm', style: 'color:var(' + col + ')' }, name), h('div', { class: 'bar', style: '--bc:var(' + col + ')' }, i), db); metEls.push({ i: i, db: db }); };
+  PARTS.forEach(p => mk(p.name, p.col));
+  mk('Out peak', '--ink2'); mk('Out rms', '--ink2');
+}
+let pkSm = -90, rmsSm = -90;
+function drawMeters() {
+  const s = status;
+  PARTS.forEach((p, i) => { const g = s && s.gain[i] !== undefined ? s.gain[i] : 0; metEls[i].i.style.width = (clamp01(g / 1.5) * 100) + '%'; metEls[i].db.textContent = s ? Math.round(g * 100) + ' %' : '–'; });
+  if (s) { pkSm = s.peak > pkSm ? s.peak : pkSm - 1.5; rmsSm = s.rms > rmsSm ? s.rms : rmsSm - 1; }
+  const pk = metEls[PARTS.length], rm = metEls[PARTS.length + 1];
+  pk.i.style.width = dbPct(pkSm) + '%'; pk.db.textContent = s ? pkSm.toFixed(0) + ' dB' : '–';
+  rm.i.style.width = dbPct(rmsSm) + '%'; rm.db.textContent = s ? rmsSm.toFixed(0) + ' dB' : '–';
+  $('#clipLed').classList.toggle('hot', !!s && s.peak > -1);
+  $('#lvlTxt').textContent = s ? 'parts: fade × level' : '';
+}
+function drawRoll() {
+  const cv = $('#roll'); fitCanvas(cv, 150);
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, dpr = window.devicePixelRatio || 1;
+  g.clearRect(0, 0, W, H);
+  const lo = 36, hi = 100, win = 40000, yOf = m => H - (m - lo) / (hi - lo) * H;
+  g.strokeStyle = cssVar('--grid'); g.fillStyle = cssVar('--ink3'); g.lineWidth = 1; g.font = (10 * dpr) + 'px ' + cssVar('--font-num');
+  for (let m = 36; m <= 96; m += 12) { const y = Math.round(yOf(m)) + .5; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.fillText('C' + (m / 12 - 1), 3 * dpr, y - 2 * dpr); }
+  const s = status; if (!s) return;
+  const tNow = s.t;
+  if (s.drone) { const y = yOf(s.drone); g.strokeStyle = cssVar('--c-drn'); g.globalAlpha = 0.5; g.lineWidth = 2 * dpr; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.globalAlpha = 1; }
+  const col = ['--c-drn', '--c-pad', '--c-arp', '--c-spk', '--c-air', '--c-sub', '--c-drum'];
+  const hgt = Math.max(2.5 * dpr, (H / (hi - lo)) * 0.9);
+  for (const n of notes) {
+    if (n.t0 > tNow) continue;
+    if (n.part === 6) {   // drums: ticks along the bottom edge, not at their sample pitch
+      const x = (n.t0 - (tNow - win)) / win * W;
+      if (x < 0) continue;
+      g.fillStyle = cssVar('--c-drum'); g.globalAlpha = 0.4 + 0.6 * n.v;
+      g.fillRect(x, H - 9 * dpr, 2 * dpr, 7 * dpr);
+      continue;
+    }
+    const x0 = (n.t0 - (tNow - win)) / win * W, x1 = ((n.t1 === null || n.t1 > tNow ? tNow : n.t1) - (tNow - win)) / win * W;
+    if (x1 < 0) continue;
+    g.fillStyle = cssVar(col[n.part] || '--ink'); g.globalAlpha = 0.35 + 0.65 * n.v;
+    g.fillRect(Math.max(0, x0), yOf(n.note) - hgt / 2, Math.max(2 * dpr, x1 - Math.max(0, x0)), hgt);
+  }
+  g.globalAlpha = 1;
+}
+function drawEngine() {
+  const cv = $('#eng'); fitCanvas(cv, 46);
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, dpr = window.devicePixelRatio || 1;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = cssVar('--grid'); g.lineWidth = 1; for (const f of [0.25, 0.5, 0.75]) { const y = Math.round(H * (1 - f)) + .5; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  const a = hist.load;
+  if (a.length > 1) {
+    g.strokeStyle = cssVar('--accent'); g.lineWidth = 1.5 * dpr; g.beginPath();
+    a.forEach((v, i) => { const x = W - (a.length - 1 - i) / 239 * W, y = H - clamp01(v) * H; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  }
+  const s = status;
+  $('#engLoad').textContent = s ? Math.round(s.load * 100) + ' %' + (s.lite ? ' (lite mode)' : '') : '–';
+  $('#engHeap').textContent = s ? s.heap + ' KB (lowest ' + s.heapMin + ')' : '–';
+  $('#engEcho').textContent = s ? (s.echo === -2 ? 'note echo' : s.echo === 1 ? 'AMY audio echo' : s.echo === -1 ? 'refused (memory)' : 'off') : '–';
+  $('#engTxt').textContent = 'load, last minute';
+}
+const nowTxt = {};
+function setTxt(id, t) { if (nowTxt[id] !== t) { nowTxt[id] = t; $('#' + id).textContent = t; } }
+function drawNow() {
+  const s = status;
+  if (!s) { setTxt('nowBig', '–'); setTxt('idleNote', link.mode === 'none' ? 'not connected' : 'waiting for the device'); return; }
+  setTxt('idleNote', link.mode === 'demo' ? 'demo, silent' : '');
+  setTxt('nowBig', NOTE[s.key] + ' ' + MODE[s.mode]);
+  setTxt('nowChord', (ROMANS[s.chord] || '–') + (s.pad.length ? ' (' + s.pad.map(noteName).join(' ') + ')' : ''));
+  setTxt('nowBpm', s.bpm.toFixed(1));
+  setTxt('nowDrone', s.drone ? noteName(s.drone) : '–');
+  setTxt('nowStep', String(s.step));
+  setTxt('nowStyle', STYLES[s.style || 0] + (s.style ? ' · bar ' + (s.bar + 1) + '/8' + (s.bass ? ' · bass ' + s.bass : '') : ''));
+  setTxt('nowEv', s.ev + ' · ' + s.evAge + ' s ago');
+}
+function drawMonitor() { drawNow(); drawRoll(); drawEngine(); drawMeters(); }
+
+// ----------------------------------------------------------------------- view switching, header
+function renderView() {
+  for (const k in rows) delete rows[k];
+  live = [];
+  logEl = null;
+  const v = $('#view');
+  v.replaceChildren();
+  v.classList.toggle('compact', st.compact);
+  const searching = !!(st.query || st.onlyChanged);
+  for (const t of TABS) $('#tab_' + t.id).setAttribute('aria-selected', String(!searching && t.id === st.tab));
+  $('#chgBtn').setAttribute('aria-pressed', String(st.onlyChanged));
+  if (searching) buildResults(v);
+  else ({ map: buildMap, mix: buildMix, sounds: buildSounds, music: buildMusic, space: buildSpace, mapping: buildMapping, inputs: buildInputs, auto: buildAuto, console: buildConsole, export: buildExport })[st.tab](v);
+  syncRows('@routes');
+  updateBadges();
+}
+function updateLink() {
+  const b = $('#connBtn'), pill = $('#linkPill'), txt = $('#linkTxt'), ban = $('#banner');
+  const hasSerial = 'serial' in navigator;
+  const isDesk = link.mode === 'desk';
+  b.textContent = isDesk || link.mode === 'serial' ? 'Disconnect' : 'Connect';
+  b.title = isDesk ? 'Let Desktop Pests play its own music again' : link.mode === 'serial' ? 'Close the USB connection' : 'Connect to Desktop Pests on this computer';
+  $('#usbBtn').hidden = isDesk || link.mode === 'serial' || !hasSerial;
+  $('#desk').hidden = !isDesk;
+  const silent = link.mode === 'serial' && link.silent;
+  pill.className = 'pill ' + (silent ? 'off' : link.mode === 'serial' || isDesk ? 'live' : link.mode === 'demo' ? 'demo' : 'off');
+  txt.textContent = silent ? 'No answer' : isDesk ? 'Desktop Pests' : link.mode === 'serial' ? 'Live' : link.mode === 'demo' ? 'Demo' : 'Offline';
+  ban.hidden = (link.mode === 'serial' && !silent) || isDesk;
+  if (silent) {
+    ban.replaceChildren(h('span', null, h('b', null, 'The port is open, but AMELIA is not answering, so changes here are not reaching it. '),
+      'Plug the cable into the board\'s other USB-C port and press Connect again, or close the Arduino Serial Monitor if it is open. ',
+      'Firmware 0.7.4 and later answer on both ports; with older firmware, the port has to match Tools > USB CDC On Boot (Disabled: the COM/UART port; Enabled: the USB port).'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn small', type: 'button', onclick: retryAnswer }, 'Try again'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => disconnect(false) }, 'Disconnect'));
+  } else if (link.mode !== 'serial' && !isDesk) {
+    ban.replaceChildren(h('span', null, h('b', null, 'Not connected to Desktop Pests. '),
+      'In the Pest Den, open Music, then Voices, and turn on Sound studio: this page connects by itself and you hear every change through the app. Until then a silent simulation answers.'),
+      h('span', { class: 'spacer' }),
+      link.mode !== 'demo' ? h('button', { class: 'btn small', type: 'button', onclick: startDemo }, 'Start the demo') : '');
+  }
+  status = null; notes.length = 0; hist.load.length = 0; hist.heap.length = 0; lastT = 0;
+  renderView();
+}
+function fillPalettes() {
+  const ps = $('#palSel');
+  ps.replaceChildren(h('option', { value: '' }, 'Palette…'));
+  (M.palettes.length ? M.palettes.map(p => p.name) : (M.info.palettes || [])).forEach((p, i) => ps.append(h('option', { value: i }, p)));
+}
+function setAB(which) {
+  if (which === st.ab) return;
+  st.slots[st.ab] = settingsText();
+  st.ab = which;
+  if (st.slots[which] == null) st.slots[which] = settingsText(); else applyText(st.slots[which], true);
+  updateAB(); scheduleSave();
+}
+function updateAB() {
+  $('#abA').setAttribute('aria-pressed', String(st.ab === 'A')); $('#abB').setAttribute('aria-pressed', String(st.ab === 'B'));
+  $('#abCopy').textContent = 'Copy ' + st.ab + ' to ' + (st.ab === 'A' ? 'B' : 'A');
+}
+function applyTheme() {
+  const r = document.documentElement;
+  if (st.theme) r.setAttribute('data-theme', st.theme); else r.removeAttribute('data-theme');
+  clearCss();
+  $('#themeBtn').textContent = st.theme === 'light' ? 'Light' : st.theme === 'dark' ? 'Dark' : 'Auto';
+}
+function sizeTop() { document.documentElement.style.setProperty('--topH', $('#top').offsetHeight + 'px'); }
+
+// ----------------------------------------------------------------------- the AMELIA site: share and open presets
+const SITE = /^https?:$/.test(location.protocol) ? location.origin : 'https://amelia.fuzzlab.net';
+const KEEP = ['vol', 'vol.max', 'mute', 'tempo.all', 'screen.view', 'joy.turn', 'joy.space', 'room.follow', 'room.t', 'room.tspan', 'room.h', 'room.hspan', 'room.stir', 'room.react'];   // each machine keeps its own volume and room settings
+function shareToSite() {
+  const text = settingsText();
+  if (!text.trim()) { toast('Nothing to share: every setting is at its firmware default'); return; }
+  const bytes = new TextEncoder().encode(text);
+  let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
+  const t = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  window.open(SITE + '/share#t=' + t + (st.name ? '&n=' + encodeURIComponent(st.name) : ''), '_blank', 'noopener');
+}
+function presetLines(text) {
+  // only settings and routes: a preset from the web never sends other commands to the machine
+  return String(text).split(/\r?\n/).map(l => l.trim()).filter(l => /^set \S+ \S+$/.test(l) || /^route \d+ (off|\S+ \S+ \S+ \S+)$/.test(l)).join('\n');
+}
+async function offerSitePreset() {
+  const m = location.hash.match(/preset=([2-9a-z]{8})\b/);
+  if (!m) return;
+  const ban = $('#siteBanner');
+  let p;
+  try {
+    const r = await fetch(SITE + '/api/presets/' + m[1]);
+    if (!r.ok) throw new Error(r.status === 404 ? 'it was deleted or is not shared any more' : 'the site said ' + r.status);
+    p = await r.json();
+  } catch (e) { ban.hidden = false; ban.replaceChildren(h('span', null, 'Could not fetch that preset: ' + e.message + '.')); return; }
+  const load = () => {
+    const keep = {}; KEEP.forEach(id => { if (M.by[id]) keep[id] = M.base[id]; });
+    const n = applyText(presetLines(p.body));
+    KEEP.forEach(id => { if (id in keep && M.base[id] !== keep[id]) setParam(id, keep[id]); });
+    st.name = p.title; scheduleSave();
+    history.replaceState(null, '', location.pathname + location.search);
+    ban.replaceChildren(h('span', null, h('b', null, 'Loaded “' + p.title + '”. '), link.mode === 'serial'
+      ? 'It is playing on AMELIA. To keep it after a power cut: Export tab > Save on device.'
+      : 'This is the silent demo: press Connect, then load it again to hear it on AMELIA.'),
+      h('span', { class: 'spacer' }), h('button', { class: 'btn small', type: 'button', onclick: () => { ban.hidden = true; } }, 'OK'));
+    toast(n + ' lines applied');
+  };
+  ban.hidden = false;
+  ban.replaceChildren(h('span', null, h('b', null, 'Preset “' + p.title + '”' + (p.author ? ' by ' + p.author : '') + '. '),
+    link.mode === 'serial' ? 'Load it onto AMELIA? Your volume and room settings stay.' : 'Connect AMELIA first to hear it, or load it into the demo.'),
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn small primary', type: 'button', onclick: load }, 'Load it'),
+    h('button', { class: 'btn small', type: 'button', onclick: () => { ban.hidden = true; } }, 'Not now'));
+  // when the machine connects, the question changes
+  const again = setInterval(() => { if (ban.hidden || !ban.textContent.includes('Connect AMELIA first')) { clearInterval(again); return; } if (link.mode === 'serial') { clearInterval(again); offerSitePreset(); } }, 1000);
+}
+
+function init() {
+  const tabs = $('#tabs');
+  TABS.forEach((t, i) => tabs.append(h('button', { class: 'tab', id: 'tab_' + t.id, type: 'button', role: 'tab', 'aria-selected': 'false', title: i < 9 ? 'Shortcut: ' + (i + 1) : '', onclick: () => go(t.id) }, t.label, h('span', { class: 'badge' }))));
+  buildMeters();
+  fillPalettes();
+  let saved = null;
+  try { saved = JSON.parse(lsGet('amyPanel.v1') || 'null'); } catch (e) { saved = null; }
+  if (saved) {
+    st.theme = saved.theme || null; st.compact = !!saved.compact;
+    if (TABS.some(t => t.id === saved.tab)) st.tab = saved.tab;
+    st.saved = Array.isArray(saved.saved) ? saved.saved : [];
+    st.slots = saved.slots || { A: null, B: null }; st.ab = saved.ab === 'B' ? 'B' : 'A';
+    st.name = saved.name || '';
+  }
+  applyTheme();
+  $('#compactBtn').setAttribute('aria-pressed', String(st.compact));
+
+  const vd = () => M.by.vol, vs = $('#volSl'), vo = $('#volOut');
+  vs.addEventListener('input', () => setParam('vol', fromPos(vd(), +vs.value)));
+  vs.addEventListener('dblclick', () => resetParam('vol'));
+  reg('vol', () => { vs.value = String(Math.round(toPos(vd(), M.base.vol))); vo.textContent = Math.round(M.base.vol * 100) + ' %'; }, true);
+  reg('mute', () => { const m = M.base.mute >= 0.5; $('#muteBtn').classList.toggle('on', m); $('#muteBtn').setAttribute('aria-pressed', String(m)); }, true);
+  $('#muteBtn').addEventListener('click', () => setParam('mute', M.base.mute >= 0.5 ? 0 : 1));
+  $('#connBtn').addEventListener('click', () => link.mode === 'desk' ? disconnectDesk() : link.mode === 'serial' ? disconnect(false) : (link.wantDesk = true, connectDesk(true)));
+  $('#usbBtn').addEventListener('click', () => { link.wantDesk = false; connectSerial(); });
+  $('#deskUse').addEventListener('click', () => { const n = deskName(); if (n) { flushPending(); sendLine('desk use ' + n); setTimeout(() => sendLine('values'), 300); } });
+  $('#deskDel').addEventListener('click', () => { const n = deskName(); if (n && confirm('Remove “' + n + '” from Desktop Pests\' palettes?')) sendLine('desk delete ' + n); });
+  $('#deskSave').addEventListener('click', () => {
+    const inp = $('#deskName'), n = inp.value.trim().replace(/\s+/g, ' ');
+    if (!n) { inp.focus(); toast('Give the sound a name first'); return; }
+    if (desk.list.some(p => p.name.toLowerCase() === n.toLowerCase()) && !confirm('Replace the palette “' + n + '”?')) return;
+    flushPending(); desk.pick = n; sendLine('desk save ' + n);
+  });
+  $('#deskName').addEventListener('keydown', e => { if (e.key === 'Enter') $('#deskSave').click(); });
+  $('#deskSel').addEventListener('change', () => { const n = deskName(); if (n) $('#deskName').value = n; });
+  $('#deskRevert').addEventListener('click', () => { if (confirm('Use the palettes Desktop Pests ships with? Yours are kept as palettes.old.json next to them.')) sendLine('desk revert'); });
+  const ps = $('#palSel');
+  ps.addEventListener('change', () => { if (ps.value !== '') choosePalette(+ps.value); ps.value = ''; });
+  $('#abA').addEventListener('click', () => setAB('A'));
+  $('#abB').addEventListener('click', () => setAB('B'));
+  $('#abCopy').addEventListener('click', () => { const other = st.ab === 'A' ? 'B' : 'A'; st.slots[other] = settingsText(); toast('Copied ' + st.ab + ' to ' + other); scheduleSave(); });
+  $('#compactBtn').addEventListener('click', () => { st.compact = !st.compact; $('#compactBtn').setAttribute('aria-pressed', String(st.compact)); $('#view').classList.toggle('compact', st.compact); scheduleSave(); });
+  $('#themeBtn').addEventListener('click', () => { st.theme = st.theme === null ? 'light' : st.theme === 'light' ? 'dark' : null; applyTheme(); scheduleSave(); });
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', clearCss); } catch (e) { /* older browsers */ }
+  $('#chgBtn').addEventListener('click', () => { st.onlyChanged = !st.onlyChanged; renderView(); });
+  $('#resetAll').addEventListener('click', () => {
+    if (!changedIds().length && !routesChanged()) { toast('Already at the firmware defaults'); return; }
+    applyText(''); toast('Everything is back at the firmware default');
+  });
+  const q = $('#q');
+  q.addEventListener('input', () => { st.query = q.value.trim(); renderView(); });
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; st.query = ''; q.blur(); renderView(); } });
+  document.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'm') setParam('mute', M.base.mute >= 0.5 ? 0 : 1);
+    else if (e.key === 'b') sendLine('bell');
+    else if (e.key === 'c') sendLine('chord');
+    else if (e.key === 'n') sendLine('next');
+    else if (e.key === '/') { e.preventDefault(); q.focus(); }
+    else if (/^[1-9]$/.test(e.key) && TABS[+e.key - 1]) go(TABS[+e.key - 1].id);
+  });
+  try {
+    navigator.serial.addEventListener('disconnect', ev => { if (link.port && ev.target === link.port) disconnect(true); });
+    navigator.serial.addEventListener('connect', ev => { if (lastPort && ev.target === lastPort && link.mode !== 'serial') setTimeout(() => openPort(ev.target, false), 600); });
+  } catch (e) { /* no Web Serial */ }
+  sizeTop();
+  try { new ResizeObserver(sizeTop).observe($('#top')); } catch (e) { window.addEventListener('resize', sizeTop); }
+  updateAB();
+  // The panel opens on the demo so nothing is empty; Connect switches to the real device.
+  startDemo();
+  connectDesk(false);
+  // last session's settings go to the demo (a real device keeps its own: it reports them when you connect)
+  if (saved && saved.text) applyText(saved.text, true);
+  let last = 0;
+  const frame = ts => {
+    requestAnimationFrame(frame);
+    if (ts - last < 33) return;
+    last = ts;
+    try { drawMonitor(); } catch (e) { console.error(e); }
+    for (let i = 0; i < live.length; i++) { try { live[i](); } catch (e) { console.error(e); live.splice(i, 1); i--; } }
+  };
+  requestAnimationFrame(frame);
+  offerSitePreset();
+  window.addEventListener('hashchange', offerSitePreset);
+}
+window.__AMY = { M: M, st: st, link: link, setParam: setParam, sendLine: sendLine, go: go, onLine: onLine, settingsText: settingsText, applyText: applyText, get status() { return status; }, notes: notes };
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+</script>
+</body>
+</html>
