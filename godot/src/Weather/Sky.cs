@@ -1709,6 +1709,7 @@ public sealed partial class SkyLayer
         ["wet"] = wet.Count,
         ["drips"] = strips.SelectMany(st => st.Pools.GetValueOrDefault("drip") ?? new List<Pool>()).Where(it => it.Until > 0).Select(it => $"{it.Phase} {it.X:0},{it.Y:0}").ToList(),
         ["rills"] = strips.Sum(st => st.Rills.Count),
+        ["rects"] = rects.ToDictionary(kv => ((long)kv.Key).ToString(), kv => new[] { kv.Value.l, kv.Value.t, kv.Value.r, kv.Value.b }),
         ["films"] = films.ToDictionary(kv => ((long)kv.Key).ToString(), kv => new { max = Math.Round(kv.Value.H.Max(), 2), volume = Math.Round(kv.Value.H.Sum() * kv.Value.D), beads = Beads(kv.Value) }),
         ["settled"] = strips.Sum(s => s.SettledItems.Count),
         ["shown"] = strips.Count(s => s.Shown),

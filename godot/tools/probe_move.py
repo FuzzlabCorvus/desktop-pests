@@ -39,7 +39,8 @@ def check(name, st):
         else: bad.append(d)
     img = ImageGrab.grab().convert("RGB")
     shot(name, img.crop((max(0, l - 40), max(0, t - 40), min(SW, r + 40), min(SH, t + 120))))
-    report({"step": name, "window": [l, t, r, b], "drips_on_side": ok, "drips_off": bad, "films": sky.get("films"), "rills": sky.get("rills"),
+    seen = ((sky.get("rects") or {}).get(str(h)))
+    report({"step": name, "window": [l, t, r, b], "app_sees": seen, "drips_on_side": ok, "drips_off": bad, "films": sky.get("films"), "rills": sky.get("rills"),
             "alive": True})
 
 app, st, env, appdata = launch("move", {"pests": ["jimothy"], "weather": "storm", "weather_front": False, "music": False, "topmost": False}, wait=16)
@@ -49,6 +50,19 @@ drag(h, 220, 40); check("dragged-right-down", st)
 drag(h, -300, -60); check("dragged-left-up", st)
 for _ in range(3): drag(h, 120, 0, 10); drag(h, -120, 0, 10)
 check("shaken", st)
+# a real drag by the title bar, as a person does it (Windows runs its own move loop), looked at mid-drag too
+def title_drag(h, dx, dy, name):
+    l, t, r, b = frame(h)
+    x0, y0 = (l + r) // 2, t + 14
+    move(x0, y0); mouse(0x0002); time.sleep(0.2)
+    for k in range(1, 21):
+        u.SetCursorPos(int(x0 + dx * k / 20), int(y0 + dy * k / 20)); time.sleep(0.03)
+        if k == 10: check(name + "-mid", st)
+    time.sleep(0.2); mouse(0x0004)
+    check(name + "-done", st)
+
+title_drag(h, 260, 60, "title-drag")
+title_drag(h, -260, -60, "title-drag-back")
 app.kill()
 target.kill()
 print("SUMMARY " + json.dumps(results), flush=True)
