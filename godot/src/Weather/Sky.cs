@@ -54,6 +54,7 @@ public sealed partial class SkyLayer
 
     sealed class Strip
     {
+        public readonly Dictionary<IntPtr, ShapeNode> WinNodes = new();     // each window's water on a layer of its own
         public Overlay Ov;
         public bool OwnWindow = true;
         public Area Area;
@@ -690,9 +691,10 @@ public sealed partial class SkyLayer
             double dt = now - s.t;
             bool moved = r.Left != s.r.Left || r.Top != s.r.Top;
             bool resized = r.Right - r.Left != s.r.Right - s.r.Left || r.Bottom - r.Top != s.r.Bottom - s.r.Top;
-            if (resized) { vx = vy = 0; }
+            if (resized) { vx = vy = 0; lastMoved[hw] = now; }
             else if (moved && dt > 1e-4)
             {
+                lastMoved[hw] = now;
                 float ix = (float)((r.Left - s.r.Left) / Math.Max(dt, frameDt * 0.5)), iy = (float)((r.Top - s.r.Top) / Math.Max(dt, frameDt * 0.5));
                 vx = s.vx * 0.35f + ix * 0.65f; vy = s.vy * 0.35f + iy * 0.65f;
             }
@@ -792,6 +794,7 @@ public sealed partial class SkyLayer
         frameDt += (Math.Clamp(dt0, 1 / 240.0, 0.1) - frameDt) * 0.1;
         if (now > nextPoll) { nextPoll = now + 0.15; PollWindows(); }
         else TrackWindows();
+        FadeMovingWindows(dt);
         if (!Near) FlowFilms(dt, app.Weather.Now() is { Wet: true });
         var wx = app.Weather.Now();
         if (now > nextDecay)                 // snow melts and windows dry when the weather moves on
@@ -1261,6 +1264,7 @@ public sealed partial class SkyLayer
         }
         st.BFrost.End(); st.BDrift.End(); st.BParts.End(); st.BPools.End(); st.BWin.End();
         st.SWin.QueueRedraw();
+        WindowLayers(st);
         if (st.Pools.ContainsKey("ripple")) st.SPools.QueueRedraw();
     }
 
@@ -1311,30 +1315,72 @@ public sealed partial class SkyLayer
         }
     }
 
-    /// <summary>Snow drifts, and a sheet of water, along the exposed tops of windows.</summary>
-    void DrawWindows(Strip st, ShapeNode n)
+    /// <summary>The shared layer for things on windows: only drops already falling (they've left the window).
+    /// Each window's own snow, water, trails and clinging drops are drawn by DrawWindow on a layer of its own, so
+    /// it can fade while that window is dragged.</summary>
+    void DrawWindows(Strip st, ShapeNode n) => DrawDrips(st, n, IntPtr.Zero);
+
+    /// <summary>Snow drifts, and a sheet of water, along the exposed tops of one window, with its trails and drops.</summary>
+    void DrawWindow(Strip st, ShapeNode n, IntPtr hw)
     {
-        var (fill, line, width) = SnowStyle();
-        foreach (var (hw, pile) in piles)
+        if (!rects.TryGetValue(hw, out var rc)) return;
+        float cr = CornerR(hw);
+        var segs = exposed.GetValueOrDefault(hw) ?? new();
+        if (piles.TryGetValue(hw, out var pile) && pile.Length > 0 && pile.Max() >= 0.8f)
         {
-            if (!rects.TryGetValue(hw, out var rc) || pile.Length == 0 || pile.Max() < 0.8f) continue;
-            float cr = CornerR(hw);
-            foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
+            var (fill, line, width) = SnowStyle();
+            foreach (var (x0, x1) in segs)
                 DrawSnowCap(st, n, pile, rc, x0, x1, x0 <= rc.l + 1, x1 >= rc.r - 1, cr, fill, line, width);
         }
-        foreach (var (hw, fm) in films)
-            if (rects.TryGetValue(hw, out var rc))
+        if (films.TryGetValue(hw, out var fm))
+            foreach (var (x0, x1) in segs)
             {
-                float cr = CornerR(hw);
-                foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
-                {
-                    bool openL = x0 <= rc.l + 1, openR = x1 >= rc.r - 1;
-                    DrawFilm(st, n, fm, rc.l, rc.t, openL ? rc.l + cr : x0, openR ? rc.r - cr : x1, openL, openR, hw, rc, cr);
-                    if (openL) DrawCorner(st, n, hw, fm, rc, cr, false);
-                    if (openR) DrawCorner(st, n, hw, fm, rc, cr, true);
-                }
+                bool openL = x0 <= rc.l + 1, openR = x1 >= rc.r - 1;
+                DrawFilm(st, n, fm, rc.l, rc.t, openL ? rc.l + cr : x0, openR ? rc.r - cr : x1, openL, openR, hw, rc, cr);
+                if (openL) DrawCorner(st, n, hw, fm, rc, cr, false);
+                if (openR) DrawCorner(st, n, hw, fm, rc, cr, true);
             }
-        DrawDrips(st, n);
+        DrawDrips(st, n, hw);
+    }
+
+    // A window being dragged moves on screen at once, but our picture of it can only follow a frame or two later
+    // (another app's window, drawn by Windows; our overlay, drawn by us). Up close, water on its edges visibly
+    // trailed behind. So whatever sits on a window fades out while it's moving and back in once it settles - it
+    // sloshes about meanwhile, so it comes back a little rearranged.
+    readonly Dictionary<IntPtr, double> lastMoved = new();
+    readonly Dictionary<IntPtr, float> winAlpha = new();
+
+    void WindowLayers(Strip st)
+    {
+        var live = new HashSet<IntPtr>(piles.Keys.Concat(films.Keys));
+        foreach (var r in st.Rills) live.Add(r.Hw);
+        if (st.Pools.TryGetValue("drip", out var dp)) foreach (var it in dp) if (it.Until > 0 && it.Phase != "fall" && it.Hw != IntPtr.Zero) live.Add(it.Hw);
+        foreach (var hw in st.WinNodes.Keys.Where(h => !live.Contains(h)).ToList()) { st.WinNodes[hw].QueueFree(); st.WinNodes.Remove(hw); }
+        foreach (var hw in live)
+        {
+            if (!st.WinNodes.TryGetValue(hw, out var node) || !GodotObject.IsInstanceValid(node))
+            {
+                var h = hw;
+                st.WinNodes[hw] = node = NewShape(st, "OnWindow", 5, n => DrawWindow(st, n, h));
+            }
+            float a = winAlpha.GetValueOrDefault(hw, 1);
+            node.Visible = a > 0.01f;
+            node.Modulate = new Color(1, 1, 1, a);
+            if (node.Visible) node.QueueRedraw();
+        }
+    }
+
+    void FadeMovingWindows(float dt)
+    {
+        double now = Clock.Now;
+        foreach (var hw in rects.Keys)
+        {
+            bool moving = now - lastMoved.GetValueOrDefault(hw, -9) < 0.15;
+            float a = winAlpha.GetValueOrDefault(hw, 1);
+            a = moving ? Math.Max(0, a - dt * 16) : Math.Min(1, a + dt * 3.5f);       // out in ~60 ms, back in ~0.3 s
+            winAlpha[hw] = a;
+        }
+        foreach (var hw in winAlpha.Keys.Where(h => !rects.ContainsKey(h)).ToList()) { winAlpha.Remove(hw); lastMoved.Remove(hw); }
     }
 
     /// <summary>Snow lying on a window top: the pile's 8-px columns smoothed into one soft drift (sampled every few
@@ -1455,14 +1501,15 @@ public sealed partial class SkyLayer
     /// <summary>Drips in the same water as the film on top: a wet trail down the window's side that dries from the
     /// top, and the drop itself -- a bead swelling over the corner, a teardrop that runs and catches on the way
     /// down, a drop hanging under the bottom corner, then falling, stretched.</summary>
-    void DrawDrips(Strip st, ShapeNode n)
+    /// <summary>hw: that window's trails and clinging drops; IntPtr.Zero: drops that are falling free.</summary>
+    void DrawDrips(Strip st, ShapeNode n, IntPtr hw)
     {
         var (body, rim, lw) = WaterLook();
         float k = FilmK;
         Vector2 P(float x, float y) => PixelStyle ? new Vector2(MathF.Round(x / lw) * lw, MathF.Round(y / lw) * lw) : new Vector2(x, y);
         foreach (var r in st.Rills)
         {
-            if (!rects.TryGetValue(r.Hw, out var rc) || r.Y1 - r.Y0 < 2) continue;
+            if (r.Hw != hw || !rects.TryGetValue(r.Hw, out var rc) || r.Y1 - r.Y0 < 2) continue;
             float fade = st.T > r.Dry ? 1 - (float)Math.Min(1, (st.T - r.Dry) / 2.2) : 1;
             float edgeX = (r.Right ? rc.r : rc.l) - st.Gx, outward = r.Right ? 1 : -1;
             float y0 = rc.t + r.Y0 - st.Gy, y1 = rc.t + r.Y1 - st.Gy;
@@ -1489,6 +1536,7 @@ public sealed partial class SkyLayer
         foreach (var it in drips)
         {
             if (it.Until == 0) continue;
+            if (it.Phase == "fall" ? hw != IntPtr.Zero : it.Hw != hw) continue;
             float r = it.Size * 0.5f, x = it.X + it.Side * r * 0.75f, y = it.Y;
             switch (it.Phase)
             {
