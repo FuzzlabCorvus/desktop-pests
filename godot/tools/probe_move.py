@@ -61,6 +61,37 @@ def title_drag(h, dx, dy, name):
     time.sleep(0.2); mouse(0x0004)
     check(name + "-done", st)
 
+# moving at a steady speed, as in a drag: how far the water on top trails (or leads) the window, in the picture
+import threading
+def glide(h, dx, secs):
+    rc = wt.RECT(); u.GetWindowRect(h, ctypes.byref(rc))
+    t0 = time.time()
+    while True:
+        k = min(1.0, (time.time() - t0) / secs)
+        u.SetWindowPos(h, 0, int(rc.left + dx * k), rc.top, 0, 0, 0x0001 | 0x0004 | 0x0010)
+        if k >= 1: break
+        time.sleep(0.004)
+
+def water_span(img, l, t, r):
+    import numpy as np
+    a = np.asarray(img.crop((max(0, l - 120), t - 6, min(SW, r + 120), t - 1)).convert("RGB")).astype(int)
+    bg = np.median(a.reshape(-1, 3), axis=0)
+    wet = (np.abs(a - bg).sum(2) > 60).any(0)
+    xs = np.nonzero(wet)[0]
+    return (int(xs.min()) + max(0, l - 120), int(xs.max()) + max(0, l - 120)) if len(xs) else None
+
+for speed in (700, 1400):
+    for sign in (1, -1):
+        th = threading.Thread(target=glide, args=(h, sign * int(speed * 0.8), 0.8)); th.start()
+        time.sleep(0.45)
+        img = ImageGrab.grab(); l, t, r, b = frame(h)
+        th.join()
+        span = water_span(img, l, t, r)
+        lag = None if span is None else ((span[0] - l) + (span[1] - r)) / 2
+        report({"step": f"glide {sign * speed}px/s", "window": [l, t, r, b], "water": span, "water_offset_px": lag})
+        shot(f"glide{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
+        time.sleep(1.0)
+
 title_drag(h, 260, 60, "title-drag")
 title_drag(h, -260, -60, "title-drag-back")
 app.kill()
