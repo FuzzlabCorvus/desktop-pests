@@ -39,7 +39,7 @@ public sealed partial class SkyLayer
     sealed class Pool
     {
         public double Until, Start;
-        public float X, Y, Vx, Vy, Floor, Bottom, Top, Size, Wait;
+        public float X, Y, Vx, Vy, Floor, Bottom, Top, Size, Wait, Side;
         public Rill Rill;
         public int Fr;
         public string Img, Phase;
@@ -142,6 +142,16 @@ public sealed partial class SkyLayer
     readonly Dictionary<IntPtr, float[]> piles = new();
     readonly Dictionary<IntPtr, float> wet = new();
     readonly Dictionary<IntPtr, Film> films = new();
+    readonly Dictionary<IntPtr, float> cornerR = new();
+
+    /// <summary>The window's top-corner rounding (the water wraps round it), looked up once per window read.</summary>
+    float CornerR(IntPtr hw)
+    {
+        if (cornerR.TryGetValue(hw, out var r)) return r;
+        r = Win32.IsWindows && FakeWindows == null ? Win32.CornerRadius(hw) : 8 * FilmK;
+        cornerR[hw] = r;
+        return r;
+    }
 
     /// <summary>The water lying along a window's top edge: a row of little columns of water (heights in screen
     /// pixels) that flows like shallow water. Drops landing make mounds that spread in ripples and merge; thin water
@@ -530,6 +540,7 @@ public sealed partial class SkyLayer
         else if (FakeWindows != null) list = FakeWindows;
         else list = Win32.VisibleWindows(app.OwnPid).Select(w => (w.h, (float)w.r.Left, (float)w.r.Top, (float)w.r.Right, (float)w.r.Bottom)).ToList();
         var prev = new Dictionary<IntPtr, (float l, float t, float r, float b)>(rects);
+        cornerR.Clear();
         Wins = list;
         rects.Clear();
         foreach (var w in list) rects[w.Item1] = (w.Item2, w.Item3, w.Item4, w.Item5);
@@ -710,19 +721,21 @@ public sealed partial class SkyLayer
             float w = wet[hw];
             if (w < 3 || !rects.TryGetValue(hw, out var rc)) continue;
             var ex = exposed.GetValueOrDefault(hw) ?? new();
-            foreach (var (x, ok) in new[] { (rc.l - 2, ex.Any(s => s.x0 <= rc.l + 1)), (rc.r + 1, ex.Any(s => s.x1 >= rc.r - 1)) })
+            float cr = CornerR(hw);
+            foreach (var (x, ok) in new[] { (rc.l, ex.Any(s => s.x0 <= rc.l + 1)), (rc.r, ex.Any(s => s.x1 >= rc.r - 1)) })
             {
                 if (ok && st.R.NextDouble() < Math.Min(1, w / 25) * 0.7 * dt * (wetWeather ? 1 : 0.3))
                 {
                     var it = Free(st, "drip");
                     if (it == null) continue;
                     it.Size = U(st.R, 5.5, 7.5) * FilmK;                     // the drop's width (px)
-                    it.X = x - st.Gx; it.Top = rc.t - st.Gy; it.Y = it.Top + it.Size * 0.4f; it.Vy = 0; it.Bottom = rc.b - st.Gy;
+                    it.X = x - st.Gx; it.Side = x <= rc.l ? -1 : 1;              // the window's edge, and which side of it
+                    it.Top = rc.t + cr - st.Gy; it.Y = it.Top + it.Size * 0.4f; it.Vy = 0; it.Bottom = rc.b - st.Gy;
                     it.Phase = "gather"; it.Wait = U(st.R, 0.35, 0.9); it.Until = 1e9; it.Hw = hw; it.Rill = null; it.Start = st.T;
                     wet[hw] = w - 1;
                     if (films.TryGetValue(hw, out var fm) && fm.H.Length > 4)        // the drip is water leaving the ledge
                     {
-                        int at = x < rc.l ? 0 : fm.H.Length - 1, dir = at == 0 ? 1 : -1;
+                        int at = x <= rc.l ? Math.Min(fm.H.Length - 4, (int)(cr / fm.D)) : Math.Max(3, fm.H.Length - 1 - (int)(cr / fm.D)), dir = x <= rc.l ? 1 : -1;
                         for (int k = 0; k < 4; k++) fm.H[at + dir * k] *= 0.45f + 0.12f * k;
                     }
                 }
@@ -1282,9 +1295,74 @@ public sealed partial class SkyLayer
         }
         foreach (var (hw, fm) in films)
             if (rects.TryGetValue(hw, out var rc))
+            {
+                float cr = CornerR(hw);
                 foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
-                    DrawFilm(st, n, fm, rc.l, rc.t, x0, x1);
+                {
+                    bool openL = x0 <= rc.l + 1, openR = x1 >= rc.r - 1;
+                    DrawFilm(st, n, fm, rc.l, rc.t, openL ? rc.l + cr : x0, openR ? rc.r - cr : x1, openL, openR, hw, rc, cr);
+                    if (openL) DrawCorner(st, n, hw, fm, rc, cr, false);
+                    if (openR) DrawCorner(st, n, hw, fm, rc, cr, true);
+                }
+            }
         DrawDrips(st, n);
+    }
+
+    /// <summary>The water going round a window's top corner: a curved band following the corner's rounding, as
+    /// thick as the film where it leaves the top and as thick as the trail (or nothing) where it reaches the side.</summary>
+    void DrawCorner(Strip st, ShapeNode n, IntPtr hw, Film fm, (float l, float t, float r, float b) rc, float R, bool right)
+    {
+        float k = FilmK, dry = 0.25f * k;
+        int n0 = fm.H.Length;
+        int col = Math.Clamp((int)((right ? rc.r - R - rc.l : R) / fm.D), 0, n0 - 1);     // the column the film ends on
+        float hEnd = col <= 0 || col >= n0 - 1 ? fm.H[col] : 0.25f * fm.H[col - 1] + 0.5f * fm.H[col] + 0.25f * fm.H[col + 1];
+        if (hEnd > dry) return;                     // the film reaches the corner and draws it, in one piece
+        var arc = CornerArc(st, hw, rc, R, right, 0);
+        if (arc == null) return;
+        var (body, rim, lw) = WaterLook();
+        var (outer, inner, shine) = arc.Value;
+        int N = outer.Length - 1;
+        var surf = body; surf.A = body.A * 1.15f;
+        var frame = body; frame.A = body.A * 0.45f;
+        var pts = new Vector2[2 * (N + 1)]; var cols = new Color[pts.Length];
+        for (int i = 0; i <= N; i++) { pts[2 * i] = outer[i]; cols[2 * i] = surf; pts[2 * i + 1] = inner[i]; cols[2 * i + 1] = frame; }
+        var idx = new int[N * 6];
+        for (int i = 0, t = 0; i < N; i++)
+        {
+            int a0 = 2 * i, b0 = 2 * i + 1, a1 = 2 * i + 2, b1 = 2 * i + 3;
+            idx[t++] = a0; idx[t++] = a1; idx[t++] = b0; idx[t++] = b0; idx[t++] = a1; idx[t++] = b1;
+        }
+        RenderingServer.CanvasItemAddTriangleArray(n.GetCanvasItem(), idx, pts, cols);
+        n.DrawPolylineColors(outer, shine.Select(f => new Color(rim.R, rim.G, rim.B, rim.A * f)).ToArray(), lw, !PixelStyle);
+    }
+
+    /// <summary>The water going round a window's top corner, from the top (as thick as the film there) to the side
+    /// (as thick as the trail running down it, or thinning away to nothing): the surface and frame points along the
+    /// corner's curve, strip-local, and how brightly each catches the light.</summary>
+    (Vector2[] outer, Vector2[] inner, float[] shine)? CornerArc(Strip st, IntPtr hw, (float l, float t, float r, float b) rc, float R, bool right, float hTop)
+    {
+        float hSide = 0;
+        foreach (var r in st.Rills)
+            if (r.Hw == hw && r.Right == right && r.Y0 <= R + 1.5f && r.Y1 > r.Y0 + 1)
+                hSide = Math.Max(hSide, r.W * (st.T > r.Dry ? 1 - (float)Math.Min(1, (st.T - r.Dry) / 2.2) : 1));
+        if (hTop <= 0 && hSide <= 0) return null;
+        var (_, _, lw) = WaterLook();
+        float Rr = Math.Max(R, 0.5f);
+        var c = new Vector2((right ? rc.r - Rr : rc.l + Rr) - st.Gx, rc.t + Rr - st.Gy);
+        int N = Math.Clamp((int)(Rr * 1.2f), 4, 14);
+        var inner = new Vector2[N + 1]; var outer = new Vector2[N + 1]; var shine = new float[N + 1];
+        for (int i = 0; i <= N; i++)
+        {
+            float t = i / (float)N, s = t * t * (3 - 2 * t);
+            float ang = MathF.PI * 0.5f + (right ? -1 : 1) * MathF.PI * 0.5f * t;        // from straight up to straight out
+            var dir = new Vector2(MathF.Cos(ang), -MathF.Sin(ang));
+            float h = hTop + (hSide - hTop) * s;
+            if (hSide <= 0) h *= MathF.Sqrt(Math.Max(0, 1 - s));                        // nothing running down: it thins away round the corner
+            inner[i] = c + dir * Rr; outer[i] = c + dir * (Rr + h);
+            if (PixelStyle) outer[i] = new Vector2(MathF.Round(outer[i].X / lw) * lw, MathF.Round(outer[i].Y / lw) * lw);
+            shine[i] = right ? 0.35f + 0.3f * (1 - t) : 0.65f + 0.35f * t;           // the left corner faces the light
+        }
+        return (outer, inner, shine);
     }
 
     (Color body, Color rim, float lw) WaterLook() => PixelStyle
@@ -1303,7 +1381,7 @@ public sealed partial class SkyLayer
         {
             if (!rects.TryGetValue(r.Hw, out var rc) || r.Y1 - r.Y0 < 2) continue;
             float fade = st.T > r.Dry ? 1 - (float)Math.Min(1, (st.T - r.Dry) / 2.2) : 1;
-            float x = (r.Right ? rc.r + 1 : rc.l - 2) - st.Gx;
+            float edgeX = (r.Right ? rc.r : rc.l) - st.Gx, outward = r.Right ? 1 : -1;
             float y0 = rc.t + r.Y0 - st.Gy, y1 = rc.t + r.Y1 - st.Gy;
             var rng = new Random(r.Seed);
             float ph = U(rng, 0, 6.3f), fr = U(rng, 0.05f, 0.11f);
@@ -1312,8 +1390,10 @@ public sealed partial class SkyLayer
             for (int i = 0; i <= segs; i++)
             {
                 float y = y0 + (y1 - y0) * i / segs;
-                float w = r.W * fade * (0.7f + 0.3f * MathF.Sin((y - rc.t + st.Gy) * fr / k + ph)) * Math.Min(1, (y1 - y) / (3 * k) + 0.35f);
-                left[i] = P(x - w * 0.5f, y); right[i] = P(x + w * 0.5f, y);
+                float from = (y - y0) / (6 * k);                       // full width where it leaves the corner, then wavering
+                float wav = 0.7f + 0.3f * MathF.Sin((y - rc.t + st.Gy) * fr / k + ph);
+                float w = r.W * fade * (from < 1 ? 1 + (wav - 1) * from : wav) * Math.Min(1, (y1 - y) / (3 * k) + 0.35f);
+                left[i] = P(edgeX + outward * w, y); right[i] = P(edgeX, y);      // "left" = the outer, lit side
             }
             var poly = new Vector2[(segs + 1) * 2];
             for (int i = 0; i <= segs; i++) { poly[i] = left[i]; poly[poly.Length - 1 - i] = right[i]; }
@@ -1326,7 +1406,7 @@ public sealed partial class SkyLayer
         foreach (var it in drips)
         {
             if (it.Until == 0) continue;
-            float r = it.Size * 0.5f, x = it.X, y = it.Y;
+            float r = it.Size * 0.5f, x = it.X + it.Side * r * 0.75f, y = it.Y;
             switch (it.Phase)
             {
                 case "gather":
@@ -1508,7 +1588,8 @@ public sealed partial class SkyLayer
 
     /// <summary>One exposed stretch of a window's water: a clear, slightly blue body with a bright rim on top
     /// and a glint on the fuller beads.</summary>
-    void DrawFilm(Strip st, ShapeNode node, Film fm, float left, float top, float x0, float x1)
+    void DrawFilm(Strip st, ShapeNode node, Film fm, float left, float top, float x0, float x1, bool flowL = false, bool flowR = false,
+                  IntPtr hw = default, (float l, float t, float r, float b) rc = default, float cornerRad = 0)
     {
         float k = FilmK, dry = 0.25f * k;
         var H = fm.H; int n = H.Length; float D = fm.D;
@@ -1528,6 +1609,8 @@ public sealed partial class SkyLayer
                 int a = iStart, b = i - 1;
                 iStart = -1;
                 float xa = Math.Max(x0, left + a * D - D * 0.5f), xb = Math.Min(x1, left + b * D + D * 0.5f);
+                if (flowL && a == i0) xa = x0;                 // reaches the corner: runs right up to its curve
+                if (flowR && b == i1) xb = x1;
                 if (xb - xa < 1) continue;
                 // the shape: a short wet stretch is a bead (a lens holding its water, rounder the fuller it is);
                 // a long one is the film itself, rounding down to the frame at its ends (the meniscus)
@@ -1543,55 +1626,62 @@ public sealed partial class SkyLayer
                         float u = (x - (xa + xb) * 0.5f) / (width * 0.5f);
                         return dome * MathF.Sqrt(Math.Max(0, 1 - u * u));
                     }
-                    float edge = Math.Min(x - xa, xb - x), taper = Math.Min(1, edge / (2.5f * D));
+                    float el = flowL && xa <= x0 + 0.5f ? 1e9f : x - xa, er = flowR && xb >= x1 - 0.5f ? 1e9f : xb - x;   // flows on round the corner
+                    float edge = Math.Min(el, er), taper = Math.Min(1, edge / (2.5f * D));
                     return Hs(j) * MathF.Sqrt(taper);
                 }
                 filmPts.Clear();
+                bool joinL = flowL && xa <= x0 + 0.5f, joinR = flowR && xb >= x1 - 0.5f;
                 for (int j = a; j <= b; j++)
                 {
                     float x = Math.Clamp(left + j * D, xa, xb), hj = Shape(j);
                     if (PixelStyle) { float q = Math.Max(1, Sc / 3f); x = MathF.Round(x / Sc) * Sc; hj = MathF.Round(hj / q) * q; }
                     filmPts.Add(new Vector2(x - ox, top - hj - oy));
                 }
+                // where it carries on round a corner, the surface reaches right to the corner's curve at full height
+                if (joinL && filmPts.Count > 0 && filmPts[0].X > xa - ox + 0.01f) filmPts.Insert(0, new Vector2(xa - ox, filmPts[0].Y));
+                if (joinR && filmPts.Count > 0 && filmPts[^1].X < xb - ox - 0.01f) filmPts.Add(new Vector2(xb - ox, filmPts[^1].Y));
                 int m = filmPts.Count;
                 if (m < 2) continue;
-                // the outline: up from the frame at one end, along the surface, back down at the other
-                var poly = new Vector2[m * 2 + 2];
-                var cols = new Color[poly.Length];
                 var surfTop = body; surfTop.A = body.A * 1.15f;
                 var atFrame = body; atFrame.A = body.A * 0.45f;
-                poly[0] = new Vector2(xa - ox, top - oy); cols[0] = atFrame;
-                for (int q = 0; q < m; q++) { poly[1 + q] = filmPts[q]; cols[1 + q] = surfTop; }
-                poly[m + 1] = new Vector2(xb - ox, top - oy); cols[m + 1] = atFrame;
-                for (int q = 0; q < m; q++) { poly[m + 2 + q] = new Vector2(filmPts[m - 1 - q].X, top - oy); cols[m + 2 + q] = atFrame; }
-                var outline = new Vector2[m + 2];
-                outline[0] = poly[0]; for (int q = 0; q < m; q++) outline[q + 1] = filmPts[q]; outline[m + 1] = poly[m + 1];
-                // one strip of triangles, brightest at the surface and clearest down at the frame
-                var tp = new Vector2[2 * m + 2]; var tc = new Color[tp.Length];
-                tp[0] = poly[0]; tc[0] = atFrame; tp[1] = poly[0]; tc[1] = atFrame;
+                // one strip of triangles, brightest at the surface and clearest down at the frame: (surface, frame)
+                // pairs from one end to the other -- round a corner's curve too, where the water carries on that way
+                var tops = new List<Vector2>(m + 30); var bots = new List<Vector2>(m + 30); var shines = new List<float>(m + 30);
+                var arcL = joinL ? CornerArc(st, hw, rc, cornerRad, false, top - oy - filmPts[0].Y) : null;
+                var arcR = joinR ? CornerArc(st, hw, rc, cornerRad, true, top - oy - filmPts[^1].Y) : null;
+                if (arcL != null)
+                    for (int q = arcL.Value.outer.Length - 1; q >= 1; q--) { tops.Add(arcL.Value.outer[q]); bots.Add(arcL.Value.inner[q]); shines.Add(arcL.Value.shine[q]); }
+                else { tops.Add(new Vector2(xa - ox, top - oy)); bots.Add(new Vector2(xa - ox, top - oy)); shines.Add(-1); }
                 for (int q = 0; q < m; q++)
                 {
-                    tp[2 + 2 * q] = filmPts[q]; tc[2 + 2 * q] = surfTop;
-                    tp[3 + 2 * q] = new Vector2(filmPts[q].X, top - oy); tc[3 + 2 * q] = atFrame;
+                    float dy = (q + 1 < m ? filmPts[q + 1].Y : filmPts[q].Y) - (q > 0 ? filmPts[q - 1].Y : filmPts[q].Y);   // >0: surface falling to the right
+                    tops.Add(filmPts[q]); bots.Add(new Vector2(filmPts[q].X, top - oy));
+                    shines.Add(Math.Clamp(0.55f + dy / Math.Max(1f, k) * 0.35f, 0.25f, 1f));       // light from the upper left
                 }
-                tp[^2] = poly[m + 1]; tc[^2] = atFrame; tp[^1] = poly[m + 1]; tc[^1] = atFrame;
-                var idx = new int[(tp.Length / 2 - 1) * 6];
-                for (int q = 0, t = 0; q + 1 < tp.Length / 2; q++)
+                if (arcR != null)
+                    for (int q = 1; q < arcR.Value.outer.Length; q++) { tops.Add(arcR.Value.outer[q]); bots.Add(arcR.Value.inner[q]); shines.Add(arcR.Value.shine[q]); }
+                else { tops.Add(new Vector2(xb - ox, top - oy)); bots.Add(new Vector2(xb - ox, top - oy)); shines.Add(-1); }
+                int pc = tops.Count;
+                var tp = new Vector2[2 * pc]; var tc = new Color[tp.Length];
+                for (int q = 0; q < pc; q++)
+                {
+                    tp[2 * q] = tops[q]; tc[2 * q] = shines[q] < 0 ? atFrame : surfTop;
+                    tp[2 * q + 1] = bots[q]; tc[2 * q + 1] = atFrame;
+                }
+                var idx = new int[(pc - 1) * 6];
+                for (int q = 0, t = 0; q + 1 < pc; q++)
                 {
                     int a0 = 2 * q, b0 = 2 * q + 1, a1 = 2 * q + 2, b1 = 2 * q + 3;
                     idx[t++] = a0; idx[t++] = a1; idx[t++] = b0;
                     idx[t++] = b0; idx[t++] = a1; idx[t++] = b1;
                 }
                 RenderingServer.CanvasItemAddTriangleArray(node.GetCanvasItem(), idx, tp, tc);
-                // light from the upper left: the rim shines where the surface faces it, dims where it faces away
-                var rimCols = new Color[m];
-                for (int q = 0; q < m; q++)
-                {
-                    float dy = (q + 1 < m ? filmPts[q + 1].Y : filmPts[q].Y) - (q > 0 ? filmPts[q - 1].Y : filmPts[q].Y);   // >0: surface falling to the right
-                    float shine = Math.Clamp(0.55f + dy / Math.Max(1f, k) * 0.35f, 0.25f, 1f);
-                    rimCols[q] = new Color(rim.R, rim.G, rim.B, rim.A * shine);
-                }
-                if (m >= 2) node.DrawPolylineColors(filmPts.ToArray(), rimCols, lw, !PixelStyle);
+                // the bright surface, along the film and round the corners
+                var rimPts = new List<Vector2>(pc); var rimCols = new List<Color>(pc);
+                for (int q = 0; q < pc; q++)
+                    if (shines[q] >= 0) { rimPts.Add(tops[q]); rimCols.Add(new Color(rim.R, rim.G, rim.B, rim.A * shines[q])); }
+                if (rimPts.Count >= 2) node.DrawPolylineColors(rimPts.ToArray(), rimCols.ToArray(), lw, !PixelStyle);
                 node.DrawLine(new Vector2(xa - ox, top - oy + lw * 0.5f), new Vector2(xb - ox, top - oy + lw * 0.5f), shade, lw);   // where it meets the frame
                 // a glint on each fuller bead
                 for (int j = Math.Max(a, 1); j < Math.Min(b, n - 1); j++)

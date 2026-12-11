@@ -53,6 +53,7 @@ public static class Win32
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetWindowAttributeInt(IntPtr h, int attr, out int v, int size);
     [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")] public static extern int DwmSetWindowAttributeInt(IntPtr h, int attr, ref int v, int size);
     [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
@@ -241,6 +242,21 @@ public static class Win32
         }
         catch (Exception e) { d["error"] = e.Message; }
         return d;
+    }
+
+    /// <summary>How round a window's top corners are, in real pixels: Windows 11 rounds them (8 px at 100%
+    /// scaling), unless the window is maximized; Windows 10 doesn't.</summary>
+    public static float CornerRadius(IntPtr h)
+    {
+        if (!IsWindows || Environment.OSVersion.Version.Build < 22000) return 0;
+        try
+        {
+            if (IsZoomed(h)) return 0;
+            if (DwmGetWindowAttribute(h, 33, out int pref, 4) == 0 && pref == 1) return 0;    // DWMWA_WINDOW_CORNER_PREFERENCE: do not round
+            uint dpi = GetDpiForWindow(h);
+            return 8f * (dpi == 0 ? 96 : dpi) / 96f;
+        }
+        catch (Exception) { return 0; }
     }
 
     public static bool OnBattery()
