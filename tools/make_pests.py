@@ -287,7 +287,7 @@ def bin_body(c, ox=0, lid="closed"):
     c.poly([(19.5 + ox, 20), (21.5 + ox, 23), (17.5 + ox, 23)], "Y")     # recycling triangle
     c.set(19 + ox, 22, "n")
     c.rect(15 + ox, 28, 24 + ox, 29, "p")        # foot
-    for wx in (12.5, 27.5):
+    for wx in (27.5,):                           # one wheel, at the back (the bin is seen a little from the side)
         c.ellipse(wx + ox, 28.6, 1.6, 1.6, "M")
         c.set(int(wx + ox), 28, "l")
     if lid == "closed":

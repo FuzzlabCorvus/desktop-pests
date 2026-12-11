@@ -911,7 +911,7 @@ def _wheelie_bin(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, i
         c.paint(leaf, lit(leaf, rgb("#4f8a3a") * rng.uniform(0.85, 1.15), 0.3 * S, amb=0.45, diff=0.8,
                           rim=0.4, rim_col=MOSS_LIGHT))
     ground_moss(c, 15.0 + o, 25.0 + o, seed=19, mushrooms=((16.2 + o, 1.6, 0.6),))
-    for wx in (11.9, 28.1):      # chunky wheels at the back corners, in front of the moss
+    for wx in (28.1,):           # one chunky wheel, at the back, in front of the moss
         wm = mask_ellipse(wx + o, 28.6, 1.75, 1.7)
         c.paint(wm, lit(wm, rgb("#1a1a1e"), 0.5 * S, amb=0.5, diff=0.75, spec=0.5, rim=0.4, rim_col=MOON))
         c.paint(mask_ellipse(wx + o, 28.6, 0.7, 0.65), rgb("#8a8a92"), silhouette=False)
