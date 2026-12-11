@@ -75,11 +75,8 @@ def monitor_dpi():
 
 r0, mn, cur_rel, mx = get_scale()
 orig_rel = cur_rel
-set_result = set_rel(mx) if mx > cur_rel else None
-time.sleep(3)
-dpi_now = monitor_dpi()
 print("DPI " + json.dumps({"res_before": before_res, "res_now": want, "res_result": res_result, "modes": avail[-6:], "get": r0,
-                           "rel": [mn, cur_rel, mx], "set": set_result, "monitor_dpi": dpi_now}), flush=True)
+                           "rel": [mn, cur_rel, mx], "monitor_dpi": monitor_dpi()}), flush=True)
 
 # ---- the app, both ways
 here = os.path.dirname(os.path.abspath(__file__))
@@ -95,14 +92,20 @@ def crisp(img):
     total = sum(c for c, _ in cols) or 1
     return round(sum(c for c, _ in cols[:12]) / total, 3)
 
+set_result = None
 try:
     for mode in ("stretched", "native"):
+        set_rel(orig_rel); time.sleep(3)
+        # started at the normal scaling, which it keeps as its "system" scaling; then the monitor's scaling goes up,
+        # as if it were a second monitor scaled differently
         app, st, env, appdata = launch("dpi-" + mode, {"pests": ["jimothy"], "weather": "off", "music": False, "overlay_dpi": mode,
-                                                       "movement_enabled": False, "pomo_badge": False}, wait=10)
+                                                       "movement_enabled": False, "pomo_badge": False}, wait=9)
+        set_result = set_rel(mx) if mx > orig_rel else None
+        time.sleep(7)
         move(SW - 20, 20); time.sleep(0.6)
         s = status(st)
         p = (s.get("pests") or [{}])[0]
-        info = {"step": mode, "alive": app.poll() is None, "dpi": s.get("dpi"), "overlays": s.get("overlays"), "pest": p}
+        info = {"step": mode, "set": set_result, "monitor_dpi": monitor_dpi(), "alive": app.poll() is None, "dpi": s.get("dpi"), "overlays": s.get("overlays"), "pest": p}
         if "x" in p:
             img = ImageGrab.grab(all_screens=True)
             box = (int(p["x"]) - 10, int(p["y"]) - 10, int(p["x"] + p["w"]) + 10, int(p["y"] + p["h"]) + 10)
@@ -112,6 +115,6 @@ try:
         report(info)
         app.kill(); time.sleep(1.5)
 finally:
-    if set_result is not None: set_rel(orig_rel)
+    set_rel(orig_rel)
     target.kill()
 print("SUMMARY " + json.dumps(results), flush=True)
