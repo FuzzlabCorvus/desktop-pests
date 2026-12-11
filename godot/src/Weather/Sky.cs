@@ -136,6 +136,19 @@ public sealed partial class SkyLayer
     readonly Dictionary<IntPtr, List<(float x0, float x1)>> exposed = new();
     readonly Dictionary<IntPtr, float[]> piles = new();
     readonly Dictionary<IntPtr, float> wet = new();
+    readonly Dictionary<IntPtr, Film> films = new();
+
+    /// <summary>The water lying along a window's top edge: a row of little columns of water (heights in screen
+    /// pixels) that flows like shallow water. Drops landing make mounds that spread in ripples and merge; thin water
+    /// won't creep onto a dry edge until enough has gathered, so it sits in beads and puddles; a window dragged
+    /// sideways sloshes it; it runs off the corners (the drips) and dries when the rain stops.</summary>
+    sealed class Film
+    {
+        public float[] H, F;          // water height per column; flow between column i and i+1
+        public float D;               // column width (px)
+        public float LastL, Vx;       // for sloshing when the window moves
+        public Film(int n, float d) { H = new float[n]; F = new float[Math.Max(0, n - 1)]; D = d; }
+    }
     public static List<(IntPtr, float, float, float, float)> FakeWindows;      // tests: windows on a machine without any
 
     public SkyLayer(App app, bool near) { this.app = app; Near = near; }
@@ -561,6 +574,7 @@ public sealed partial class SkyLayer
         }
         foreach (var hw in piles.Keys.Where(h => !rects.ContainsKey(h)).ToList()) piles.Remove(hw);
         foreach (var hw in wet.Keys.Where(h => !rects.ContainsKey(h)).ToList()) wet.Remove(hw);
+        foreach (var hw in films.Keys.Where(h => !rects.ContainsKey(h)).ToList()) films.Remove(hw);
         foreach (var st in strips)
         {
             IndexStrip(st);
@@ -694,6 +708,11 @@ public sealed partial class SkyLayer
                     if (it == null) continue;
                     it.X = x - st.Gx; it.Y = rc.t - st.Gy + 6; it.Vy = 0; it.Bottom = rc.b - st.Gy; it.Phase = "slide"; it.Until = 1e9; it.Hw = hw;
                     wet[hw] = w - 1;
+                    if (films.TryGetValue(hw, out var fm) && fm.H.Length > 4)        // the drip is water leaving the ledge
+                    {
+                        int at = x < rc.l ? 0 : fm.H.Length - 1, dir = at == 0 ? 1 : -1;
+                        for (int k = 0; k < 4; k++) fm.H[at + dir * k] *= 0.45f + 0.12f * k;
+                    }
                 }
             }
         }
@@ -713,6 +732,7 @@ public sealed partial class SkyLayer
         float dt = (float)Math.Min(dt0, 0.1);
         if (now > nextPoll) { nextPoll = now + 0.15; PollWindows(); }
         else TrackWindows();
+        if (!Near) FlowFilms(dt, app.Weather.Now() is { Wet: true });
         var wx = app.Weather.Now();
         if (now > nextDecay)                 // snow melts and windows dry when the weather moves on
         {
@@ -844,7 +864,12 @@ public sealed partial class SkyLayer
                     float? landed = null;
                     if (hit is { } hh)
                     {
-                        if (hh.kind == 'L') { landed = hh.top; wet[hh.hw] = Math.Min(60f, wet.GetValueOrDefault(hh.hw) + 0.5f); }
+                        if (hh.kind == 'L')
+                        {
+                            landed = hh.top;
+                            wet[hh.hw] = Math.Min(60f, wet.GetValueOrDefault(hh.hw) + 0.5f);
+                            AddWater(hh.hw, p.X + st.Gx, (0.5f + 0.4f * p.Layer) * Sc / 3f);
+                        }
                     }
                     else if (p.Y > ground) landed = ground;
                     if (hit != null || landed != null)
@@ -1138,23 +1163,6 @@ public sealed partial class SkyLayer
             }
             st.BWin.Add(Img(it.Name), x, y, "s");
         }
-        // beads along wet window tops (always in the same places for a window)
-        var bead = Img("bead");
-        int beads = 0;
-        foreach (var (hw, w) in wet)
-        {
-            if (w < 2 || bead == null || !rects.TryGetValue(hw, out var rc)) continue;
-            var rng = new Random(hw.GetHashCode());
-            foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
-            {
-                float x = x0 + U(rng, 6, 30);
-                while (x < x1 - 6 && beads < 120)
-                {
-                    if (rng.NextDouble() < Math.Min(0.85, w / 30)) { st.BWin.Add(bead, x - st.Gx, rc.t - st.Gy + Sc / 2, "s"); beads++; }
-                    x += U(rng, 18, 60);
-                }
-            }
-        }
         st.BFrost.End(); st.BDrift.End(); st.BParts.End(); st.BPools.End(); st.BWin.End();
         st.SWin.QueueRedraw();
         if (st.Pools.ContainsKey("ripple")) st.SPools.QueueRedraw();
@@ -1224,13 +1232,236 @@ public sealed partial class SkyLayer
                 if (pts.Count >= 4) FillOutline(n, Clean(pts), fill, line, width);
             }
         }
-        var sheet = PixelStyle ? new Color("#9db8de") : new Color("#b9cdea");
-        float sw = PixelStyle ? Math.Max(1, Sc / 3) : Math.Max(1, MathF.Round(Sc / 2f));
-        foreach (var (hw, w) in wet)
+        foreach (var (hw, fm) in films)
+            if (rects.TryGetValue(hw, out var rc))
+                foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
+                    DrawFilm(st, n, fm, rc.l, rc.t, x0, x1);
+    }
+
+    // ------------------------------------------------------------ water on the window tops
+
+    float FilmK => Sc / 3f;
+
+    int Beads(Film fm)          // tests: separate wet stretches along the edge
+    {
+        int c = 0; bool inside = false;
+        foreach (var v in fm.H) { bool w = v > 0.25f * FilmK; if (w && !inside) c++; inside = w; }
+        return c;
+    }
+
+    void AddWater(IntPtr hw, float screenX, float amount)
+    {
+        if (!rects.TryGetValue(hw, out var rc)) return;
+        var fm = FilmFor(hw, rc);
+        int i = (int)((screenX - rc.l) / fm.D);
+        if (i < 0 || i >= fm.H.Length) return;
+        float cap = 8f * FilmK;
+        // a drop lands as a little mound: most of it where it hits, some either side
+        for (int k = -1; k <= 1; k++)
         {
-            if (w < 6 || !rects.TryGetValue(hw, out var rc)) continue;     // a thin sheet of water clinging to the top edge
-            foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
-                n.DrawLine(new Vector2(x0 - st.Gx + 2, rc.t - st.Gy), new Vector2(x1 - st.Gx - 2, rc.t - st.Gy), sheet, sw);
+            int j = i + k;
+            if (j < 0 || j >= fm.H.Length) continue;
+            fm.H[j] = Math.Min(cap, fm.H[j] + amount * (k == 0 ? 0.5f : 0.25f));
+        }
+        // the impact pushes water outwards both ways: a ripple runs off along the edge
+        if (fm.H[i] > 0.6f * FilmK)
+        {
+            float kick = 14f * FilmK * amount;
+            if (i > 0) fm.F[i - 1] -= kick;
+            if (i < fm.F.Length) fm.F[i] += kick;
+        }
+    }
+
+    Film FilmFor(IntPtr hw, (float l, float t, float r, float b) rc)
+    {
+        float d = Math.Max(2f, 3f * FilmK);
+        int n = Math.Max(2, (int)((rc.r - rc.l) / d) + 1);
+        if (!films.TryGetValue(hw, out var fm) || fm.D != d)
+        {
+            fm = new Film(n, d) { LastL = rc.l };
+            films[hw] = fm;
+        }
+        else if (fm.H.Length != n)                         // resized: keep the water that still fits
+        {
+            var nf = new Film(n, d) { LastL = rc.l };
+            Array.Copy(fm.H, nf.H, Math.Min(n, fm.H.Length));
+            films[hw] = fm = nf;
+        }
+        return fm;
+    }
+
+    /// <summary>Shallow water along each wet window top ("virtual pipes": the water in each column pushes on its
+    /// neighbours by its height; the flow has a little momentum, so mounds spread in ripples and slosh).</summary>
+    void FlowFilms(float dt, bool raining)
+    {
+        if (films.Count == 0) return;
+        float k = FilmK;
+        float g = 70f * k, drag = 8f;                    // wave speed ~ sqrt(g h); drag = how quickly it settles (it's a thin film: viscous)
+        float dry = 0.18f * k, creep = 1.3f * k;           // below "dry" the edge counts as dry; water only creeps onto it from "creep" up
+        float evap = (raining ? 0.03f : 0.35f) * k;        // px per second
+        float soak = raining ? 0.55f : 0.12f;               // and a share per second runs off the back of the frame
+        int steps = Math.Clamp((int)MathF.Ceiling(dt * 120), 1, 4);
+        float h = dt / steps;
+        foreach (var (hw, fm) in films.ToList())
+        {
+            if (!rects.TryGetValue(hw, out var rc)) continue;
+            if (fm.H.Length != Math.Max(2, (int)((rc.r - rc.l) / fm.D) + 1)) FilmFor(hw, rc);
+            var fmm = films[hw];
+            var H = fmm.H; var F = fmm.F; int n = H.Length; float D = fmm.D;
+            // the window moving sideways: the water lags behind (sloshes to the trailing side)
+            float vx = dt > 0 ? (rc.l - fmm.LastL) / dt : 0;
+            float accel = Math.Clamp((vx - fmm.Vx) / Math.Max(dt, 1e-3f), -6000, 6000);
+            fmm.Vx = vx; fmm.LastL = rc.l;
+            var ex = exposed.GetValueOrDefault(hw);
+            bool openL = ex != null && ex.Any(s => s.x0 <= rc.l + 1), openR = ex != null && ex.Any(s => s.x1 >= rc.r - 1);
+            for (int s = 0; s < steps; s++)
+            {
+                for (int i = 0; i < n - 1; i++)
+                {
+                    float a = H[i], b = H[i + 1];
+                    // pinned: thin water doesn't spread onto a dry edge (so it sits in beads until they merge)
+                    if ((b < dry && a < creep) || (a < dry && b < creep)) { F[i] = 0; continue; }
+                    F[i] += h * (g * (a - b) / D - accel * 0.02f * (a + b) * 0.5f);
+                    F[i] *= MathF.Max(0, 1 - drag * h);
+                }
+                // never move more water out of a column than it has
+                for (int i = 0; i < n; i++)
+                {
+                    float outF = (i < n - 1 ? Math.Max(0, F[i]) : 0) + (i > 0 ? Math.Max(0, -F[i - 1]) : 0);
+                    float most = H[i] * D / h;
+                    if (outF > most && outF > 0)
+                    {
+                        float sc = most / outF;
+                        if (i < n - 1 && F[i] > 0) F[i] *= sc;
+                        if (i > 0 && F[i - 1] < 0) F[i - 1] *= sc;
+                    }
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    float inF = (i > 0 ? F[i - 1] : 0) - (i < n - 1 ? F[i] : 0);
+                    H[i] = Math.Max(0, H[i] + h * inF / D);
+                }
+                // over an open corner a little runs off (the rest leaves as the drips)
+                if (openL && H[0] > creep) H[0] -= (H[0] - creep) * Math.Min(1, 3 * h);
+                if (openR && H[n - 1] > creep) H[n - 1] -= (H[n - 1] - creep) * Math.Min(1, 3 * h);
+            }
+            float total = 0;
+            for (int i = 0; i < n; i++) { H[i] = Math.Max(0, H[i] - evap * dt - H[i] * soak * dt); total += H[i]; }
+            if (total < dry) films.Remove(hw);
+        }
+    }
+
+    static readonly List<Vector2> filmPts = new();
+
+    /// <summary>How hard a column of water pushes on its neighbours. Thick water just levels out; thin water
+    /// (under about 1.5 px at normal size) pushes *less* the more it has, so a thin film is unstable and pulls
+    /// itself into beads -- surface tension, roughly. Rain keeps the film thick; as it eases off the film beads up.</summary>
+    static float Press(float h, float k)
+    {
+        float h0 = 3f * k;
+        return h - 3f * h * MathF.Exp(-h / h0);
+    }
+
+    /// <summary>One exposed stretch of a window's water: a clear, slightly blue body with a bright rim on top
+    /// and a glint on the fuller beads.</summary>
+    void DrawFilm(Strip st, ShapeNode node, Film fm, float left, float top, float x0, float x1)
+    {
+        float k = FilmK, dry = 0.25f * k;
+        var H = fm.H; int n = H.Length; float D = fm.D;
+        var body = PixelStyle ? new Color(0.66f, 0.78f, 0.93f, 0.66f) : new Color(0.74f, 0.84f, 0.96f, 0.6f);
+        var rim = PixelStyle ? new Color(0.9f, 0.95f, 1f, 0.9f) : new Color(1f, 1f, 1f, 0.75f);
+        var shade = new Color(0.25f, 0.35f, 0.5f, PixelStyle ? 0.45f : 0.3f);
+        float lw = PixelStyle ? Math.Max(1, Sc / 3) : 1f;
+        int i0 = Math.Max(0, (int)((x0 - left) / D)), i1 = Math.Min(n - 1, (int)((x1 - left) / D));
+        float ox = st.Gx, oy = st.Gy;
+        float Hs(int i) => i <= 0 || i >= n - 1 ? H[Math.Clamp(i, 0, n - 1)] : 0.25f * H[i - 1] + 0.5f * H[i] + 0.25f * H[i + 1];
+        int iStart = -1;
+        for (int i = i0; i <= i1 + 1; i++)
+        {
+            bool w = i <= i1 && Hs(i) > dry;
+            if (w && iStart < 0) iStart = i;
+            if (!w && iStart >= 0)
+            {
+                int a = iStart, b = i - 1;
+                iStart = -1;
+                float xa = Math.Max(x0, left + a * D - D * 0.5f), xb = Math.Min(x1, left + b * D + D * 0.5f);
+                if (xb - xa < 1) continue;
+                // the shape: a short wet stretch is a bead (a lens holding its water, rounder the fuller it is);
+                // a long one is the film itself, rounding down to the frame at its ends (the meniscus)
+                float width = xb - xa, vol = 0;
+                for (int j = a; j <= b; j++) vol += Hs(j) * D;
+                bool bead = width < 18 * k;
+                float dome = bead ? Math.Min(1.5f * vol / Math.Max(1, width), width * 0.45f) : 0;
+                float Shape(int j)
+                {
+                    float x = Math.Clamp(left + j * D, xa, xb);
+                    if (bead)
+                    {
+                        float u = (x - (xa + xb) * 0.5f) / (width * 0.5f);
+                        return dome * MathF.Sqrt(Math.Max(0, 1 - u * u));
+                    }
+                    float edge = Math.Min(x - xa, xb - x), taper = Math.Min(1, edge / (2.5f * D));
+                    return Hs(j) * MathF.Sqrt(taper);
+                }
+                filmPts.Clear();
+                for (int j = a; j <= b; j++)
+                {
+                    float x = Math.Clamp(left + j * D, xa, xb), hj = Shape(j);
+                    if (PixelStyle) { float q = Math.Max(1, Sc / 3f); x = MathF.Round(x / Sc) * Sc; hj = MathF.Round(hj / q) * q; }
+                    filmPts.Add(new Vector2(x - ox, top - hj - oy));
+                }
+                int m = filmPts.Count;
+                if (m < 2) continue;
+                // the outline: up from the frame at one end, along the surface, back down at the other
+                var poly = new Vector2[m * 2 + 2];
+                var cols = new Color[poly.Length];
+                var surfTop = body; surfTop.A = body.A * 1.15f;
+                var atFrame = body; atFrame.A = body.A * 0.45f;
+                poly[0] = new Vector2(xa - ox, top - oy); cols[0] = atFrame;
+                for (int q = 0; q < m; q++) { poly[1 + q] = filmPts[q]; cols[1 + q] = surfTop; }
+                poly[m + 1] = new Vector2(xb - ox, top - oy); cols[m + 1] = atFrame;
+                for (int q = 0; q < m; q++) { poly[m + 2 + q] = new Vector2(filmPts[m - 1 - q].X, top - oy); cols[m + 2 + q] = atFrame; }
+                var outline = new Vector2[m + 2];
+                outline[0] = poly[0]; for (int q = 0; q < m; q++) outline[q + 1] = filmPts[q]; outline[m + 1] = poly[m + 1];
+                // one strip of triangles, brightest at the surface and clearest down at the frame
+                var tp = new Vector2[2 * m + 2]; var tc = new Color[tp.Length];
+                tp[0] = poly[0]; tc[0] = atFrame; tp[1] = poly[0]; tc[1] = atFrame;
+                for (int q = 0; q < m; q++)
+                {
+                    tp[2 + 2 * q] = filmPts[q]; tc[2 + 2 * q] = surfTop;
+                    tp[3 + 2 * q] = new Vector2(filmPts[q].X, top - oy); tc[3 + 2 * q] = atFrame;
+                }
+                tp[^2] = poly[m + 1]; tc[^2] = atFrame; tp[^1] = poly[m + 1]; tc[^1] = atFrame;
+                var idx = new int[(tp.Length / 2 - 1) * 6];
+                for (int q = 0, t = 0; q + 1 < tp.Length / 2; q++)
+                {
+                    int a0 = 2 * q, b0 = 2 * q + 1, a1 = 2 * q + 2, b1 = 2 * q + 3;
+                    idx[t++] = a0; idx[t++] = a1; idx[t++] = b0;
+                    idx[t++] = b0; idx[t++] = a1; idx[t++] = b1;
+                }
+                RenderingServer.CanvasItemAddTriangleArray(node.GetCanvasItem(), idx, tp, tc);
+                // light from the upper left: the rim shines where the surface faces it, dims where it faces away
+                var rimCols = new Color[m];
+                for (int q = 0; q < m; q++)
+                {
+                    float dy = (q + 1 < m ? filmPts[q + 1].Y : filmPts[q].Y) - (q > 0 ? filmPts[q - 1].Y : filmPts[q].Y);   // >0: surface falling to the right
+                    float shine = Math.Clamp(0.55f + dy / Math.Max(1f, k) * 0.35f, 0.25f, 1f);
+                    rimCols[q] = new Color(rim.R, rim.G, rim.B, rim.A * shine);
+                }
+                if (m >= 2) node.DrawPolylineColors(filmPts.ToArray(), rimCols, lw, !PixelStyle);
+                node.DrawLine(new Vector2(xa - ox, top - oy + lw * 0.5f), new Vector2(xb - ox, top - oy + lw * 0.5f), shade, lw);   // where it meets the frame
+                // a glint on each fuller bead
+                for (int j = Math.Max(a, 1); j < Math.Min(b, n - 1); j++)
+                {
+                    float hj = Shape(j);
+                    if (hj > 1.4f * k && hj >= Shape(j - 1) && hj >= Shape(j + 1))
+                    {
+                        var c = new Vector2(left + j * D - D * 0.4f - ox, top - hj * 0.62f - oy);
+                        if (PixelStyle) node.DrawRect(new Rect2(MathF.Round(c.X / lw) * lw, MathF.Round(c.Y / lw) * lw, lw, lw), new Color(1, 1, 1, 0.95f));
+                        else node.DrawCircle(c, Math.Max(0.8f, 0.45f * k), new Color(1, 1, 1, 0.9f));
+                    }
+                }
+            }
         }
     }
 
@@ -1243,6 +1474,7 @@ public sealed partial class SkyLayer
         ["wins"] = Wins.Count,
         ["piles"] = piles.Count,
         ["wet"] = wet.Count,
+        ["films"] = films.ToDictionary(kv => ((long)kv.Key).ToString(), kv => new { max = Math.Round(kv.Value.H.Max(), 2), volume = Math.Round(kv.Value.H.Sum() * kv.Value.D), beads = Beads(kv.Value) }),
         ["settled"] = strips.Sum(s => s.SettledItems.Count),
         ["shown"] = strips.Count(s => s.Shown),
         ["on_top"] = OnTop,

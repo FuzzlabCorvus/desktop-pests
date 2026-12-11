@@ -261,9 +261,33 @@ public partial class Main : Node2D
         life += delta;
         try { app.Tick(delta); }
         catch (Exception e) { Log.Error(e.ToString()); }
-        if (shotPath != null && !shotDone && life > double.Parse(Args.GetValueOrDefault("shot-at", "4"), CultureInfo.InvariantCulture) && app.Ovs.List.Count > 0)
+        if (shotPath != null && !shotDone && life > double.Parse(Args.GetValueOrDefault("shot-at", "4"), CultureInfo.InvariantCulture) + seriesN * seriesEvery && app.Ovs.List.Count > 0)
         {
             shotDone = true;
+            if (Args.TryGetValue("shot-series", out var ser))          // tests: N shots, every T seconds (shot.png, shot-s1.png, ...)
+            {
+                var sp = ser.Split(',');
+                seriesEvery = double.Parse(sp[1], CultureInfo.InvariantCulture);
+                if (seriesN == 0) baseShot = shotPath;
+                seriesN++;
+                if (seriesN < int.Parse(sp[0])) shotDone = false;
+                shotPath = baseShot.Replace(".png", $"-s{seriesN}.png");
+                var cur = seriesN == 1 ? baseShot : baseShot.Replace(".png", $"-s{seriesN - 1}.png");
+                SaveShots(cur);
+            }
+            else SaveShots(shotPath);
+        }
+        if (statusPath != null && life - statusT > 0.5) { statusT = life; WriteStatus(); }
+        if (quitAfter > 0 && life > quitAfter) { WriteStatus(); app.Shutdown(); }
+    }
+
+    int seriesN;
+    double seriesEvery;
+    string baseShot;
+
+    void SaveShots(string shotPath)
+    {
+        {
             try
             {
                 app.Ovs.List[0].Win.GetTexture().GetImage().SavePng(shotPath);
@@ -281,8 +305,6 @@ public partial class Main : Node2D
             }
             catch (Exception e) { GD.PrintErr(e.Message); }
         }
-        if (statusPath != null && life - statusT > 0.5) { statusT = life; WriteStatus(); }
-        if (quitAfter > 0 && life > quitAfter) { WriteStatus(); app.Shutdown(); }
     }
 
     public static void Event(string e) => I?.events.Add($"{I.life:0.0} {e}");
