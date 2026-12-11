@@ -39,11 +39,15 @@ public sealed partial class SkyLayer
     sealed class Pool
     {
         public double Until, Start;
-        public float X, Y, Vx, Vy, Floor, Bottom;
+        public float X, Y, Vx, Vy, Floor, Bottom, Top, Size, Wait;
+        public Rill Rill;
         public int Fr;
         public string Img, Phase;
         public IntPtr Hw;
     }
+
+    /// <summary>The wet trail a drip leaves down a window's side (relative to the window, so it moves with it).</summary>
+    sealed class Rill { public IntPtr Hw; public bool Right; public float Y0, Y1, W; public double Dry; public int Seed; }
 
     sealed class Settled { public IntPtr Hw; public float Dx, Dy; public string Name; public double Until; }
     sealed class Clump { public float X, Y, Vy, R; }
@@ -71,6 +75,7 @@ public sealed partial class SkyLayer
         public Batcher BFrost, BDrift, BParts, BPools, BWin;
         public ShapeNode SPile, SPools, SWin;
         public LandingView Landing;
+        public readonly List<Rill> Rills = new();
     }
 
     /// <summary>"Show where the rain lands": every window the weather knows about (outlined) and the parts of
@@ -706,7 +711,9 @@ public sealed partial class SkyLayer
                 {
                     var it = Free(st, "drip");
                     if (it == null) continue;
-                    it.X = x - st.Gx; it.Y = rc.t - st.Gy + 6; it.Vy = 0; it.Bottom = rc.b - st.Gy; it.Phase = "slide"; it.Until = 1e9; it.Hw = hw;
+                    it.Size = U(st.R, 5.5, 7.5) * FilmK;                     // the drop's width (px)
+                    it.X = x - st.Gx; it.Top = rc.t - st.Gy; it.Y = it.Top + it.Size * 0.4f; it.Vy = 0; it.Bottom = rc.b - st.Gy;
+                    it.Phase = "gather"; it.Wait = U(st.R, 0.35, 0.9); it.Until = 1e9; it.Hw = hw; it.Rill = null; it.Start = st.T;
                     wet[hw] = w - 1;
                     if (films.TryGetValue(hw, out var fm) && fm.H.Length > 4)        // the drip is water leaving the ledge
                     {
@@ -1037,11 +1044,45 @@ public sealed partial class SkyLayer
             foreach (var it in drips)
             {
                 if (it.Until == 0) continue;
-                if (it.Phase == "slide")
+                float dk = FilmK;
+                if (it.Phase == "gather")                          // water swelling over the corner
                 {
-                    it.Vy = Math.Min(it.Vy + 110 * dt, 170);
-                    it.Y += it.Vy * dt;
-                    if (it.Y >= it.Bottom) it.Phase = "fall";
+                    it.Wait -= dt;
+                    it.Y = it.Top + it.Size * (0.4f + 0.6f * Math.Clamp(1 - it.Wait / 0.9f, 0, 1));
+                    if (it.Wait <= 0)
+                    {
+                        it.Phase = "slide"; it.Vy = 0; it.Wait = 0;
+                        if (rects.TryGetValue(it.Hw, out var rc0))
+                        {
+                            it.Rill = new Rill { Hw = it.Hw, Right = it.X + st.Gx > (rc0.l + rc0.r) / 2, Y0 = it.Top + st.Gy - rc0.t, Y1 = it.Y + st.Gy - rc0.t,
+                                                 W = it.Size * 0.4f, Dry = 1e9, Seed = st.R.Next() };
+                            st.Rills.Add(it.Rill);
+                        }
+                    }
+                }
+                else if (it.Phase == "slide")                     // runs, catches, runs again (stick-slip), thinning as it wets the edge
+                {
+                    if (it.Wait > 0) { it.Wait -= dt; it.Vy = 0; }
+                    else
+                    {
+                        float top = (45 + 40 * it.Size / (6f * dk)) * dk;
+                        it.Vy = Math.Min(it.Vy + 220 * dk * dt, top);
+                        it.Y += it.Vy * dt;
+                        if (st.R.NextDouble() < 0.9 * dt) it.Wait = U(st.R, 0.08, 0.45);
+                    }
+                    it.Size = Math.Max(3.4f * dk, it.Size - 0.5f * dk * dt * (it.Vy > 0 ? 1 : 0));
+                    if (it.Rill != null && rects.TryGetValue(it.Hw, out var rc1)) it.Rill.Y1 = it.Y + st.Gy - rc1.t;
+                    if (it.Y >= it.Bottom) { it.Y = it.Bottom; it.Phase = "hang"; it.Wait = U(st.R, 0.25, 0.75); }
+                }
+                else if (it.Phase == "hang")                       // gathers under the bottom corner, then lets go
+                {
+                    it.Wait -= dt;
+                    it.Size = Math.Min(it.Size * (1 + 0.5f * dt), 7.5f * dk);
+                    if (it.Wait <= 0)
+                    {
+                        it.Phase = "fall"; it.Vy = 40 * dk;
+                        if (it.Rill != null) { it.Rill.Dry = st.T; it.Rill = null; }
+                    }
                 }
                 else
                 {
@@ -1056,6 +1097,9 @@ public sealed partial class SkyLayer
                     }
                 }
             }
+        // trails dry: from the top down, then gone
+        st.Rills.RemoveAll(r => !rects.ContainsKey(r.Hw) || (st.T - r.Dry > 2.2));
+        foreach (var r in st.Rills) if (st.T > r.Dry) r.Y0 = Math.Min(r.Y1, r.Y0 + (r.Y1 - r.Y0) * (float)Math.Min(1, dt * 0.9));
         // settled leaves and petals fade away in time, and a strong gust can lift them off
         st.SettledItems.RemoveAll(it => t > it.Until || (gust > 1.45f && R.NextDouble() < 0.6 * dt));
         // pools: splashes, spray, trails, ripples
@@ -1150,7 +1194,6 @@ public sealed partial class SkyLayer
                 {
                     case "splash": st.BPools.Add(Img($"splash_{it.Fr}"), it.X, it.Y, "s"); break;
                     case "spray": case "trail": st.BPools.Add(Img(it.Img ?? "spray"), it.X, it.Y); break;
-                    case "drip": st.BPools.Add(Img("drip"), it.X, it.Y); break;
                 }
             }
         foreach (var it in st.SettledItems)
@@ -1236,6 +1279,102 @@ public sealed partial class SkyLayer
             if (rects.TryGetValue(hw, out var rc))
                 foreach (var (x0, x1) in exposed.GetValueOrDefault(hw) ?? new())
                     DrawFilm(st, n, fm, rc.l, rc.t, x0, x1);
+        DrawDrips(st, n);
+    }
+
+    (Color body, Color rim, float lw) WaterLook() => PixelStyle
+        ? (new Color(0.66f, 0.78f, 0.93f, 0.66f), new Color(0.9f, 0.95f, 1f, 0.9f), Math.Max(1, Sc / 3))
+        : (new Color(0.74f, 0.84f, 0.96f, 0.6f), new Color(1f, 1f, 1f, 0.75f), 1f);
+
+    /// <summary>Drips in the same water as the film on top: a wet trail down the window's side that dries from the
+    /// top, and the drop itself -- a bead swelling over the corner, a teardrop that runs and catches on the way
+    /// down, a drop hanging under the bottom corner, then falling, stretched.</summary>
+    void DrawDrips(Strip st, ShapeNode n)
+    {
+        var (body, rim, lw) = WaterLook();
+        float k = FilmK;
+        Vector2 P(float x, float y) => PixelStyle ? new Vector2(MathF.Round(x / lw) * lw, MathF.Round(y / lw) * lw) : new Vector2(x, y);
+        foreach (var r in st.Rills)
+        {
+            if (!rects.TryGetValue(r.Hw, out var rc) || r.Y1 - r.Y0 < 2) continue;
+            float fade = st.T > r.Dry ? 1 - (float)Math.Min(1, (st.T - r.Dry) / 2.2) : 1;
+            float x = (r.Right ? rc.r + 1 : rc.l - 2) - st.Gx;
+            float y0 = rc.t + r.Y0 - st.Gy, y1 = rc.t + r.Y1 - st.Gy;
+            var rng = new Random(r.Seed);
+            float ph = U(rng, 0, 6.3f), fr = U(rng, 0.05f, 0.11f);
+            int segs = Math.Max(2, (int)((y1 - y0) / (4 * k)));
+            var left = new Vector2[segs + 1]; var right = new Vector2[segs + 1];
+            for (int i = 0; i <= segs; i++)
+            {
+                float y = y0 + (y1 - y0) * i / segs;
+                float w = r.W * fade * (0.7f + 0.3f * MathF.Sin((y - rc.t + st.Gy) * fr / k + ph)) * Math.Min(1, (y1 - y) / (3 * k) + 0.35f);
+                left[i] = P(x - w * 0.5f, y); right[i] = P(x + w * 0.5f, y);
+            }
+            var poly = new Vector2[(segs + 1) * 2];
+            for (int i = 0; i <= segs; i++) { poly[i] = left[i]; poly[poly.Length - 1 - i] = right[i]; }
+            var c = body; c.A *= 0.75f * fade;
+            if (Geometry2D.TriangulatePolygon(poly).Length > 0) n.DrawColoredPolygon(poly, c);
+            var rc2 = rim; rc2.A *= 0.6f * fade;
+            n.DrawPolyline(left, rc2, lw, !PixelStyle);                         // the lit side
+        }
+        if (!st.Pools.TryGetValue("drip", out var drips)) return;
+        foreach (var it in drips)
+        {
+            if (it.Until == 0) continue;
+            float r = it.Size * 0.5f, x = it.X, y = it.Y;
+            switch (it.Phase)
+            {
+                case "gather":
+                {
+                    float g = Math.Clamp((y - it.Top) / Math.Max(0.1f, it.Size), 0.2f, 1);
+                    Drop(n, P(x, y), r * g, r * g, 0, body, rim, lw);
+                    break;
+                }
+                case "slide":
+                    Drop(n, P(x, y), r, r * (it.Vy > 1 ? 1.15f : 1f), r * (it.Vy > 1 ? 2.4f : 1.4f), body, rim, lw);
+                    break;
+                case "hang":
+                    Drop(n, P(x, y + r * 0.6f), r, r * 1.25f, r * 1.2f, body, rim, lw);
+                    break;
+                default:                                                           // falling: stretched by its speed
+                    float stretch = Math.Min(2.2f, 1 + it.Vy / (900 * k));
+                    Drop(n, P(x, y), r * 0.85f, r * 0.85f * stretch, r * 0.6f * stretch, body, rim, lw);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>A drop of water: a round bottom (rx, ry) with a tail of the given length above it, clear with a
+    /// lit rim on the upper left and a glint.</summary>
+    void Drop(ShapeNode n, Vector2 c, float rx, float ry, float tail, Color body, Color rim, float lw)
+    {
+        if (rx < 0.4f) return;
+        const int N = 14;
+        var pts = new List<Vector2>(N + 3);
+        for (int i = 0; i <= N; i++)                                   // the bottom half and sides, left to right
+        {
+            float a = MathF.PI + MathF.PI * i / N;
+            pts.Add(c + new Vector2(MathF.Cos(a) * rx, -MathF.Sin(a) * ry));
+        }
+        if (tail > 0.5f) pts.Add(c + new Vector2(rx * 0.25f, -ry * 0.3f - tail * 0.6f));
+        pts.Add(c + new Vector2(0, -ry * 0.2f - tail));                 // the tip
+        if (tail > 0.5f) pts.Add(c + new Vector2(-rx * 0.25f, -ry * 0.3f - tail * 0.6f));
+        var poly = pts.ToArray();
+        var fill = body; fill.A = Math.Min(1, body.A * 1.25f);
+        if (Geometry2D.TriangulatePolygon(poly).Length > 0) n.DrawColoredPolygon(poly, fill);
+        // lit rim on the upper left, a darker edge underneath (light bending through it), and a glint
+        var arc = new Vector2[6];
+        for (int i = 0; i < 6; i++) { float a = MathF.PI * (0.62f + 0.5f * i / 5f); arc[i] = c + new Vector2(MathF.Cos(a) * rx * 0.92f, -MathF.Sin(a) * ry * 0.92f); }
+        n.DrawPolyline(arc, rim, lw, !PixelStyle);
+        var under = new Vector2[6];
+        for (int i = 0; i < 6; i++) { float a = MathF.PI * (1.25f + 0.5f * i / 5f); under[i] = c + new Vector2(MathF.Cos(a) * rx * 0.95f, -MathF.Sin(a) * ry * 0.95f); }
+        n.DrawPolyline(under, new Color(0.25f, 0.35f, 0.5f, PixelStyle ? 0.5f : 0.35f), lw, !PixelStyle);
+        if (rx > 1.6f * FilmK)
+        {
+            var gp = c + new Vector2(-rx * 0.35f, -ry * 0.35f);
+            if (PixelStyle) n.DrawRect(new Rect2(MathF.Round(gp.X / lw) * lw, MathF.Round(gp.Y / lw) * lw, lw, lw), new Color(1, 1, 1, 0.95f));
+            else n.DrawCircle(gp, Math.Max(0.7f, rx * 0.22f), new Color(1, 1, 1, 0.9f));
+        }
     }
 
     // ------------------------------------------------------------ water on the window tops
@@ -1368,8 +1507,7 @@ public sealed partial class SkyLayer
     {
         float k = FilmK, dry = 0.25f * k;
         var H = fm.H; int n = H.Length; float D = fm.D;
-        var body = PixelStyle ? new Color(0.66f, 0.78f, 0.93f, 0.66f) : new Color(0.74f, 0.84f, 0.96f, 0.6f);
-        var rim = PixelStyle ? new Color(0.9f, 0.95f, 1f, 0.9f) : new Color(1f, 1f, 1f, 0.75f);
+        var (body, rim, _) = WaterLook();
         var shade = new Color(0.25f, 0.35f, 0.5f, PixelStyle ? 0.45f : 0.3f);
         float lw = PixelStyle ? Math.Max(1, Sc / 3) : 1f;
         int i0 = Math.Max(0, (int)((x0 - left) / D)), i1 = Math.Min(n - 1, (int)((x1 - left) / D));
@@ -1474,6 +1612,8 @@ public sealed partial class SkyLayer
         ["wins"] = Wins.Count,
         ["piles"] = piles.Count,
         ["wet"] = wet.Count,
+        ["drips"] = strips.SelectMany(st => st.Pools.GetValueOrDefault("drip") ?? new List<Pool>()).Where(it => it.Until > 0).Select(it => $"{it.Phase} {it.X:0},{it.Y:0}").ToList(),
+        ["rills"] = strips.Sum(st => st.Rills.Count),
         ["films"] = films.ToDictionary(kv => ((long)kv.Key).ToString(), kv => new { max = Math.Round(kv.Value.H.Max(), 2), volume = Math.Round(kv.Value.H.Sum() * kv.Value.D), beads = Beads(kv.Value) }),
         ["settled"] = strips.Sum(s => s.SettledItems.Count),
         ["shown"] = strips.Count(s => s.Shown),
