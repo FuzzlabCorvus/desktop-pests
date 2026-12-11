@@ -298,6 +298,7 @@ public partial class Main : Node2D
                 ["released"] = app.Released,
                 ["scale"] = app.Scale,
                 ["monitors"] = app.Monitors.Select(a => new[] { a.L, a.T, a.R, a.B }).ToList(),
+                ["dpi"] = Win32.DpiInfo(app.Ovs.List.Count > 0 ? app.Ovs.List[0].Hwnd : IntPtr.Zero),
                 ["overlays"] = app.Ovs.List.Select(ov => new Dictionary<string, object>
                 {
                     ["size"] = new[] { ov.Win.Size.X, ov.Win.Size.Y },

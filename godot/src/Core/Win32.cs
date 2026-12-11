@@ -148,6 +148,48 @@ public static class Win32
         return list;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
+    [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr h);
+    [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
+
+    /// <summary>Tests: how Windows treats this app's coordinates (unaware / system / per-monitor, v2 or not), and each
+    /// monitor's scaling.</summary>
+    public static Dictionary<string, object> DpiInfo(IntPtr someWindow)
+    {
+        var d = new Dictionary<string, object>();
+        if (!IsWindows) return d;
+        try
+        {
+            var c = GetThreadDpiAwarenessContext();
+            d["thread"] = GetAwarenessFromDpiAwarenessContext(c);
+            d["thread_v2"] = AreDpiAwarenessContextsEqual(c, new IntPtr(-4));
+            if (someWindow != IntPtr.Zero)
+            {
+                var w = GetWindowDpiAwarenessContext(someWindow);
+                d["window"] = GetAwarenessFromDpiAwarenessContext(w);
+                d["window_v2"] = AreDpiAwarenessContextsEqual(w, new IntPtr(-4));
+                d["window_dpi"] = GetDpiForWindow(someWindow);
+            }
+            d["system_dpi"] = GetDpiForSystem();
+            var mons = new List<object>();
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, hdc, r, x) =>
+            {
+                var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                GetMonitorInfoW(m, ref mi);
+                GetDpiForMonitor(m, 0, out uint dx, out _);
+                mons.Add(new { rect = new[] { mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom }, dpi = dx });
+                return true;
+            }, IntPtr.Zero);
+            d["monitors"] = mons;
+        }
+        catch (Exception e) { d["error"] = e.Message; }
+        return d;
+    }
+
     public static bool OnBattery()
     {
         if (!IsWindows) return false;
