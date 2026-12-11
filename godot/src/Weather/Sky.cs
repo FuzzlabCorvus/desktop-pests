@@ -836,19 +836,16 @@ public sealed partial class SkyLayer
         }
     }
 
-    /// <summary>Where a pest standing on the taskbar edge would be out of the rain: under a window that hovers
-    /// above that spot (rain and snow stop on window tops). Returns the x to stand at (its centre), cx itself if
-    /// it's already sheltered, or null.</summary>
+    /// <summary>Where a pest standing on the taskbar edge would be out of the rain: in the rain shadow of a
+    /// window hovering above that spot. Rain falls at a slant in the wind, so the shadow isn't straight under the
+    /// window: it's shifted downwind, by more the higher the window is. A spot counts as dry when every line back
+    /// up along the rain, from the pest's feet and from its head, at the gentlest and the steepest slant the
+    /// gusts give, runs into the window. Worked out from the window rectangles and the wind, so it costs nothing
+    /// per raindrop. Returns the x to stand at (its centre), cx itself if it's already sheltered, or null.</summary>
     public float? DrySpot(Area area, float ground, int pw, int ph, float cx)
     {
         if (!(Settings.Bool("weather_windows") && Settings.Bool("weather_sky") && Settings.Bool("weather_shelter") && strips.Count > 0)) return null;
-        var spans = new List<(float a, float b)>();
-        foreach (var (hw, l0, t, r0, b) in Wins)
-        {
-            float l = Math.Max(l0, area.L), r = Math.Min(r0, area.R);
-            if (r - l < pw + 16 || t >= ground - ph || b > ground - ph - 4) continue;    // too narrow, or reaching down past the pest
-            spans.Add((l + pw / 2f + 6, r - pw / 2f - 6));
-        }
+        var spans = DrySpans(area, ground, pw, ph);
         if (spans.Count == 0) return null;
         foreach (var (a, b) in spans) if (a <= cx && cx <= b) return cx;
         var (sa, sb) = spans.OrderBy(sp => Math.Abs(Math.Max(sp.a, Math.Min(sp.b, cx)) - cx)).First();     // the nearest shelter
@@ -857,6 +854,40 @@ public sealed partial class SkyLayer
         var free = spots.Where(x => taken.All(o => Math.Abs(x - o) > pw * 0.8f)).ToList();
         if (free.Count == 0) free = spots;
         return free.OrderBy(x => Math.Abs(x - cx) + Rng.U(0, pw)).First();       // near, but not all in one spot
+    }
+
+    /// <summary>The slant of what's falling (sideways pixels per pixel of fall) at its gentlest and steepest as
+    /// the gusts come and go: rain follows the wind directly; snow drifts several times further.</summary>
+    (float lo, float hi) Slants(Area area)
+    {
+        var st = strips.FirstOrDefault(x => x.Area.L <= area.Cx && area.Cx <= x.Area.R) ?? strips[0];
+        bool snow = app.Weather.Now() is { Kind: "snow" or "blizzard" };
+        float a = st.Wind * (1 - st.Gust), b = st.Wind * (1 + st.Gust);
+        if (snow) { a *= 2.75f; b *= 5f; }
+        return (Math.Min(a, b), Math.Max(a, b));
+    }
+
+    /// <summary>Stretches of the taskbar edge (pest centres) that stay dry, as worked out above.</summary>
+    public List<(float a, float b)> DrySpans(Area area, float ground, int pw, int ph)
+    {
+        var spans = new List<(float a, float b)>();
+        var (s1, s2) = Slants(area);
+        float head = ground - ph * 0.75f;
+        foreach (var (hw, l0, t, r0, b) in Wins)
+        {
+            if (b > head - 4) continue;                                         // reaching down past the pest
+            float lo = float.MinValue, hi = float.MaxValue;
+            foreach (var s in new[] { s1, s2 })
+                foreach (var yg in new[] { head, ground })
+                {
+                    float A = s * (yg - b), B = s * (yg - t);
+                    lo = Math.Max(lo, l0 + Math.Min(A, B));
+                    hi = Math.Min(hi, r0 + Math.Max(A, B));
+                }
+            lo = Math.Max(lo, area.L) + pw / 2f + 6; hi = Math.Min(hi, area.R) - pw / 2f - 6;
+            if (hi - lo >= 4) spans.Add((lo, hi));
+        }
+        return spans;
     }
 
     [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
@@ -1840,6 +1871,8 @@ public sealed partial class SkyLayer
         ["wet"] = wet.Count,
         ["drips"] = strips.SelectMany(st => st.Pools.GetValueOrDefault("drip") ?? new List<Pool>()).Where(it => it.Until > 0).Select(it => $"{it.Phase} {it.X:0},{it.Y:0}").ToList(),
         ["rills"] = strips.Sum(st => st.Rills.Count),
+        ["wind"] = strips.Count > 0 ? Math.Round(strips[0].Wind, 3) : 0,
+        ["dry"] = strips.Count > 0 && !Near ? DrySpans(strips[0].Area, strips[0].Area.B, 120, 96).Select(d => new[] { (int)d.a, (int)d.b }).ToList() : null,
         ["rects"] = rects.ToDictionary(kv => ((long)kv.Key).ToString(), kv => new[] { kv.Value.l, kv.Value.t, kv.Value.r, kv.Value.b }),
         ["films"] = films.ToDictionary(kv => ((long)kv.Key).ToString(), kv => new { max = Math.Round(kv.Value.H.Max(), 2), volume = Math.Round(kv.Value.H.Sum() * kv.Value.D), beads = Beads(kv.Value) }),
         ["settled"] = strips.Sum(s => s.SettledItems.Count),
