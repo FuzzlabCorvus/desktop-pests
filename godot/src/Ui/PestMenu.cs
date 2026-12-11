@@ -89,12 +89,13 @@ public sealed class PestMenu
         Close();
         var m = cur = new MenuBuilder();
         if (critter != null && critter.Departing != null) critter = null;
-        if (critter != null && critter.Temp)          // one of the visiting flock
+        if (critter != null && critter.Temp)          // one of a visiting flock (crows) or mischief (rats)
         {
-            m.Header("A visiting crow", "part of the murder");
-            m.Cmd("Pet this crow", critter.Petted);
-            m.Cmd("Shoo", () => { critter.Recall(); critter.FlyAway(); });
-            m.Cmd("Disperse the murder", () => app.DisperseMurder());
+            string kind = critter.IsBird ? "crow" : "rat", group = critter.IsBird ? "murder" : "mischief";
+            m.Header($"A visiting {kind}", $"part of the {group}");
+            m.Cmd($"Pet this {kind}", critter.Petted);
+            m.Cmd("Shoo", () => { critter.Recall(); if (critter.IsBird) critter.FlyAway(); else critter.Hide(); });
+            m.Cmd($"Disperse the {group}", () => app.DisperseMurder());
             Show(m, at);
             return;
         }
@@ -113,9 +114,10 @@ public sealed class PestMenu
             m.Cmd($"Pet {n}", critter.Petted);
             m.Cmd("Come here", () => app.Order(critter, critter.ComeHere));
             m.Cmd(critter.IsBird ? "Go raid the trash" : "Go dig in the trash", () => app.Order(critter, critter.GoDig));
-            string hideLabel = critter.SpookStyle switch { "fly_away" => "Fly away", "play_dead" => "Play dead", _ => "Go hide" };
-            m.Cmd(hideLabel, () => app.Order(critter, critter.SpookStyle == "play_dead" ? () => { critter.Anim.Play("dead"); critter.Go("dead", Rng.U(6, 12)); critter.Say(critter.Line("dead", "*plays dead*"), 2.5); } : critter.Hide));
+            string hideLabel = critter.SpookStyle switch { "fly_away" => "Fly away", "play_dead" when Specials.Label(critter) == null => "Play dead", _ => "Go hide" };
+            m.Cmd(hideLabel, () => app.Order(critter, critter.SpookStyle == "play_dead" && Specials.Label(critter) == null ? critter.PlayDeadNow : critter.Hide));
             m.Cmd("Nap time", () => app.Order(critter, critter.Nap));
+            if (Specials.Label(critter) is { } special) m.Cmd(special, () => Specials.Do(app, critter));       // its special move
             if (critter.S.Meta["murder"] != null && critter.S.MBool("murder", true))
             {
                 if (app.Flock.Count > 0) m.Cmd("Disperse the murder", () => app.DisperseMurder());

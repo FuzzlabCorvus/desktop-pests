@@ -26,6 +26,10 @@ public sealed class Critter
     public readonly Sprites S;
     public readonly bool Temp;            // a visiting flock member (Commit Murder); leaves on its own
     public double? LeaveAt;
+    // a special move in progress (Specials): called every frame in the "special" state, and when it's over
+    public Action<double> SpecialTick;
+    public Action SpecialEnd, OnEmerge;
+    double tapBack;
     public bool Expired;
     public Action Departing;              // set while walking/flying off for good (sent home, or quitting)
     public string Name;
@@ -684,6 +688,20 @@ public sealed class Critter
         app.Sfx.Play("whoosh", X + W / 2f);
     }
 
+    public void PlayDeadNow() => PlayDead();
+    public void Vanish() => Offscreen();
+
+    /// <summary>Specials: the little laptop out, typing (taps come from Tap), in the "special" state.</summary>
+    public bool StartLaptop(double seconds)
+    {
+        if (!BuildTyping()) return false;
+        Anim.Play("typing", restart: true);
+        Anim.I = 0;
+        Go("special", seconds);
+        return true;
+    }
+    public void Tap() { if (Anim.Name == "typing") { Anim.I = 1; Anim.T = 0; tapBack = Clock.Now + 0.1; } }
+
     void PlayDead()
     {
         Anim.Play("dead");
@@ -718,6 +736,9 @@ public sealed class Critter
         X = x; Y = GroundY();
         Facing = side > 0 ? 'r' : 'l';
         Win.Unhide();
+        var hook = OnEmerge;
+        OnEmerge = null;
+        if (hook != null) { hook(); return; }
         if (line != null)
         {
             Anim.Play("alert"); Go("idle", 1.5);
@@ -959,6 +980,17 @@ public sealed class Critter
             case "cower": DoCower(dt); break;
             case "eat": DoEat(dt); break;
             case "typing": DoTyping(dt); break;
+            case "special":
+                SpecialTick?.Invoke(dt);
+                if (Anim.Name == "typing" && Anim.I == 1 && Clock.Now > tapBack) { Anim.I = 0; Anim.T = 0; }
+                if (T > Dur)
+                {
+                    var end = SpecialEnd;
+                    SpecialTick = null; SpecialEnd = null; Yoff = 0;
+                    if (end != null) end();
+                    if (State == "special") { Anim.Play("idle"); Go("idle", 1.5); }
+                }
+                break;
             case "intro": case "dangle": break;
             default: if (T > Dur) Land(); break;
         }
@@ -1181,6 +1213,8 @@ public sealed class Critter
     /// <summary>Pull the critter out of wherever it is so it can take an order.</summary>
     public void Recall()
     {
+        SpecialTick = null; SpecialEnd = null; OnEmerge = null; Yoff = 0;
+        if (State == "special") { Anim.Play("idle"); Go("idle", 1); }
         if (Exiting)
         {
             Exiting = false;

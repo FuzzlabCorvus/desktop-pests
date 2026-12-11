@@ -685,7 +685,7 @@ public sealed class App
         {
             if (instant) { Flock.Remove(c); c.Destroy(); }
             else if (c.State == "fly") c.LeaveAt = Clock.Now;     // leaves as soon as it lands
-            else if (c.State != "offscreen") { c.Recall(); c.LeaveAt = null; c.FlyAway(); }
+            else if (c.State != "offscreen") { c.Recall(); c.LeaveAt = null; if (c.IsBird) c.FlyAway(); else c.Hide(); }
         }
     }
 
