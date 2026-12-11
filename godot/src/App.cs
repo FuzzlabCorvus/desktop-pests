@@ -416,7 +416,7 @@ public sealed class App
         if (key == "water")             // clicking the reminder ("I drank it") earns a bottle of water
         {
             var done = c.Bubble.OnDismiss;
-            c.Bubble.OnDismiss = () => { EarnSnack("water", "water"); done?.Invoke(); };
+            c.Bubble.OnDismiss = () => { EarnSnack("water", "water"); Stats.Count("water"); done?.Invoke(); };
         }
         return true;
     }
@@ -488,6 +488,7 @@ public sealed class App
 
     public Snack DropSnack(string item, float x, float y, bool gift = false)
     {
+        if (!gift) Stats.Count("snacks");
         if (!gift)                                   // a viewer's gift doesn't come out of your stash
         {
             if (InvCount(item) <= 0) return null;

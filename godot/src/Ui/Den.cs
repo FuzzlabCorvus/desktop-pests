@@ -763,6 +763,18 @@ public sealed class PestDen
             Kit.Text(c, title, 9, muted: true);
             labels[key] = Kit.Title(c, "0", 22);
         }
+        // the pests' side of the day: today big, the week small
+        var tiles2 = Kit.Row(pg, 12);
+        var subs = new Dictionary<string, Label>();
+        foreach (var (key, title) in new[] { ("pets", "Pets given"), ("snacks", "Snacks shared"), ("todos", "To-dos done"), ("pomos", "Focus sessions"), ("water", "Glasses of water"), ("streak", "Day streak") })
+        {
+            var c = Kit.Card(tiles2, 12);
+            ((Control)c.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            Kit.Text(c, title, 8, muted: true);
+            labels[key] = Kit.Title(c, "0", 18);
+            subs[key] = Kit.Text(c, "", 8, muted: true);
+        }
+        var fav = Kit.Text(pg, "", 9, muted: true);
         var chart = Kit.Card(pg, 16);
         ((Control)chart.GetParent()).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
         var hdr = Kit.Row(chart);
@@ -785,6 +797,17 @@ public sealed class PestDen
             labels["typing"].Text = Mins(today.typing);
             labels["keys"].Text = today.keys.ToString("N0");
             labels["clicks"].Text = today.clicks.ToString("N0");
+            var S = app.Stats;
+            foreach (var key in new[] { "pets", "snacks", "todos", "pomos", "water" })
+            {
+                labels[key].Text = ((int)S.Get(key)).ToString("N0");
+                subs[key].Text = $"{(int)S.WeekSum(key):N0} this week" + (key == "pomos" && S.WeekSum("focus_min") > 0 ? $" · {Mins(S.WeekSum("focus_min") )}" : "");
+            }
+            int streak = S.Streak();
+            labels["streak"].Text = streak.ToString();
+            subs["streak"].Text = streak == 1 ? "day active" : "days active in a row";
+            var mp = S.MostPetted();
+            fav.Text = mp != null ? $"Most petted this week: {app.Names.GetValueOrDefault(mp, ArtFiles.Cap(mp))}  ·  Special moves today: {(int)S.Get("specials")}" : $"Special moves today: {(int)S.Get("specials")}";
             cv.QueueRedraw();
         });
         return pg;

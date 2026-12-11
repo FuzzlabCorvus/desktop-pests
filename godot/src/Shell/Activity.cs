@@ -143,6 +143,35 @@ public sealed class ActivityStats
         return earned;
     }
 
+    /// <summary>One more of something today (pets given, snacks shared, to-dos done, focus sessions...).</summary>
+    public void Count(string key, double n = 1)
+    {
+        var d = Today();
+        d[key] = N(d[key]) + n;
+    }
+
+    public double Get(string key, int back = 0) => N(Data()["days"].AsObject()[DateTime.Now.AddDays(-back).ToString("yyyy-MM-dd")]?[key]);
+    public double WeekSum(string key) { double t = 0; for (int b = 0; b < 7; b++) t += Get(key, b); return t; }
+
+    /// <summary>Days in a row (ending today, or yesterday if today has only just begun) with 10+ active minutes.</summary>
+    public int Streak()
+    {
+        int n = 0;
+        for (int b = Get("active") >= 600 ? 0 : 1; b < KeepDays; b++) { if (Get("active", b) >= 600) n++; else break; }
+        return n;
+    }
+
+    /// <summary>Who got petted most these seven days (a pest id), or null.</summary>
+    public string MostPetted()
+    {
+        var days = Data()["days"].AsObject();
+        var tally = new Dictionary<string, double>();
+        for (int b = 0; b < 7; b++)
+            if (days[DateTime.Now.AddDays(-b).ToString("yyyy-MM-dd")] is JsonObject d)
+                foreach (var kv in d.Where(kv => kv.Key.StartsWith("pet_"))) tally[kv.Key[4..]] = tally.GetValueOrDefault(kv.Key[4..]) + N(kv.Value);
+        return tally.Count == 0 ? null : tally.OrderByDescending(kv => kv.Value).First().Key;
+    }
+
     /// <summary>The last seven days, oldest first: (label, active minutes, typing minutes, keys, clicks).</summary>
     public List<(string label, double active, double typing, int keys, int clicks)> Week()
     {

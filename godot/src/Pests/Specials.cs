@@ -26,6 +26,7 @@ public static class Specials
 
     public static void Do(App app, Critter c)
     {
+        app.Stats.Count("specials");
         app.Order(c, () =>
         {
             switch (c.Id)

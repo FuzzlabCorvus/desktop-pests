@@ -1279,6 +1279,7 @@ public sealed class Critter
         if (State == "dead") { Say(Line("still_dead", "(still dead)"), 1.8, reply: true); Dur = Math.Max(Dur, T + 3); return; }
         if (!Temp) St.Fond = Math.Min(1, St.Fond + 0.03);
         Main.Event("petted " + Id);
+        if (!Temp) { app.Stats.Count("pets"); app.Stats.Count("pet_" + Id); }
         app.Sfx.Play("pet", X + W / 2f);
         app.Music.Pet();
         Anim.Play("happy");

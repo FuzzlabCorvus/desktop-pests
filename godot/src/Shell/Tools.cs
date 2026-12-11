@@ -230,7 +230,7 @@ public sealed class Pomodoro
     {
         if (Phase == "focus")
         {
-            if (!skipped) { Count++; app.EarnSnack(reason: "focus", n: 2); }
+            if (!skipped) { Count++; app.EarnSnack(reason: "focus", n: 2); app.Stats.Count("pomos"); app.Stats.Count("focus_min", Minutes("focus")); }
             string nxt = Count > 0 && Count % Math.Max(1, Settings.Int("pomo_long_every", 4)) == 0 && !skipped ? "long" : "short";
             if (Settings.Bool("pomo_auto_breaks")) Start(nxt);
             else { Phase = "idle"; app.Announce("break_start", new[] { "pomodoro done! take a break, then click the timer" }); }
@@ -365,6 +365,7 @@ public sealed class Todo
         if (done)
         {
             app.EarnSnack(reason: "todo");
+            app.Stats.Count("todos");
             string task = Short(Items[idx].Text);
             app.Cheer(Rng.Pick(DoneLines).Replace("{task}", Streaming.Task(task)));
         }
