@@ -155,6 +155,7 @@ public partial class Main : Node2D
                         break;
                     }
                     case "shuffle": app.After(2, () => app.Music.SetShuffle(true)); break;     // tests: the Shuffle button
+                    case "diag": app.After(2, () => System.IO.File.WriteAllText("/tmp/diag.txt", Diag.Text(app))); break;   // tests
                     case "perch":                 // tests: every bird goes and sits on a window
                         app.After(2, () => { foreach (var c in app.Critters.Values.Where(c => c.IsBird)) app.Order(c, c.PerchOnWindow); });
                         break;

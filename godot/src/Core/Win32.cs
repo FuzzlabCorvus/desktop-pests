@@ -246,6 +246,14 @@ public static class Win32
     [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
     [DllImport("user32.dll")] static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll", EntryPoint = "GetClientRect")] static extern bool GetClientRectRaw(IntPtr h, out RECT r);
+    public static uint WindowDpi(IntPtr h) { try { return IsWindows && h != IntPtr.Zero ? GetDpiForWindow(h) : 0; } catch { return 0; } }
+    public static (int w, int h) ClientSize(IntPtr h)
+    {
+        if (!IsWindows || h == IntPtr.Zero) return (0, 0);
+        using var _ = Physical();
+        return GetClientRectRaw(h, out var r) ? (r.Right - r.Left, r.Bottom - r.Top) : (0, 0);
+    }
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
 
     /// <summary>Tests: how Windows treats this app's coordinates (unaware / system / per-monitor, v2 or not), and each
