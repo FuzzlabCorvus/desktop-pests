@@ -105,10 +105,43 @@ def glides(tag):
         shot(f"glide-{tag}{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
         time.sleep(1.0)
 
+def mouse_glides(tag):
+    """A real drag by the title bar at a steady speed (Windows' own move loop), looked at mid-drag."""
+    for speed in (500, 900):
+        for sign in (1, -1):
+            rc = wt.RECT(); u.GetWindowRect(h, ctypes.byref(rc))
+            u.SetWindowPos(h, 0, 90 if sign > 0 else 520, rc.top, 0, 0, 0x0001 | 0x0004 | 0x0010)
+            time.sleep(1.4)
+            l, t, r, b = frame(h)
+            x0, y0 = (l + r) // 2, t + 14
+            move(x0, y0); time.sleep(0.15); mouse(0x0002); time.sleep(0.25)
+            dist, secs = sign * int(speed * 0.45), 0.45
+            def run():
+                t0 = time.time()
+                while True:
+                    k = min(1.0, (time.time() - t0) / secs)
+                    u.SetCursorPos(int(x0 + dist * k), y0)
+                    if k >= 1: break
+                    time.sleep(0.002)
+            th = threading.Thread(target=run); th.start()
+            time.sleep(0.25)
+            l, t, r, b = frame(h)
+            img = ImageGrab.grab()
+            th.join(); time.sleep(0.1); mouse(0x0004)
+            m = measure(img, l, t, r)
+            report({"step": f"mouse {tag} {sign * speed}px/s", "measured": m})
+            shot(f"mouse-{tag}{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
+            time.sleep(1.2)
+
 glides("lead")
+mouse_glides("grip")
 
 title_drag(h, 260, 60, "title-drag")
 title_drag(h, -260, -60, "title-drag-back")
+app.kill()
+app, st, env, appdata = launch("move-nogrip", {"pests": ["jimothy"], "weather": "rain", "weather_front": False, "music": False, "topmost": False, "weather_grip": False}, wait=16)
+h = target_hwnd()
+mouse_glides("nogrip")
 app.kill()
 app, st, env, appdata = launch("move-nolead", {"pests": ["jimothy"], "weather": "rain", "weather_front": False, "music": False, "topmost": False, "weather_lead": False}, wait=16)
 glides("nolead")
