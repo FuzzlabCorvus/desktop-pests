@@ -22,6 +22,7 @@ public static class UiAudit
         var report = new List<object>();
         async System.Threading.Tasks.Task Wait(double s) => await host.ToSignal(host.GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
         await Wait(1.0);
+        await Tooltip(app, host, dir, Wait);
         foreach (var (tab, page) in Steps)
         {
             if (page != null) PestDen.musicPage = page;
@@ -71,6 +72,23 @@ public static class UiAudit
         }
         System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "report.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Main.Event("ui audit done");
+    }
+
+    /// <summary>Hover a control with a tooltip and save the tooltip as it's drawn (tooltip.png).</summary>
+    static async System.Threading.Tasks.Task Tooltip(App app, Node host, string dir, Func<double, System.Threading.Tasks.Task> wait)
+    {
+        app.Den.Open("settings");
+        await wait(1.0);
+        var win = host.GetTree().Root.FindChildren("*", "Window", true, false).Cast<Window>().FirstOrDefault(w => w.Visible && w.Title.Contains("Pest Den"));
+        var c = win?.FindChildren("*", "Control", true, false).Cast<Control>().FirstOrDefault(c => c.IsVisibleInTree() && c.TooltipText.Length > 20 && c.GetGlobalRect().Position.Y > 80);
+        if (c == null) { Main.Event("tooltip: nothing to hover"); return; }
+        var at = c.GetGlobalRect().GetCenter();
+        for (int i = 0; i < 3; i++) { win.PushInput(new InputEventMouseMotion { Position = at + new Vector2(i, 0), GlobalPosition = at + new Vector2(i, 0) }); await wait(0.1); }
+        await wait(1.5);
+        var tip = host.GetTree().Root.FindChildren("*", "PopupPanel", true, false).Cast<PopupPanel>().FirstOrDefault(p => p.Visible);
+        if (tip == null) { Main.Event("tooltip: none shown"); return; }
+        tip.GetTexture().GetImage().SavePng(System.IO.Path.Combine(dir, "tooltip.png"));
+        Main.Event($"tooltip shown: {c.TooltipText[..20]}");
     }
 
     static string Describe(Control c)

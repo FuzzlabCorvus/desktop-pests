@@ -132,8 +132,15 @@ public static class UiTheme
         th.SetStylebox("selected_focus", "ItemList", Box(T.Soft, 6 * d));
         th.SetColor("font_color", "ItemList", T.Ink);
         th.SetColor("font_selected_color", "ItemList", T.Ink);
-        th.SetStylebox("tooltip_panel", "TooltipPanel", Box(T.Card, 6 * d, T.Line, 1, 6 * d));
+        // tooltips: Godot 4 draws them as a PopupPanel ("panel" of TooltipPanel) holding a TooltipLabel
+        var tip = Box(T.Card, 3 * d, T.Line, 1, 0);     // small corners: the popup behind them is square
+        tip.ContentMarginLeft = tip.ContentMarginRight = 8 * d;
+        tip.ContentMarginTop = tip.ContentMarginBottom = 5 * d;
+        th.SetStylebox("panel", "TooltipPanel", tip);
         th.SetColor("font_color", "TooltipLabel", T.Ink);
+        th.SetColor("font_shadow_color", "TooltipLabel", Colors.Transparent);
+        th.SetFont("font", "TooltipLabel", Look.UiFont);
+        th.SetFontSize("font_size", "TooltipLabel", Look.Pt(9));
         cached = th;
         return th;
     }
