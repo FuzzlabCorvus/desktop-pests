@@ -2,7 +2,7 @@
 
     python tools/make_decor.py            (needs Pillow and numpy)
 
-Trees, plants, a signpost (its words are written by the app) and the like. Frames are 36x48 logical pixels
+Pixel-art frames only (the painted ones, and the decor list, come from paint_decor.py). Trees, plants, a signpost (its words are written by the app) and the like. Frames are 36x48 logical pixels
 with the decoration standing on the bottom row, exactly like the pests stand on theirs. Two frames each: the
 second sways a little in the wind (the app swaps them now and then).
 """
@@ -28,9 +28,7 @@ DECOR = {
     "tree": ("Leafy tree", None),
     "pine": ("Pine tree", None),
     "bush": ("Berry bush", None),
-    "potted": ("Potted plant", None),
     "sunflower": ("Sunflower", None),
-    "cactus": ("Cactus", None),
     "mushrooms": ("Mushrooms", None),
     "sign": ("Signpost", [5, 13, 31, 26]),
 }
@@ -170,7 +168,7 @@ def sign(x, y, f):
     return compose([(post, (122, 86, 54), 1), (board, (196, 148, 96), 1), (planks, (160, 112, 70), 0), (nails, (90, 80, 76), 0)], x, y)
 
 
-DRAW = {"tree": tree, "pine": pine, "bush": bush, "potted": potted, "sunflower": sunflower, "cactus": cactus,
+DRAW = {"tree": tree, "pine": pine, "bush": bush, "sunflower": sunflower,
         "mushrooms": mushrooms, "sign": sign}
 
 
@@ -190,18 +188,10 @@ def main():
             im = frame(kind, f, "pixel", 1)
             im.save(os.path.join(ROOT, "frames", f"{name}_r.png"))
             im.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(ROOT, "frames", f"{name}_l.png"))
-            for sc in SCALES:
-                d = os.path.join(ROOT, "styles", "painted", "frames", str(sc))
-                os.makedirs(d, exist_ok=True)
-                pim = frame(kind, f, "painted", sc)
-                pim.save(os.path.join(d, f"{name}_r.png"), optimize=True)
-                pim.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(d, f"{name}_l.png"), optimize=True)
         anims[kind] = {"fps": 1, "frames": names}
         meta[kind] = {"label": label, **({"board": board} if board else {})}
-    with open(os.path.join(ROOT, "pet.json"), "w", encoding="utf-8") as fh:
-        json.dump({"name": "Decorations", "frame_size": [LW, LH], "animations": anims, "decor": meta}, fh, indent=1)
-    with open(os.path.join(ROOT, "styles", "painted", "style.json"), "w", encoding="utf-8") as fh:
-        json.dump({"name": "Painted", "smooth": True, "scales": SCALES}, fh, indent=2)
+    # pet.json (the decor list) and the painted frames belong to paint_decor.py now; this keeps the pixel frames
+
     print(f"wrote {len(DECOR)} decorations x 2 frames")
 
 

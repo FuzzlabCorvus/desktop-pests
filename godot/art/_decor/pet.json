@@ -26,25 +26,11 @@
     "bush_1"
    ]
   },
-  "potted": {
-   "fps": 1,
-   "frames": [
-    "potted_0",
-    "potted_1"
-   ]
-  },
   "sunflower": {
    "fps": 1,
    "frames": [
     "sunflower_0",
     "sunflower_1"
-   ]
-  },
-  "cactus": {
-   "fps": 1,
-   "frames": [
-    "cactus_0",
-    "cactus_1"
    ]
   },
   "mushrooms": {
@@ -60,6 +46,34 @@
     "sign_0",
     "sign_1"
    ]
+  },
+  "lamp": {
+   "fps": 1,
+   "frames": [
+    "lamp_0",
+    "lamp_1"
+   ]
+  },
+  "bench": {
+   "fps": 1,
+   "frames": [
+    "bench_0",
+    "bench_1"
+   ]
+  },
+  "log": {
+   "fps": 1,
+   "frames": [
+    "log_0",
+    "log_1"
+   ]
+  },
+  "birdhouse": {
+   "fps": 1,
+   "frames": [
+    "birdhouse_0",
+    "birdhouse_1"
+   ]
   }
  },
  "decor": {
@@ -72,14 +86,8 @@
   "bush": {
    "label": "Berry bush"
   },
-  "potted": {
-   "label": "Potted plant"
-  },
   "sunflower": {
    "label": "Sunflower"
-  },
-  "cactus": {
-   "label": "Cactus"
   },
   "mushrooms": {
    "label": "Mushrooms"
@@ -92,6 +100,18 @@
     31,
     26
    ]
+  },
+  "lamp": {
+   "label": "Street lamp"
+  },
+  "bench": {
+   "label": "Park bench"
+  },
+  "log": {
+   "label": "Mossy log"
+  },
+  "birdhouse": {
+   "label": "Birdhouse"
   }
  }
 }
