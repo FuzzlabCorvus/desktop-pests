@@ -1060,7 +1060,7 @@ public sealed class PestDen
             : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
         StudioCard(credit, compact: true);
         NowPlayingCard(inner);
-        Segmented(inner, null, new[] { ("sound", "Sound"), ("changes", "Changes"), ("voices", "Voices"), ("effects", "Sound effects") }, musicPage,
+        Segmented(inner, null, new[] { ("sound", "Sound"), ("changes", "Changes"), ("voices", "Style & voices"), ("effects", "Sound effects") }, musicPage,
             v => { musicPage = v; BuildMusicPage(); });
         musicBody = new VBoxContainer();
         musicBody.AddThemeConstantOverride("separation", Kit.Px(10));
@@ -1078,6 +1078,7 @@ public sealed class PestDen
         var titles = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         titles.AddThemeConstantOverride("separation", 0);
         top.AddChild(titles);
+        Kit.Text(titles, "Currently playing", 8, muted: true);
         var title = Kit.Text(titles, "", 15, true);
         var sub = Kit.Text(titles, "", 9, muted: true);
         refreshers.Add(() =>
@@ -1088,8 +1089,8 @@ public sealed class PestDen
         Kit.Toggle(top, "Music", Settings.Bool("music"), on => { Set("music", on); }, null, 120);
 
         var tr = Kit.Row(card, 6);
-        Kit.Pill(tr, "‹", () => { app.Music.StepStyle(-1); RebuildStyle(); }, "soft", small: true);
-        Kit.Pill(tr, "›", () => { app.Music.StepStyle(+1); RebuildStyle(); }, "soft", small: true);
+        Kit.Pill(tr, "‹", () => { app.Music.StepStyle(-1); RebuildStyle(); }, "soft", small: true).TooltipText = "The previous palette";
+        Kit.Pill(tr, "›", () => { app.Music.StepStyle(+1); RebuildStyle(); }, "soft", small: true).TooltipText = "The next palette";
         var shuffle = Kit.Pill(tr, "Shuffle", null, "ghost", small: true);
         shuffle.ToggleMode = true;
         shuffle.ButtonPressed = app.Music.Shuffling;
@@ -1113,6 +1114,13 @@ public sealed class PestDen
         Kit.Pill(tr, "Ring a bell", app.Music.Pet, "ghost", small: true);
         Kit.Slider(card, "Volume", 0, 1, 0.05, Settings.Num("music_volume", 0.5), v => MusicSet("music_volume", Math.Round(v, 2)), v => $"{v * 100:0}%");
 
+    }
+
+    /// <summary>The Style menu (which palette or preset) and Follow the weather: at the top of the Voices page,
+    /// right above the composition, since the two together decide what you hear.</summary>
+    void StyleSection(VBoxContainer body)
+    {
+        var card = Kit.Card(body, 14);
         var sr = Kit.Row(card, 12);
         var col = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         sr.AddChild(col);
@@ -1129,7 +1137,7 @@ public sealed class PestDen
     {
         if (musicBody == null || !GodotObject.IsInstanceValid(musicBody)) return;
         foreach (var c in musicBody.GetChildren()) c.QueueFree();
-        rulesBox = null; voiceBox = null; presetRow = null; savedBox = null;
+        rulesBox = null; voiceBox = null; presetRow = null; savedBox = null; styleBox = null;
         switch (musicPage)
         {
             case "changes": ChangesPage(musicBody); break;
@@ -1304,7 +1312,7 @@ public sealed class PestDen
         if (styleBox == null || !GodotObject.IsInstanceValid(styleBox)) return;
         foreach (var c in styleBox.GetChildren()) c.QueueFree();
         if (app.Music.FollowsWeather)
-            Kit.Text(styleBox, "The weather is choosing for now (Follow the weather, under Feel). Pick one to choose yourself.", 8, muted: true, wrap: 340);
+            Kit.Text(styleBox, "The weather is choosing for now (Follow the weather, beside this). Pick one to choose yourself.", 8, muted: true, wrap: 340);
         Kit.Choice(styleBox, app.Music.StyleChoices(), app.Music.StyleShown(), v =>
         {
             app.Music.SetStyle(v);
@@ -1320,7 +1328,8 @@ public sealed class PestDen
 
     void VoicesPage(VBoxContainer body)
     {
-        if (!AmeliaLib.Available) { Kit.Text(body, "These need AMELIA's engine (amelia.dll next to the app).", 9, muted: true); return; }
+        StyleSection(body);
+        if (!AmeliaLib.Available) { Kit.Text(body, "The composition and voices need AMELIA's engine (amelia.dll next to the app).", 9, muted: true); return; }
         var card = Kit.Card(body, 14);
         TwoCols(card, out var l, out var r);
         Kit.Text(l, "Composition", 9, muted: true);
