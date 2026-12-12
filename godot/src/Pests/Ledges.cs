@@ -14,6 +14,15 @@ public sealed class Ledges
     double next;
     public readonly Dictionary<IntPtr, (float l, float t, float r, float b)> Rects = new();
     public readonly Dictionary<IntPtr, List<(float x0, float x1)>> Open = new();
+    public readonly WindowFollow Follow = new();         // perched birds ride along every frame, like the weather
+
+    /// <summary>Where a window is right now, for a bird sitting on it (read this frame, not at the last look round).</summary>
+    public (float l, float t, float r, float b)? Now(IntPtr hw)
+    {
+        if (Fake != null) return Rects.TryGetValue(hw, out var fr) ? fr : null;
+        if (!Win32.IsWindows || !Win32.IsWindow(hw) || !Win32.IsWindowVisible(hw) || Win32.IsIconic(hw)) return null;
+        return Follow.Now(hw);
+    }
     public static List<(IntPtr h, float l, float t, float r, float b)> Fake;     // tests
 
     public Ledges(App app) { this.app = app; }
@@ -50,7 +59,7 @@ public sealed class Ledges
                 }
                 segs = cut;
             }
-            Open[hw] = segs.Where(s => s.Item2 - s.Item1 >= 30).ToList();
+            Open[hw] = segs.Where(s => s.Item2 - s.Item1 >= 30).Select(s => (s.Item1 - l, s.Item2 - l)).ToList();    // from the window's left edge, so they move with it
         }
     }
 
@@ -63,8 +72,9 @@ public sealed class Ledges
         {
             var (l, t, r, b) = Rects[hw];
             if (t < a.T + bird.H + 10 || t > a.B - 140 || l >= a.R || r <= a.L) continue;      // room above it, not down by the taskbar
-            foreach (var (x0, x1) in segs)
+            foreach (var (rx0, rx1) in segs)
             {
+                float x0 = rx0 + l, x1 = rx1 + l;
                 float lo = Math.Max(x0, a.L) + bird.W * 0.55f, hi = Math.Min(x1, a.R) - bird.W * 0.55f;
                 if (hi <= lo) continue;
                 float x = (float)Rng.U(lo, hi);
@@ -76,7 +86,8 @@ public sealed class Ledges
         return spots.Count == 0 ? null : spots[Rng.R.Next(spots.Count)];
     }
 
-    /// <summary>Still a place to sit? (The window's there, and the stretch under the bird is still open.)</summary>
+    /// <summary>Still a place to sit? (The window's there, and the stretch under the bird is still open.) cx is the
+    /// bird's middle from the window's left edge.</summary>
     public bool StillOpen(IntPtr hw, float cx, float halfW)
     {
         if (!Open.TryGetValue(hw, out var segs)) return false;

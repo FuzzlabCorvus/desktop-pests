@@ -1038,7 +1038,11 @@ public sealed class PestDen
         Toggle(sec, "weather_glass", "Drops running down the screen");
         Toggle(sec, "weather_pile", "Snow piles up on the taskbar");
         if (Win32.IsWindows)
-            Toggle(sec, "weather_grip", "Water stays on windows you drag", "While you drag a window with the mouse, the rain and snow on it follow your pointer. Off: they fade while it moves and settle back when it stops.");
+        {
+            Toggle(sec, "weather_grip", "Water stays on windows you drag", "While you drag a window with the mouse, the rain and snow on it (and birds sitting on it) follow your pointer. Off: the weather fades while it moves and settles back when it stops.");
+            Kit.Slider(sec, "Keep up with dragged windows", 0, 120, 1, Settings.Num("drag_lead_ms", 33), v => { Settings.Set("drag_lead_ms", Math.Round(v)); Settings.Save(); },
+                v => v < 1 ? "off" : $"{v:0} ms ahead").TooltipText = "If the water or a perched bird trails behind a window you drag, move this right until it keeps up; if it runs ahead, move it left. Every computer's screen lags a little differently.";
+        }
         Toggle(sec, "weather_windows", "Lands on my windows", "Rain drips, snow settles, leaves gather.");
         Toggle(sec, "weather_shelter", "Pests take shelter under open windows", "When it rains or snows, they go and stand under a window that hovers above the taskbar.");
         Toggle(sec, "weather_front", "Over my windows", "Only when pests live in front of everything.");

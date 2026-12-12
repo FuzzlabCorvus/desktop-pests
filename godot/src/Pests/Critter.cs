@@ -291,7 +291,7 @@ public sealed class Critter
         var r = app.Ledges.Rects[hw];
         FlyTo(x - W / 2f, r.t - FeetRow(), then: () =>
         {
-            if (!app.Ledges.Rects.TryGetValue(hw, out var now) || !app.Ledges.StillOpen(hw, X + W / 2f, W / 2f)) { FlyTo(X, GroundY()); return; }
+            if (!app.Ledges.Rects.TryGetValue(hw, out var now) || !app.Ledges.StillOpen(hw, X + W / 2f - now.l, W / 2f)) { FlyTo(X, GroundY()); return; }
             Anim.Play("stand");
             Go("win_perch", Rng.U(12, 40));
             PerchedOn = hw;
@@ -303,15 +303,15 @@ public sealed class Critter
     void DoWinPerch(double dt)
     {
         var hw = PerchedOn;
-        if (!app.Ledges.Rects.TryGetValue(hw, out var r))       // the window closed (or the list is between reads)
+        if (app.Ledges.Now(hw) is not { } r)                      // the window closed or was minimised
         {
-            if (T > 0.5) { PerchedOn = IntPtr.Zero; FlyTo(X, GroundY()); }
+            PerchedOn = IntPtr.Zero; FlyTo(X, GroundY());
             return;
         }
         X = r.l + perchDx;                                        // ride along with the window
         Y = r.t - FeetRow();
         RefreshArea();
-        if (!app.Ledges.StillOpen(hw, X + W / 2f, W / 2f) || Y < Area.T)      // covered, or pushed off the top
+        if (!app.Ledges.StillOpen(hw, X + W / 2f - r.l, W / 2f) || Y < Area.T)      // covered, or pushed off the top
         {
             PerchedOn = IntPtr.Zero;
             FlyTo(Math.Clamp(X, Area.L, Area.R - W), GroundY());
