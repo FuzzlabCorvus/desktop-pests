@@ -118,6 +118,7 @@ public sealed class PestMenu
             m.Cmd(hideLabel, () => app.Order(critter, critter.SpookStyle == "play_dead" && Specials.Label(critter) == null ? critter.PlayDeadNow : critter.Hide));
             m.Cmd("Nap time", () => app.Order(critter, critter.Nap));
             if (Specials.Label(critter) is { } special) m.Cmd(special, () => Specials.Do(app, critter));       // its special move
+            if (Climbing.Can(critter)) m.Cmd(app.Webs.On(critter.Area) != null ? "Go sit in your web" : "Spin a web", () => app.Order(critter, () => Climbing.Start(app, critter, asked: true)));
             if (critter.S.Meta["murder"] != null && critter.S.MBool("murder", true))
             {
                 if (app.Flock.Count > 0) m.Cmd("Disperse the murder", () => app.DisperseMurder());

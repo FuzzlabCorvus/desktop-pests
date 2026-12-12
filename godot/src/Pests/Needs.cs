@@ -29,7 +29,7 @@ public static class Needs
     {
         ["jimothy"] = "greedy", ["raccoon"] = "adventurous", ["possum"] = "sleepy", ["rat"] = "chatty",
         ["cat"] = "quiet", ["crow"] = "chatty", ["magpie"] = "adventurous", ["seagull"] = "greedy",
-        ["bear"] = "sleepy",
+        ["bear"] = "sleepy", ["spider"] = "quiet",
     };
     public static readonly Dictionary<string, HashSet<string>> Dislikes = new() { ["cat"] = new() { "apple", "berries", "bread", "juice" } };
     public static readonly Dictionary<string, int> StarterSnacks = new()

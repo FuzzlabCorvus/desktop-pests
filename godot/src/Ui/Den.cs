@@ -1555,6 +1555,13 @@ public sealed class PestDen
         }
         DecorCount();
         app.Decor.Changed = DecorCount;
+        sec = Section(right, "Spider webs");
+        Toggle(sec, "spider_webs", "Let the spider climb and spin webs", "Up a screen edge and into a top corner. Clicks go straight through a web; right-click its middle to sweep it away.");
+        var wrow = Kit.Row(sec);
+        int webCount = app.Webs.All.Count(w => !w.Sweeping);
+        Kit.Text(wrow, webCount == 0 ? "No webs up" : webCount == 1 ? "1 web up" : $"{webCount} webs up", 9, muted: true);
+        Kit.Spacer(wrow);
+        if (webCount > 0) Kit.Pill(wrow, "Sweep them away", () => { app.Webs.SweepAll(); Refresh(true); }, "ghost", small: true);
         return sc;
     }
 

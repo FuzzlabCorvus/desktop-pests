@@ -140,6 +140,12 @@ public partial class Main : Node2D
                             if (ids == null || ids.Contains(c.Id)) { var cc = c; app.After(t, () => { if (cc.Id == "crow") app.CommitMurder(cc); else Specials.Do(app, cc); }); t += 0.3; }
                         break;
                     }
+                    case "climb":                 // tests: the spider climbs and spins a web (--open=climb[:seconds])
+                    {
+                        double t = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 1;
+                        app.After(t, () => { if (app.Critters.TryGetValue("spider", out var sp)) app.Order(sp, () => { if (parts.Length > 2) sp.X = parts[2] == "left" ? 300 : app.Primary.R - 400; Climbing.Start(app, sp, asked: true); }); });
+                        break;
+                    }
                     case "segment-test":        // tests: press "Changes" on the Music tab, then measure "Sound" (it used to clip)
                     {
                         app.Den.Open("music");

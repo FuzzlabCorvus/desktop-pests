@@ -1,0 +1,214 @@
+{
+ "name": "Spider",
+ "kind": "ground",
+ "spook": "hide",
+ "can": "none",
+ "nocturnal": true,
+ "climber": true,
+ "grab": [
+  0.55,
+  0.5
+ ],
+ "top_row": 13,
+ "peek_cols": 14,
+ "speeds": {
+  "walk": 45,
+  "run": 160,
+  "climb": 90
+ },
+ "typing": {
+  "frames": [
+   "type_1",
+   "type_0"
+  ],
+  "laptop": [
+   7,
+   29
+  ]
+ },
+ "lines": {
+  "hello": [
+   "*tippy-taps in*",
+   "hi. eight legs, zero bad intentions",
+   "a spider! (the friendly kind)"
+  ],
+  "pet": [
+   "*happy leg wiggle*",
+   "♥",
+   "eight legs of joy",
+   "hehe that tickles"
+  ],
+  "spook": [
+   "!"
+  ],
+  "grabbed": [
+   "put me down please",
+   "I have SO many legs to flail",
+   "wheee"
+  ],
+  "land": [
+   "*boing*",
+   "eight-point landing",
+   "ok"
+  ],
+  "wake": [
+   "...mm",
+   "*stretches all eight legs*"
+  ],
+  "back": [
+   "*peeks from a corner*",
+   "still here",
+   "did you miss me?"
+  ],
+  "bye": [
+   "*scuttles off*"
+  ],
+  "water": [
+   "spider says: drink some water. I'll guard the corner.",
+   "hydration check!"
+  ],
+  "move": [
+   "stretch time! count your legs. I'll wait.",
+   "get up and scuttle around a bit"
+  ],
+  "web": [
+   "building a little home up here",
+   "*spin spin spin*",
+   "nice corner. mine now",
+   "don't mind me, just decorating"
+  ],
+  "web_done": [
+   "there. cozy.",
+   "finished! what do you think?",
+   "*admires web*"
+  ],
+  "descend": [
+   "coming down!",
+   "*rappels*",
+   "hi from up here"
+  ],
+  "fire": [
+   "warm!"
+  ]
+ },
+ "animations": {
+  "idle": {
+   "fps": 2,
+   "frames": [
+    "idle_0",
+    "idle_1",
+    "idle_0",
+    "idle_1",
+    "idle_blink"
+   ]
+  },
+  "walk": {
+   "fps": 10,
+   "frames": [
+    "walk_0",
+    "walk_1",
+    "walk_2",
+    "walk_3"
+   ]
+  },
+  "run": {
+   "fps": 16,
+   "frames": [
+    "walk_0",
+    "walk_1",
+    "walk_2",
+    "walk_3"
+   ]
+  },
+  "happy": {
+   "fps": 5,
+   "frames": [
+    "happy_0",
+    "happy_1"
+   ]
+  },
+  "alert": {
+   "fps": 1,
+   "frames": [
+    "alert_0"
+   ]
+  },
+  "stand": {
+   "fps": 1,
+   "frames": [
+    "stand_0"
+   ]
+  },
+  "hold": {
+   "fps": 3,
+   "frames": [
+    "hold_0",
+    "hold_1"
+   ]
+  },
+  "dangle": {
+   "fps": 4,
+   "frames": [
+    "dangle_0",
+    "dangle_1"
+   ]
+  },
+  "sleep": {
+   "fps": 1,
+   "frames": [
+    "sleep_0",
+    "sleep_1"
+   ]
+  },
+  "type": {
+   "fps": 6,
+   "frames": [
+    "type_0",
+    "type_1"
+   ]
+  },
+  "dead": {
+   "fps": 1,
+   "frames": [
+    "dead_0"
+   ]
+  },
+  "climb": {
+   "fps": 10,
+   "frames": [
+    "climb_0",
+    "climb_1",
+    "climb_2",
+    "climb_3"
+   ]
+  },
+  "ceiling": {
+   "fps": 10,
+   "frames": [
+    "ceiling_0",
+    "ceiling_1",
+    "ceiling_2",
+    "ceiling_3"
+   ]
+  },
+  "hang": {
+   "fps": 2,
+   "frames": [
+    "hang_0",
+    "hang_0",
+    "hang_1"
+   ]
+  },
+  "spin": {
+   "fps": 6,
+   "frames": [
+    "hang_0",
+    "hang_1"
+   ]
+  }
+ },
+ "frame_size": [
+  40,
+  32
+ ]
+}

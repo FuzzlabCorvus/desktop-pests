@@ -31,6 +31,7 @@ public sealed class App
     public readonly List<Snack> Snacks = new();
     public TrashCan Can;
     public Decorations Decor;
+    public Webs Webs;
     public MusicDock Dock;
     public Streaming Stream;
     public Studio Studio;
@@ -96,6 +97,7 @@ public sealed class App
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
         Decor = new Decorations(this);
+        Webs = new Webs(this);
         Dock = new MusicDock(this);
         Stream = new Streaming(this);
         Studio = new Studio(this);
@@ -1033,6 +1035,7 @@ public sealed class App
         Guard("input", () => InputReactions(now, px, py));
         Guard("can", () => Can.Update(dt));
         Guard("decor", () => Decor.Update(dt));
+        Guard("webs", () => Webs.Update(dt));
         Guard("music dock", Dock.Update);
         Guard("streaming", () => Stream.Tick(now));
         Guard("sound studio", Studio.Tick);

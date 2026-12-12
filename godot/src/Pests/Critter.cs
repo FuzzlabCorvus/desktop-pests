@@ -29,6 +29,9 @@ public sealed class Critter
     // a special move in progress (Specials): called every frame in the "special" state, and when it's over
     public Action<double> SpecialTick;
     public Action SpecialEnd, OnEmerge;
+    public Silk Thread;                   // the spider's dragline, while it's on one
+    public Web InWeb;                     // the web the spider is sitting in
+    public Action OnPet;                  // replaces the usual petting while set (the spider in its web)
     double tapBack;
     public bool Expired;
     public Action Departing;              // set while walking/flying off for good (sent home, or quitting)
@@ -230,9 +233,12 @@ public sealed class Critter
         WalkTo(inside, then: then);
     }
 
+    public void DropThread() { Thread?.Destroy(); Thread = null; }
+
     public void Go(string state, double? dur = null)
     {
         if (state != "stacked") Base = null;
+        if (state != "special") { DropThread(); InWeb = null; OnPet = null; }
         State = state;
         T = 0;
         Dur = dur ?? 3.0;
@@ -300,6 +306,7 @@ public sealed class Critter
             if (app.MultiMonitor()) o["travel"] = 7;
             if (hunts.Length > 0 && FindPrey() != null) o["hunt"] = 14;
         }
+        if (Climbing.Can(this) && Settings.Bool("spider_webs")) o["climb"] = Settings.Bool("calm") ? 4 : 9;
         WeatherOptions(o, canOk);
         NeedsOptions(o);
         InputOptions(o);
@@ -326,6 +333,7 @@ public sealed class Critter
             case "hide": Hide(); break;
             case "dead": PlayDead(); break;
             case "hunt": Hunt(); break;
+            case "climb": Climbing.Start(app, this); break;
             case "travel":
                 var others = app.Monitors.Where(m => m != Area).ToList();
                 if (others.Count > 0) Travel(Rng.Pick(others)); else Land();
@@ -1281,6 +1289,7 @@ public sealed class Critter
         if (Departing != null) return;
         if (Hidden || State is "fly" or "perch" or "perch_loot") return;
         if (State == "announce") { Bubble.Dismiss(); return; }
+        if (OnPet != null && State == "special") { OnPet(); app.Sfx.Play("pet", X + W / 2f); return; }
         if (State == "sleep") { Say(Line("wake", "mrrf"), 2, reply: true); Anim.Play("stand"); Go("look", 2); return; }
         if (State == "dead") { Say(Line("still_dead", "(still dead)"), 1.8, reply: true); Dur = Math.Max(Dur, T + 3); return; }
         if (!Temp) St.Fond = Math.Min(1, St.Fond + 0.03);
@@ -1323,6 +1332,7 @@ public sealed class Critter
             Win.Unhide();
         }
         if (State is "fly" or "dangle" or "fall" or "perch" or "perch_loot") Y = GroundY();
+        if (!IsBird && !Hidden && !Dragging && State is "idle" && Y < GroundY() - 2 * Sc) Y = GroundY();   // off a wall or out of a web
     }
 
     public void Rescale()
@@ -1334,7 +1344,7 @@ public sealed class Critter
         S.Load(app.Scale, Settings.Str("style", "pixel"));
         Win.Resize(S.W, S.H);
         Win.Img = null;
-        if (State is "fly" or "perch" or "perch_loot") { Recall(); Land(); }
+        if (State is "fly" or "perch" or "perch_loot" or "special") { Recall(); Land(); }
         Y = GroundY();
         Speed *= Sc / (float)old;
     }
@@ -1344,6 +1354,7 @@ public sealed class Critter
         var can = app.Can;
         if (can.Occupant == this) can.Vacate();
         if (can.Percher == this) can.Percher = null;
+        DropThread();
         Win.Destroy();
         Bubble.Destroy();
     }

@@ -21,6 +21,7 @@ public static class Specials
         "magpie" => "Fetch something shiny",
         "seagull" => "Chip raid",
         "bear" => "Bear hug",
+        "spider" => "Drop in",
         _ => null,
     };
 
@@ -39,6 +40,7 @@ public static class Specials
                 case "magpie": Shiny(app, c); break;
                 case "seagull": ChipRaid(app, c); break;
                 case "bear": BearHug(app, c); break;
+                case "spider": Climbing.DropIn(app, c); break;
             }
             Main.Event($"special {c.Id}");
         });
