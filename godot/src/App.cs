@@ -32,6 +32,7 @@ public sealed class App
     public TrashCan Can;
     public Decorations Decor;
     public Webs Webs;
+    public Ledges Ledges;
     public MusicDock Dock;
     public Streaming Stream;
     public Studio Studio;
@@ -100,6 +101,7 @@ public sealed class App
         Can = new TrashCan(this);
         Decor = new Decorations(this);
         Webs = new Webs(this);
+        Ledges = new Ledges(this);
         Dock = new MusicDock(this);
         Stream = new Streaming(this);
         Studio = new Studio(this);
@@ -1038,6 +1040,7 @@ public sealed class App
         Guard("can", () => Can.Update(dt));
         Guard("decor", () => Decor.Update(dt));
         Guard("webs", () => Webs.Update(dt));
+        Guard("ledges", Ledges.Update);
         Guard("music dock", Dock.Update);
         Guard("streaming", () => Stream.Tick(now));
         Guard("sound studio", Studio.Tick);

@@ -32,6 +32,9 @@ public sealed class Critter
     public Silk Thread;                   // the spider's dragline, while it's on one
     public Web InWeb;                     // the web the spider is sitting in
     public Action OnPet;                  // replaces the usual petting while set (the spider in its web)
+    public IntPtr PerchedOn;              // the window a bird is sitting on top of
+    public (IntPtr hw, float x) PerchAim; // where it's flying to sit (so two birds don't pick the same spot)
+    float perchDx;
     double tapBack;
     public bool Expired;
     public Action Departing;              // set while walking/flying off for good (sent home, or quitting)
@@ -244,6 +247,8 @@ public sealed class Critter
     {
         if (state != "stacked") Base = null;
         if (state != "special") { DropThread(); InWeb = null; OnPet = null; }
+        if (state != "win_perch") PerchedOn = IntPtr.Zero;
+        if (state is not ("fly" or "win_perch")) PerchAim = default;
         State = state;
         T = 0;
         Dur = dur ?? 3.0;
@@ -276,6 +281,49 @@ public sealed class Critter
     }
 
     bool CanHere() { var can = app.Can; return CanStyle != "none" && can.Free() && can.Area == Area; }
+
+    // ---- birds perch on the tops of open windows, riding along if the window is dragged
+    public void PerchOnWindow()
+    {
+        if (app.Ledges.Pick(this) is not { } spot) { Land(); return; }
+        var (hw, x) = spot;
+        PerchAim = spot;
+        var r = app.Ledges.Rects[hw];
+        FlyTo(x - W / 2f, r.t - FeetRow(), then: () =>
+        {
+            if (!app.Ledges.Rects.TryGetValue(hw, out var now) || !app.Ledges.StillOpen(hw, X + W / 2f, W / 2f)) { FlyTo(X, GroundY()); return; }
+            Anim.Play("stand");
+            Go("win_perch", Rng.U(12, 40));
+            PerchedOn = hw;
+            perchDx = X - now.l;
+            if (Rng.Chance(0.3)) Say(Rng.Pick(new[] { "nice view up here", "*settles in*", "good ledge", "I can see everything" }), 2.2);
+        });
+    }
+
+    void DoWinPerch(double dt)
+    {
+        var hw = PerchedOn;
+        if (!app.Ledges.Rects.TryGetValue(hw, out var r))       // the window closed (or the list is between reads)
+        {
+            if (T > 0.5) { PerchedOn = IntPtr.Zero; FlyTo(X, GroundY()); }
+            return;
+        }
+        X = r.l + perchDx;                                        // ride along with the window
+        Y = r.t - FeetRow();
+        RefreshArea();
+        if (!app.Ledges.StillOpen(hw, X + W / 2f, W / 2f) || Y < Area.T)      // covered, or pushed off the top
+        {
+            PerchedOn = IntPtr.Zero;
+            FlyTo(Math.Clamp(X, Area.L, Area.R - W), GroundY());
+            return;
+        }
+        if (Rng.F() < dt * 0.15) { Anim.Play(Rng.Chance(0.5) ? "peck" : "stand"); }
+        if (T > Dur)
+        {
+            PerchedOn = IntPtr.Zero;
+            if (Rng.Chance(0.35)) PerchOnWindow(); else FlyTo(Rng.U(Area.L, Area.R - W), GroundY());
+        }
+    }
 
     List<char> FreeSides()
     {
@@ -313,6 +361,7 @@ public sealed class Critter
         }
         if (Climbing.Can(this) && Settings.Bool("spider_webs")) o["climb"] = Settings.Bool("calm") ? 4 : 9;
         if (Groove.Can(this)) o["groove"] = app.Music.Bpm > 0 ? 34 : 6;
+        if (IsBird && !Temp && Settings.Bool("birds_perch") && app.Ledges.Pick(this) != null) o["perch_win"] = Settings.Bool("calm") ? 5 : 14;
         WeatherOptions(o, canOk);
         NeedsOptions(o);
         InputOptions(o);
@@ -341,6 +390,7 @@ public sealed class Critter
             case "hunt": Hunt(); break;
             case "climb": Climbing.Start(app, this); break;
             case "groove": Groove.Start(app, this); break;
+            case "perch_win": PerchOnWindow(); break;
             case "travel":
                 var others = app.Monitors.Where(m => m != Area).ToList();
                 if (others.Count > 0) Travel(Rng.Pick(others)); else Land();
@@ -1045,6 +1095,7 @@ public sealed class Critter
             case "fly": DoFly(); break;
             case "perch": DoPerch(dt); break;
             case "perch_loot": DoPerchLoot(); break;
+            case "win_perch": DoWinPerch(dt); break;
             case "sleep": DoSleep(); break;
             case "dead": if (T > Dur) { Say(Line("revive", "...is it gone?"), 2); Anim.Play("stand"); Go("look", 2.5); } break;
             case "happy": Yoff = -MathF.Abs(MathF.Sin((float)T * 9)) * 4 * Sc; if (T > Dur) Land(); break;
@@ -1338,7 +1389,7 @@ public sealed class Critter
             Y = GroundY();
             Win.Unhide();
         }
-        if (State is "fly" or "dangle" or "fall" or "perch" or "perch_loot") Y = GroundY();
+        if (State is "fly" or "dangle" or "fall" or "perch" or "perch_loot" or "win_perch") Y = GroundY();
         if (!IsBird && !Hidden && !Dragging && State is "idle" && Y < GroundY() - 2 * Sc) Y = GroundY();   // off a wall or out of a web
     }
 
@@ -1351,7 +1402,7 @@ public sealed class Critter
         S.Load(app.Scale, Settings.Str("style", "painted"));
         Win.Resize(W, H);
         Win.Img = null;
-        if (State is "fly" or "perch" or "perch_loot" or "special") { Recall(); Land(); }
+        if (State is "fly" or "perch" or "perch_loot" or "special" or "win_perch") { Recall(); Land(); }
         Y = GroundY();
         Speed *= Sc / (float)old;
     }

@@ -59,6 +59,7 @@ public partial class Main : Node2D
                 var p = one.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
                 SkyLayer.FakeWindows.Add(((IntPtr)id++, p[0], p[1], p[0] + p[2], p[1] + p[3]));
             }
+            Ledges.Fake = SkyLayer.FakeWindows;               // the birds perch on the same pretend windows
         }
         app = new App(this);
         if (Args.ContainsKey("no-splash") && app.Splash != null) app.Splash.Release();
@@ -154,6 +155,9 @@ public partial class Main : Node2D
                         break;
                     }
                     case "shuffle": app.After(2, () => app.Music.SetShuffle(true)); break;     // tests: the Shuffle button
+                    case "perch":                 // tests: every bird goes and sits on a window
+                        app.After(2, () => { foreach (var c in app.Critters.Values.Where(c => c.IsBird)) app.Order(c, c.PerchOnWindow); });
+                        break;
                     case "climb":                 // tests: the spider climbs and spins a web (--open=climb[:seconds])
                     {
                         double t = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 1;

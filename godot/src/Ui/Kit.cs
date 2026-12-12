@@ -194,6 +194,22 @@ public partial class BarControl : Control
 }
 
 /// <summary>A themed app window (a real Windows window with a title bar, dark when the theme is dark).</summary>
+/// <summary>Clicking anywhere outside the text box you're typing in lets go of it (and so saves it: a pest's
+/// name, a to-do being edited), the way a text field on a web page or in Windows behaves.</summary>
+public partial class ClickAway : Node
+{
+    public override void _Input(InputEvent e)
+    {
+        if (e is not InputEventMouseButton { Pressed: true } mb) return;
+        var vp = GetViewport();
+        var f = vp?.GuiGetFocusOwner();
+        if (f is not (LineEdit or TextEdit)) return;
+        if (f.GetGlobalRect().HasPoint(mb.Position)) return;
+        // a click on a button keeps working; the field just lets go first
+        f.ReleaseFocus();
+    }
+}
+
 public class Dialog
 {
     public readonly Window Win;
@@ -217,6 +233,7 @@ public class Dialog
         Body.AddThemeConstantOverride("separation", Kit.Px(10));
         Back.AddChild(Body);
         Win.CloseRequested += Close;
+        Win.AddChild(new ClickAway());
         App.I.Root.AddChild(Win);
     }
 

@@ -1045,6 +1045,12 @@ public sealed class PestDen
         sec = Section(right, "Performance");
         Toggle(sec, "weather_battery", "Lighter on battery or Energy Saver");
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
+        if (Win32.IsWindows)
+            Kit.Toggle(sec, "Sharp on every monitor (experimental)", Settings.Str("overlay_dpi", "stretched") == "native", on =>
+            {
+                Settings.Set("overlay_dpi", on ? "native" : "stretched");
+                Settings.Save();
+            }, "For a second monitor with different display scaling, where the pests look soft. Takes effect the next time the app starts. If the pests vanish on that monitor, turn it back off.", 300);
         var embed = Kit.Text(sec, "", 8, muted: true, wrap: 360);
         refreshers.Add(() =>
         {
@@ -1717,6 +1723,7 @@ public sealed class PestDen
         Toggle(sec, "chatty", "Speech bubbles");
         Toggle(sec, "calm", "Calm mode", "They move less and only talk when you poke them.");
         Toggle(sec, "needs", "Needs", "Hunger, thirst and energy. Feed them from the Snacks tab.");
+        Toggle(sec, "birds_perch", "Birds perch on open windows", "The crow, magpie and seagull sit on the tops of your windows now and then. Only where windows are is read, never what's in them.");
         sec = Section(left, "Where they live");
         Segmented(sec, null, new[] { ("behind", "Behind my windows"), ("front", "In front of everything") }, Settings.Bool("topmost") ? "front" : "behind", v => Set("topmost", v == "front"));
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
