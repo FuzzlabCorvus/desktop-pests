@@ -124,6 +124,9 @@ public sealed class App
     public Critter AnyCritter() => Critters.Values.FirstOrDefault();
     public void After(double seconds, Action fn) => timers.Add((Clock.Now + seconds, fn));
     public bool Snoozed() => Clock.Wall < SnoozeUntil;
+    /// <summary>The computer is locked: music and sounds stay silent until you're back in.</summary>
+    public bool Locked;
+    double lockCheckAt;
     public bool EveryoneHome() => !Critters.Values.Any(c => c.Departing == null);
     public bool CanRunEmpty() => Tray.Ok || Settings.Bool("show_can");
     public string ItemLabel(string item) => ItemMeta[item]?["label"]?.GetValue<string>() ?? item;
@@ -966,8 +969,20 @@ public sealed class App
     public void Tick(double frameDt)
     {
         double now = Clock.Now;
-        double dt = Math.Min(0.1, now - last);
+        double gap = now - last, dt = Math.Min(0.1, gap);
         last = now;
+        // While the computer is locked (lid opened, not yet signed back in), stay quiet: check often, and straight
+        // away after a long gap (it was asleep), before any sound goes out.
+        if (now >= lockCheckAt || gap > 1)
+        {
+            lockCheckAt = now + 0.25;
+            bool l = Win32.SessionLocked();
+            if (l != Locked)
+            {
+                Locked = l; Main.Event(l ? "locked: quiet" : "unlocked");
+                if (l) { Guard("music", () => Music?.Hush()); Guard("sfx", () => Sfx?.Hush()); }
+            }
+        }
         for (int i = 0; i < timers.Count; i++)
             if (timers[i].at <= now)
             {

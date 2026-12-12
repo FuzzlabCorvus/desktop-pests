@@ -114,6 +114,24 @@ public static class Win32
 
     public static long GetExStyle(IntPtr h) => (long)GetWindowLongPtr(h, GWL_EXSTYLE);
     public static void SetExStyle(IntPtr h, long v) => SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr(v));
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode)] static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int cls, out IntPtr buf, out int bytes);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr p);
+
+    /// <summary>Is this computer locked (the lock or sign-in screen is showing)? Only the session's lock state is
+    /// read: whether it's locked, nothing else. False when it can't tell.</summary>
+    public static bool SessionLocked()
+    {
+        if (!IsWindows) return false;
+        try
+        {
+            // WTSSessionInfoEx (25) → WTSINFOEXW: Level, then SessionId, SessionState, SessionFlags (0 = locked, 1 = unlocked)
+            if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, 25, out var buf, out int bytes) || buf == IntPtr.Zero) return false;
+            try { return bytes >= 16 && Marshal.ReadInt32(buf, 0) == 1 && Marshal.ReadInt32(buf, 12) == 0; }
+            finally { WTSFreeMemory(buf); }
+        }
+        catch { return false; }
+    }
+
     public static bool MouseDown(int vk = 0x01) => IsWindows && (GetAsyncKeyState(vk) & 0x8000) != 0;
 
     public static string ClassOf(IntPtr h)

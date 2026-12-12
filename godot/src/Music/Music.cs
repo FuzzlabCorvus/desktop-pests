@@ -35,6 +35,7 @@ public sealed class Music
     float energy = 0.5f;
     string lastKey;
     bool muted, sleeping;
+    bool wasLocked;                   // fading back in after the computer was unlocked
     float gain = 1;                   // for muting from the can: a short fade, the music keeps going underneath
     (int key, int mode, int style, int palette, float bpm, string name) state;
     public string EngineName => player == null ? "off" : amelia ? "AMELIA" : "Ambient Machine";
@@ -430,6 +431,14 @@ public sealed class Music
     /// <summary>Stop the music after this many minutes (0: no timer). Not saved: it's for this sitting.</summary>
     public void SetSleep(int minutes) { sleepAt = minutes > 0 ? Clock.Now + minutes * 60 : 0; Main.Event("music sleep timer " + minutes); }
     public int SleepMinutesLeft => sleepAt > 0 ? (int)Math.Ceiling((sleepAt - Clock.Now) / 60) : 0;
+
+    /// <summary>The computer was locked: silent now, including the bit already queued to play (it would otherwise
+    /// sound when the lid opens, before the lock screen check). Fades back in after you sign in.</summary>
+    public void Hush()
+    {
+        gain = 0; wasLocked = true;
+        pb?.ClearBuffer();
+    }
 
     public void SetMuted(bool on)
     {
@@ -1084,9 +1093,11 @@ public sealed class Music
             if (got > 0)
             {
                 MixTransition(buf, got);
-                bool call = app.Stream?.CallQuietSound ?? false;
-                bool slow = call || sleeping;
-                float target = Muted || call || sleeping ? 0 : 1, step = 1f / ((sleeping ? 8f : slow ? 1.5f : 0.25f) * Rate);   // a call, the sleep timer: slower fades
+                bool call = app.Stream?.CallQuietSound ?? false, locked = app.Locked;
+                bool slow = call || sleeping || (!locked && wasLocked);
+                // Locked: silent at once. Back in after a lock, a call, the sleep timer: slower fades.
+                float target = Muted || call || sleeping || locked ? 0 : 1, step = locked ? 1 : 1f / ((sleeping ? 8f : slow ? 1.5f : 0.25f) * Rate);
+                if (locked) wasLocked = true; else if (gain >= 0.999f) wasLocked = false;
                 float pk = 0;
                 for (int i = 0; i < got; i++)
                 {
