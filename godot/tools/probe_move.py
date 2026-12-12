@@ -83,11 +83,20 @@ def measure(img, l, t, r):
     bgs = sorted(sum(px[x, t - 30]) for x in range(max(0, wl - 150), min(SW, wr + 150), 5))
     bg = bgs[len(bgs) // 2]
     def wet(x):
-        return sum(1 for yy in range(t - 6, t) if 0 <= x < SW and sum(px[x, yy]) > bg + 70) >= 3
-    xs = [x for x in range(max(0, wl - 80), min(SW, wr + 80)) if wet(x)]
-    if not xs:
-        return {"window": [wl, wr]}
-    return {"window": [wl, wr], "water": [xs[0], xs[-1]], "offset_left": xs[0] - wl, "offset_right": xs[-1] - wr}
+        # the sheet of water lying along the top: three rows in a row, just above the edge
+        return any(all(0 <= x < SW and sum(px[x, yy]) > bg + 60 for yy in (y0, y0 + 1, y0 + 2)) for y0 in range(t - 7, t - 1))
+    runs, start = [], None
+    for x in range(max(0, wl - 120), min(SW, wr + 120)):
+        if wet(x):
+            if start is None: start = x
+        elif start is not None:
+            runs.append((start, x - 1)); start = None
+    if start is not None: runs.append((start, min(SW, wr + 120) - 1))
+    runs = [r for r in runs if r[1] - r[0] >= 20]               # raindrops are a few pixels wide; the sheet is long
+    if not runs:
+        return {"window": [wl, wr], "water": None}
+    x0, x1 = runs[0][0], runs[-1][1]
+    return {"window": [wl, wr], "water": [x0, x1], "offset_left": x0 - wl, "offset_right": x1 - wr}
 
 def glides(tag):
   for speed in (500, 800):
@@ -105,6 +114,13 @@ def glides(tag):
         shot(f"glide-{tag}{sign * speed}", img.crop((max(0, l - 60), max(0, t - 40), min(SW, r + 60), min(SH, t + 60))))
         time.sleep(1.0)
 
+def send_move(x, y):
+    """A real mouse move (SendInput, absolute): Windows' drag loop follows these, not SetCursorPos."""
+    i = INP(type=0)
+    i.mi.dx = int(x * 65535 / max(1, SW - 1)); i.mi.dy = int(y * 65535 / max(1, SH - 1))
+    i.mi.dwFlags = 0x0001 | 0x8000
+    u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
+
 def mouse_glides(tag):
     """A real drag by the title bar at a steady speed (Windows' own move loop), looked at mid-drag."""
     for speed in (500, 900):
@@ -114,13 +130,13 @@ def mouse_glides(tag):
             time.sleep(1.4)
             l, t, r, b = frame(h)
             x0, y0 = (l + r) // 2, t + 14
-            move(x0, y0); time.sleep(0.15); mouse(0x0002); time.sleep(0.25)
+            send_move(x0, y0); time.sleep(0.15); mouse(0x0002); time.sleep(0.25)
             dist, secs = sign * int(speed * 0.45), 0.45
             def run():
                 t0 = time.time()
                 while True:
                     k = min(1.0, (time.time() - t0) / secs)
-                    u.SetCursorPos(int(x0 + dist * k), y0)
+                    send_move(x0 + dist * k, y0)              # real input: the move loop follows it
                     if k >= 1: break
                     time.sleep(0.002)
             th = threading.Thread(target=run); th.start()
@@ -134,12 +150,15 @@ def mouse_glides(tag):
             time.sleep(1.2)
 
 glides("lead")
-mouse_glides("grip")
 
 title_drag(h, 260, 60, "title-drag")
 title_drag(h, -260, -60, "title-drag-back")
 app.kill()
-app, st, env, appdata = launch("move-nogrip", {"pests": ["jimothy"], "weather": "rain", "weather_front": False, "music": False, "topmost": False, "weather_grip": False}, wait=16)
+app, st, env, appdata = launch("move-grip", {"pests": ["jimothy"], "weather": "rain", "rain_amount": 0.25, "weather_front": False, "music": False, "topmost": False}, wait=16)
+h = target_hwnd()
+mouse_glides("grip")
+app.kill()
+app, st, env, appdata = launch("move-nogrip", {"pests": ["jimothy"], "weather": "rain", "rain_amount": 0.25, "weather_front": False, "music": False, "topmost": False, "weather_grip": False}, wait=16)
 h = target_hwnd()
 mouse_glides("nogrip")
 app.kill()
