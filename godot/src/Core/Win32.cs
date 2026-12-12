@@ -84,6 +84,34 @@ public static class Win32
         if (joined) AttachThreadInput(me, fgThread, false);
     }
 
+    // ---- keeping Windows' "your scaling changed" message (WM_DPICHANGED) away from Godot for our overlays. Godot
+    // answers it by rescaling the window it thinks it has, after which a per-monitor-aware overlay draws nothing.
+    // The overlays are sized and placed in real pixels by us anyway, so they just need putting back in place.
+    public delegate IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", EntryPoint = "CallWindowProcW")] static extern IntPtr CallWindowProc(IntPtr prev, IntPtr h, uint msg, IntPtr w, IntPtr l);
+    const uint WM_DPICHANGED = 0x02E0;
+    static readonly Dictionary<IntPtr, (IntPtr old, WndProc keep)> dpiHooks = new();
+    public static readonly HashSet<IntPtr> DpiMoved = new();       // overlays to put back in place (read each frame)
+
+    public static void KeepDpi(IntPtr h)
+    {
+        if (!IsWindows || h == IntPtr.Zero || dpiHooks.ContainsKey(h)) return;
+        WndProc proc = (hh, msg, w, l) =>
+        {
+            if (msg == WM_DPICHANGED) { lock (DpiMoved) DpiMoved.Add(hh); return IntPtr.Zero; }
+            return dpiHooks.TryGetValue(hh, out var hk) ? CallWindowProc(hk.old, hh, msg, w, l) : IntPtr.Zero;
+        };
+        dpiHooks[h] = (GetWindowLongPtr(h, -4), proc);              // GWLP_WNDPROC: the old one first, then ours
+        SetWindowLongPtr(h, -4, Marshal.GetFunctionPointerForDelegate(proc));
+    }
+
+    public static void ForgetDpi(IntPtr h)
+    {
+        if (!dpiHooks.TryGetValue(h, out var hk)) return;
+        SetWindowLongPtr(h, -4, hk.old);
+        dpiHooks.Remove(h);
+    }
+
     public static long GetExStyle(IntPtr h) => (long)GetWindowLongPtr(h, GWL_EXSTYLE);
     public static void SetExStyle(IntPtr h, long v) => SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr(v));
     public static bool MouseDown(int vk = 0x01) => IsWindows && (GetAsyncKeyState(vk) & 0x8000) != 0;

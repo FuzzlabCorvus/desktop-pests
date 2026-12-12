@@ -51,6 +51,7 @@ public sealed class Overlay
             baseEx = (Win32.GetExStyle(Hwnd) | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE) & ~Win32.WS_EX_APPWINDOW & ~Win32.WS_EX_TOPMOST;
             Win32.SetExStyle(Hwnd, (Win32.GetExStyle(Hwnd) & Win32.WS_EX_TOPMOST) | baseEx | Win32.WS_EX_TRANSPARENT);
             Win32.SetLayeredWindowAttributes(Hwnd, 0, 255, Win32.LWA_ALPHA);
+            if (NativeDpi) Win32.KeepDpi(Hwnd);
             Place();
             SetTopmost(Settings.Bool("topmost"));
             if (TouchCatcher.Wanted()) Touch = new TouchCatcher(this);
@@ -118,7 +119,7 @@ public sealed class Overlay
             Win32.SetWindowPos(Hwnd, on ? Win32.HWND_TOPMOST : Win32.HWND_NOTOPMOST, 0, 0, 0, 0, Win32.SWP_QUIET);
     }
 
-    public void Free() { Touch?.Free(); Touch = null; Win.QueueFree(); }
+    public void Free() { Win32.ForgetDpi(Hwnd); Touch?.Free(); Touch = null; Win.QueueFree(); }
 }
 
 /// <summary>Clicks on an overlay go to whatever of ours is under the pointer.</summary>
@@ -341,6 +342,14 @@ public sealed class Overlays
     /// things, and feed drags (followed with the real cursor position, even outside our windows).</summary>
     public void Update(Vector2 cursor, bool menuOpen)
     {
+        if (Win32.DpiMoved.Count > 0)                 // Windows said an overlay's scaling changed: put it back where it belongs
+        {
+            lock (Win32.DpiMoved)
+            {
+                foreach (var o in List) if (Win32.DpiMoved.Contains(o.Hwnd)) { o.Place(); Main.Event("overlay kept its size through a scaling change"); }
+                Win32.DpiMoved.Clear();
+            }
+        }
         foreach (var o in List) o.Measure();
         Thing hover = menuOpen ? null : TopAt(cursor);
         foreach (var o in List)
