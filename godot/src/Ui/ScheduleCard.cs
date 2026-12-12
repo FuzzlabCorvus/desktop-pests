@@ -11,7 +11,16 @@ public sealed class ScheduleCard : Dialog
 
     ScheduleCard() : base("Desktop Pests", borderless: true, pad: 14) { }
 
-    public static void Show(App app, Schedule.Entry e, string said, string when, string pid)
+    public static void Show(App app, Schedule.Entry e, string said, string when, string pid) =>
+        ShowCard(app, e.Text, $"{e.When}  ·  {when}", said, pid, new (string, Action, string)[]
+        {
+            ("Snooze 5 min", () => app.After(300, () => app.Schedule.Alert(e, "still on: {what}!", "snoozed")), "ghost"),
+            ("Got it", null, "primary"),
+        }, when != "now" && when != "snoozed" ? 60 : 0);
+
+    /// <summary>The pop-up card: the pest's picture, a title, a line under it, what the pest said, and buttons
+    /// (each closes the card, then runs its action). autoClose: seconds, 0 to stay until answered.</summary>
+    public static void ShowCard(App app, string title, string sub, string said, string pid, (string label, Action act, string kind)[] buttons, double autoClose = 0)
     {
         open?.Close();
         var d = open = new ScheduleCard();
@@ -29,19 +38,22 @@ public sealed class ScheduleCard : Dialog
         catch { }
         var col = Kit.Col(row, 4);
         col.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        Kit.Text(col, e.Text, 12, true, wrap: 220);
-        Kit.Text(col, $"{e.When}  ·  {when}", 9, muted: true);
+        Kit.Text(col, title, 12, true, wrap: 220);
+        Kit.Text(col, sub, 9, muted: true);
         Kit.Text(col, $"\"{said}\"", 9, wrap: 220, color: Look.T.Accent);
         var btns = Kit.Row(d.Body, 6);
         Kit.Spacer(btns);
-        Kit.Pill(btns, "Snooze 5 min", () => { d.Close(); app.After(300, () => app.Schedule.Alert(e, "still on: {what}!", "snoozed")); }, "ghost", small: true);
-        Kit.Pill(btns, "Got it", d.Close, "primary", small: true);
+        foreach (var (label, act, kind) in buttons)
+        {
+            var a = act;
+            Kit.Pill(btns, label, () => { d.Close(); a?.Invoke(); }, kind, small: true);
+        }
         d.Show();
         d.Win.ResetSize();
         var sz = d.Win.Size;
-        var a = app.Primary;
-        d.Win.Position = Overlays.GodotPos(new Vector2(a.R - sz.X / App.Dpi * App.Dpi - Kit.Px(18), a.B - sz.Y - Kit.Px(18)));
-        if (when != "now" && when != "snoozed") app.After(60, () => { if (open == d) d.Close(); });
+        var ar = app.Primary;
+        d.Win.Position = Overlays.GodotPos(new Vector2(ar.R - sz.X - Kit.Px(18), ar.B - sz.Y - Kit.Px(18)));
+        if (autoClose > 0) app.After(autoClose, () => { if (open == d) d.Close(); });
     }
 
     public override void Close()

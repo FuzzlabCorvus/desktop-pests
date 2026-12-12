@@ -443,6 +443,7 @@ public sealed class PestDen
         ((Control)todo.GetParent()).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
         TodoUi(todo, out todoList, out todoCount, true);
         ((Control)todoList.GetParent()).CustomMinimumSize = new Vector2(0, Kit.Px(460));
+        FillTodo(todoList, todoCount);          // now: opening the Den straight onto Tools refreshes before it counts as open
         onceRefreshers.Add(RefreshTodo);
         // note
         var nc = Kit.Card(right, 16);
@@ -509,6 +510,58 @@ public sealed class PestDen
             Toggle(ts, "pomo_quiet", "Pests stay quiet while you focus");
             Toggle(ts, "pomo_badge", "Show the timer badge");
         }
+        // countdowns
+        var cdc = Kit.Card(right, 16);
+        var cdh = Kit.Row(cdc);
+        Kit.Text(cdh, "Countdown", 13, true);
+        Kit.Spacer(cdh);
+        Kit.Text(cdh, "a pest tells you when it's up", 9, muted: true);
+        var cdr = Kit.Row(cdc, 6);
+        var cdWhat = Kit.Entry(cdr, "", "Pizza in the oven...", 90);
+        cdWhat.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var cdWhen = Kit.Entry(cdr, "", "12 or 5:40pm", 96);
+        var cdHint = Kit.Text(cdc, "Minutes (12), hours and minutes (1h30) or a time (5:40pm).", 8, muted: true);
+        void AddCd()
+        {
+            if (!app.Countdowns.Add(cdWhat.Text, cdWhen.Text)) { cdHint.Text = "That didn't make sense as a time. Try 12, 1h30 or 5:40pm."; return; }
+            cdWhat.Text = ""; cdWhen.Text = ""; cdHint.Text = "Minutes (12), hours and minutes (1h30) or a time (5:40pm).";
+        }
+        cdWhat.TextSubmitted += _ => AddCd();
+        cdWhen.TextSubmitted += _ => AddCd();
+        Kit.Pill(cdr, "Start", AddCd, "primary");
+        var quick = Kit.Row(cdc, 6);
+        foreach (int mins in new[] { 5, 10, 25, 60 }) { int mm = mins; Kit.Pill(quick, mm < 60 ? $"{mm} min" : "1 hour", () => app.Countdowns.AddMinutes(cdWhat.Text.Trim().Length > 0 ? cdWhat.Text : $"{(mm < 60 ? mm + " minutes" : "An hour")}", mm), "ghost", small: true); }
+        var cdList = Kit.Col(cdc, 4);
+        var cdLabels = new List<(Countdowns.Item, Label)>();
+        void FillCd()
+        {
+            if (!GodotObject.IsInstanceValid(cdList)) return;
+            foreach (var ch in cdList.GetChildren()) ch.QueueFree();
+            cdLabels.Clear();
+            foreach (var it in app.Countdowns.Items)
+            {
+                var item = it;
+                var r = Kit.Row(cdList, 8);
+                var left = Kit.Text(r, "", 11, true);
+                left.CustomMinimumSize = new Vector2(Kit.Px(76), 0);
+                var l = Kit.Text(r, it.Label, 10, wrap: 170);
+                l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                Kit.Text(r, it.End.ToString("h:mm tt"), 8, muted: true);
+                Kit.Pill(r, "✕", () => app.Countdowns.Remove(item), "ghost", small: true);
+                cdLabels.Add((it, left));
+            }
+            TickCd();
+        }
+        void TickCd()
+        {
+            foreach (var (it, l) in cdLabels) if (GodotObject.IsInstanceValid(l)) l.Text = Countdowns.Left(it.End - DateTime.Now);
+        }
+        FillCd();
+        app.Countdowns.Changed = FillCd;
+        var cdTimer = new Godot.Timer { WaitTime = 0.5, Autostart = true };
+        cdTimer.Timeout += TickCd;
+        cdc.AddChild(cdTimer);
+        Toggle(cdc, "countdown_badge", "Show the soonest on a badge", "Drag the badge anywhere; click it for this tab.");
         // schedule
         var sch = Kit.Card(right, 16);
         var sh = Kit.Row(sch);
@@ -548,6 +601,7 @@ public sealed class PestDen
         Toggle(sec, "movement_on_clock", "Line up with the clock", "30 = on the hour and half hour.");
         Toggle(sec, "todo_enabled", "To-do list");
         Num(sec, "todo_nag_minutes", "Nudge me about open tasks every", " min (0 = never)", 0, 480);
+        Num(sec, "urgent_minutes", "Pop up about urgent tasks (!) every", " min", 2, 240);
         return pg;
     }
 
@@ -637,7 +691,7 @@ public sealed class PestDen
             }
             else
             {
-                var l = Kit.Text(r, it.Done ? Strike(it.Text) : it.Text, 10, muted: it.Done, wrap: wrap);
+                var l = Kit.Text(r, it.Done ? Strike(it.Text) : it.Text, 10, it.Urgent && !it.Done, muted: it.Done, wrap: wrap);
                 l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
                 if (wrap == 0) { l.AutowrapMode = TextServer.AutowrapMode.WordSmart; l.CustomMinimumSize = new Vector2(Kit.Px(60), 0); }
                 l.MouseFilter = Control.MouseFilterEnum.Stop;
@@ -648,6 +702,11 @@ public sealed class PestDen
                     if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
                         Callable.From(() => { todoEditing = idx; todoEditIn = list; RefreshTodo(); }).CallDeferred();
                 };
+            }
+            if (!it.Done)
+            {
+                var urg = Kit.Pill(r, "!", () => app.Todo.SetUrgent(idx, !it.Urgent), it.Urgent ? "primary" : "ghost", small: true);
+                urg.TooltipText = it.Urgent ? "Urgent: a pest pops up about it every few minutes. Click to make it ordinary." : "Mark urgent: a pest pops up over your windows about it until it's done";
             }
             Kit.Pill(r, "✕", () => { todoEditing = -1; app.Todo.Delete(idx); }, "ghost", small: true);
         }

@@ -48,6 +48,7 @@ public sealed class App
     public Reminders Reminders;
     public Schedule Schedule;
     public Updater Updater;
+    public Countdowns Countdowns;
     public Todo Todo;
     public SnoozeTag SnoozeTag;
     public PestDen Den;
@@ -91,6 +92,7 @@ public sealed class App
         Reminders = new Reminders(this);
         Schedule = new Schedule(this);
         Updater = new Updater(this);
+        Countdowns = new Countdowns(this);
         Sky = new WeatherFx(this);
         Can = new TrashCan(this);
         Decor = new Decorations(this);
@@ -829,6 +831,7 @@ public sealed class App
         LoadItems();
         foreach (var sn in Snacks) sn.Rescale();
         Pomo.Badge.Restyle();
+        Countdowns.Restyle();
     }
 
     public void SetAppearance(string mode)
@@ -845,6 +848,7 @@ public sealed class App
         foreach (var c in Critters.Values) c.Bubble.Restyle();
         canBubble?.Restyle();
         Pomo.Badge.Restyle();
+        Countdowns.Restyle();
         Look.Restyle();
     }
 
@@ -985,7 +989,7 @@ public sealed class App
         if (Snoozed())
         {
             Snoozing = true;
-            if (now - slowChecked > 0.25) { slowChecked = now; Guard("pomodoro", () => Pomo.Tick(Clock.Wall)); Guard("snooze", SnoozeTag.Update); Guard("weather sync", Sky.Sync); }
+            if (now - slowChecked > 0.25) { slowChecked = now; Guard("pomodoro", () => Pomo.Tick(Clock.Wall)); Guard("countdowns", Countdowns.Tick); Guard("snooze", SnoozeTag.Update); Guard("weather sync", Sky.Sync); }
             Guard("layers", () => LayerUpkeep(now));
             Guard("music", () => Music.Tick(dt));
             Guard("sounds", Sfx.Tick);
@@ -1044,9 +1048,11 @@ public sealed class App
             slowChecked = now;
             double wall = Clock.Wall;
             Guard("pomodoro", () => Pomo.Tick(wall));
+            Guard("countdowns", Countdowns.Tick);
             Guard("reminders", () => Reminders.Tick(wall));
             Guard("schedule", Schedule.Tick);
             Guard("updates", Updater.Tick);
+            Guard("urgent", Todo.TickUrgent);
             Guard("forecast", Weather.Tick);
             Guard("needs", () => NeedsTick(wall));
             if (Stats.Tick(now, now - statsAt, Watcher) && Critters.Values.Any(c => c.Departing == null)) EarnSnack(reason: "active");

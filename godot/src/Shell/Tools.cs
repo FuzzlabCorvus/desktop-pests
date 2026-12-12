@@ -310,7 +310,7 @@ public sealed class Badge
 /// <summary>The to-do list, kept in todo.json next to the settings (shared with the Python version).</summary>
 public sealed class Todo
 {
-    public sealed class Item { public string Text = ""; public bool Done; }
+    public sealed class Item { public string Text = ""; public bool Done, Urgent; public double NextNag; }
     static readonly string[] DoneLines = { "nice! \"{task}\" done ♥", "yesss \"{task}\" -- crossed off!", "\"{task}\": DONE. proud of you" };
     readonly App app;
     readonly string path;
@@ -325,7 +325,8 @@ public sealed class Todo
             if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonArray a)
                 foreach (var n in a)
                     if (n is JsonObject o && o["text"] is JsonValue t && t.TryGetValue(out string s))
-                        Items.Add(new Item { Text = s, Done = o["done"] is JsonValue d && d.TryGetValue(out bool b) && b });
+                        Items.Add(new Item { Text = s, Done = o["done"] is JsonValue d && d.TryGetValue(out bool b) && b,
+                                             Urgent = o["urgent"] is JsonValue u && u.TryGetValue(out bool ub) && ub, NextNag = 120 });
         }
         catch { }
     }
@@ -338,7 +339,7 @@ public sealed class Todo
         try
         {
             var a = new JsonArray();
-            foreach (var i in Items) a.Add(new JsonObject { ["text"] = i.Text, ["done"] = i.Done });
+            foreach (var i in Items) a.Add(new JsonObject { ["text"] = i.Text, ["done"] = i.Done, ["urgent"] = i.Urgent });
             File.WriteAllText(path, a.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
         }
         catch (Exception e) { Log.Error("todo save: " + e.Message); }
@@ -369,6 +370,40 @@ public sealed class Todo
             string task = Short(Items[idx].Text);
             app.Cheer(Rng.Pick(DoneLines).Replace("{task}", Streaming.Task(task)));
         }
+    }
+
+    /// <summary>Urgent: a pest pops up over your windows about it every few minutes (Tools > the timer's
+    /// reminders) until it's done.</summary>
+    public void SetUrgent(int idx, bool on)
+    {
+        if (idx < 0 || idx >= Items.Count) return;
+        Items[idx].Urgent = on;
+        Items[idx].NextNag = Clock.Now + 90;
+        Save();
+        Refresh();
+    }
+
+    static readonly string[] UrgentLines = { "this one's urgent: {task}", "hey. {task}. it's the urgent one", "not to nag, but: {task}!" };
+
+    public void TickUrgent()
+    {
+        if (!Settings.Bool("todo_enabled") || app.Snoozed() || app.Quitting) return;
+        double now = Clock.Now;
+        var due = Items.FirstOrDefault(i => i.Urgent && !i.Done && now >= i.NextNag);
+        if (due == null) return;
+        double every = Math.Max(2, Settings.F("urgent_minutes")) * 60;
+        foreach (var i in Items.Where(i => i.Urgent && !i.Done)) i.NextNag = Math.Max(i.NextNag, now + every);
+        string task = Short(due.Text);
+        string said = Rng.Pick(UrgentLines).Replace("{task}", task);
+        var c = app.AvailableCritters().ToList() is { Count: > 0 } cs ? app.NearestToPointer(cs) : null;
+        c?.Announce(said, 30);
+        app.Sfx.Play("chime");
+        var item = due;
+        ScheduleCard.ShowCard(app, due.Text, "urgent, on your to-do list", said, c?.Id, new (string, Action, string)[]
+        {
+            ("Ask again in 15 min", () => item.NextNag = Clock.Now + 15 * 60, "ghost"),
+            ("Done!", () => { int k = Items.IndexOf(item); if (k >= 0) SetDone(k, true); }, "primary"),
+        });
     }
 
     public void Edit(int idx, string text)
@@ -541,4 +576,129 @@ public sealed class Schedule
         else if (c == null) app.Tray.Balloon(App.Name, said);
         app.Sfx.Play("chime");
     }
+}
+
+
+/// <summary>Countdowns ("pizza out of the oven" in 12 minutes, "leave for the bus" at 5:40): the soonest shows on
+/// a little badge (drag it anywhere; click for the Tools tab), and when one runs out a pest says so and a card
+/// pops up over your windows. Kept in settings ("countdowns"), so they survive a restart.</summary>
+public sealed class Countdowns
+{
+    public sealed class Item { public string Label = ""; public DateTime End; }
+    static readonly string[] Up = { "time's up: {what}!", "ding! {what}", "{what}! the countdown's done" };
+    readonly App app;
+    readonly Tag tag = new(40);
+    float X, Y;
+    (Vector2 at, float ox, float oy, bool moved)? drag;
+    string last;
+    public List<Item> Items = new();
+    public Action Changed;
+
+    public Countdowns(App app)
+    {
+        this.app = app;
+        if (Settings.S["countdowns"] is JsonArray a)
+            foreach (var n in a.OfType<JsonObject>())
+                if (DateTime.TryParse((string)n["end"], null, System.Globalization.DateTimeStyles.RoundtripKind, out var end))
+                    Items.Add(new Item { Label = (string)n["label"] ?? "", End = end.ToLocalTime() });
+        var p = app.Primary;
+        X = Settings.IsNull("cd_badge_x") ? p.R - 210 : Settings.F("cd_badge_x");
+        Y = Settings.IsNull("cd_badge_y") ? p.T + 52 : Settings.F("cd_badge_y");
+        tag.OnPress = at => drag = (at, X, Y, false);
+        tag.OnMotion = at =>
+        {
+            if (drag is not { } d) return;
+            if (d.moved || Math.Abs(at.X - d.at.X) + Math.Abs(at.Y - d.at.Y) > 4) { drag = (d.at, d.ox, d.oy, true); X = d.ox + at.X - d.at.X; Y = d.oy + at.Y - d.at.Y; tag.Move(X, Y); }
+        };
+        tag.OnRelease = at =>
+        {
+            if (drag is not { } d) return;
+            drag = null;
+            if (d.moved) { Settings.Set("cd_badge_x", (int)X); Settings.Set("cd_badge_y", (int)Y); Settings.Save(); }
+            else app.Den.Open("tools");
+        };
+        tag.OnRight = at => app.OpenMenu(at, null);
+    }
+
+    void Save()
+    {
+        var a = new JsonArray();
+        foreach (var i in Items) a.Add(new JsonObject { ["label"] = i.Label, ["end"] = i.End.ToUniversalTime().ToString("o") });
+        Settings.S["countdowns"] = a;
+        Settings.Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>"12" or "12m" (minutes), "1h30", "1:30" (hours:minutes), or a clock time like "5:40pm" / "17:40".
+    /// Returns when it ends, or null.</summary>
+    public static DateTime? Parse(string s, DateTime now)
+    {
+        s = s.Trim().ToLowerInvariant().Replace(" ", "");
+        if (s.Length == 0) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"^(\d{1,4})(m|min|mins)?$");
+        if (m.Success) { int n = int.Parse(m.Groups[1].Value); return n is > 0 and <= 24 * 60 ? now.AddMinutes(n) : null; }
+        m = System.Text.RegularExpressions.Regex.Match(s, @"^(\d{1,2})h(\d{1,2})?m?$");
+        if (m.Success) { int h = int.Parse(m.Groups[1].Value), mi = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0; return h * 60 + mi is > 0 and <= 24 * 60 ? now.AddMinutes(h * 60 + mi) : null; }
+        if (s.EndsWith("am") || s.EndsWith("pm") || s.EndsWith("a") || s.EndsWith("p") || (s.Contains(':') && int.TryParse(s.Split(':')[0], out int hh) && hh >= 13))
+        {
+            if (Schedule.ParseTime(s) is not { } t) return null;
+            var at = now.Date.AddHours(t.h).AddMinutes(t.m);
+            return at > now ? at : at.AddDays(1);
+        }
+        m = System.Text.RegularExpressions.Regex.Match(s, @"^(\d{1,2}):(\d{2})$");          // 1:30 = an hour and a half
+        if (m.Success) { int mins = int.Parse(m.Groups[1].Value) * 60 + int.Parse(m.Groups[2].Value); return mins is > 0 and <= 24 * 60 ? now.AddMinutes(mins) : null; }
+        return null;
+    }
+
+    public bool Add(string label, string when)
+    {
+        if (Parse(when, DateTime.Now) is not { } end) return false;
+        Items.Add(new Item { Label = label.Trim().Length > 0 ? label.Trim() : "Countdown", End = end });
+        Items = Items.OrderBy(i => i.End).ToList();
+        Save();
+        return true;
+    }
+
+    public void AddMinutes(string label, int mins) => Add(label, mins.ToString());
+    public void Remove(Item i) { Items.Remove(i); Save(); }
+
+    public static string Left(TimeSpan t)
+    {
+        int s = Math.Max(0, (int)Math.Ceiling(t.TotalSeconds));
+        return s >= 3600 ? $"{s / 3600}:{s / 60 % 60:00}:{s % 60:00}" : $"{s / 60}:{s % 60:00}";
+    }
+
+    public void Tick()
+    {
+        var now = DateTime.Now;
+        foreach (var i in Items.Where(i => i.End <= now).ToList())
+        {
+            Items.Remove(i);
+            Save();
+            Ring(i);
+        }
+        bool show = Items.Count > 0 && Settings.Bool("countdown_badge") && !app.Quitting && !app.Covered(X + 5, Y + 5);
+        tag.Show(show);
+        if (!show) return;
+        var next = Items[0];
+        string label = next.Label.Length > 22 ? next.Label[..20] + "..." : next.Label;
+        string text = $"{label}  {Left(next.End - now)}" + (Items.Count > 1 ? $"  +{Items.Count - 1}" : "");
+        if (text != last) { last = text; tag.Render(text, Look.T.Accent); }
+        tag.Move(X, Y);
+    }
+
+    void Ring(Item i)
+    {
+        string said = Rng.Pick(Up).Replace("{what}", i.Label.ToLowerInvariant());
+        var c = app.AvailableCritters().ToList() is { Count: > 0 } cs ? app.NearestToPointer(cs) : null;
+        c?.Announce(said, 30);
+        app.Sfx.Play("chime");
+        ScheduleCard.ShowCard(app, i.Label, $"countdown finished at {i.End:h:mm tt}", said, c?.Id, new (string, Action, string)[]
+        {
+            ("5 more minutes", () => AddMinutes(i.Label, 5), "ghost"),
+            ("Done", null, "primary"),
+        });
+    }
+
+    public void Restyle() { last = null; tag.Restyle(); }
 }
