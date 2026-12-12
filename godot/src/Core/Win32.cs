@@ -146,10 +146,24 @@ public static class Win32
         }
         public void Dispose() { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
     }
+    /// <summary>"Sharp on every monitor": the main thread is put in per-monitor mode (v2) for good, before any of our
+    /// windows exist, so every window it makes and every call Godot makes on it uses real pixels. (Switching it
+    /// only around each overlay's creation left Godot handling those windows in the main monitor's scaling, and on
+    /// a monitor scaled differently they drew nothing.)</summary>
+    public static bool ThreadPerMonitor { get; private set; }
+
+    public static bool MakeThreadPerMonitor()
+    {
+        if (!IsWindows || noDpiContexts) return false;
+        try { ThreadPerMonitor = SetThreadDpiAwarenessContext(new IntPtr(-4)) != IntPtr.Zero; }
+        catch (EntryPointNotFoundException) { noDpiContexts = true; }
+        return ThreadPerMonitor;
+    }
+
     /// <summary>Real screen pixels on every monitor (per-monitor aware v2).</summary>
     public static DpiScope Physical() => new(new IntPtr(-4));
     /// <summary>The coordinates Godot's own window positions use (system aware).</summary>
-    public static DpiScope AppScaled() => new(new IntPtr(-2));
+    public static DpiScope AppScaled() => new(new IntPtr(ThreadPerMonitor ? -4 : -2));     // per-monitor thread: Godot places windows in real pixels too
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref uint length, StringBuilder name);
 

@@ -76,6 +76,7 @@ public sealed class App
         Root = root;
         Settings.Load();
         Crash.SettingsLoaded();
+        if (Overlay.NativeDpi) Win32.MakeThreadPerMonitor();          // "Sharp on every monitor": before any window of ours exists
         Look.Apply(Settings.Str("appearance", "auto"));
         Dpi = Math.Max(1f, DisplayServer.ScreenGetDpi(DisplayServer.GetPrimaryScreen()) / 96f);
         if (Dpi > 4) Dpi = 1;

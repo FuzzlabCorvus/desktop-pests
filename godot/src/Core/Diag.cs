@@ -17,7 +17,9 @@ public static class Diag
         {
             ["version"] = $"{App.Version}, build {Updater.Build}, from {App.Distribution}",
             ["os"] = OS.GetName() + " " + OS.GetVersion(),
-            ["overlay_dpi"] = Settings.Str("overlay_dpi", "stretched"),
+            ["overlay_dpi"] = Settings.Str("overlay_dpi", "stretched") + (Win32.ThreadPerMonitor ? " (whole thread)" : ""),
+            ["monitors_setting"] = Settings.Str("monitors"),
+            ["app_monitors"] = app.Monitors.Select(m => new[] { m.L, m.T, m.R, m.B }).ToList(),
             ["windows_dpi"] = Win32.DpiInfo(app.Ovs.List.Count > 0 ? app.Ovs.List[0].Hwnd : IntPtr.Zero),
             ["godot_screens"] = Enumerable.Range(0, DisplayServer.GetScreenCount()).Select(i => new
             {
