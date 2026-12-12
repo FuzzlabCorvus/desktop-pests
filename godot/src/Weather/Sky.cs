@@ -1917,7 +1917,7 @@ public sealed class WeatherFx
     public void Restack() { Sky.Restack(); Near.Restack(); }
     public void Lift() { Sky.Lift(); Near.Lift(); }
     public IEnumerable<IntPtr> BackWindows() => Sky.OnTop ? Array.Empty<IntPtr>() : Sky.Hwnds;
-    public object Status() => new Dictionary<string, object> { ["sky"] = Sky.Status(), ["near"] = Near.Status(), ["moss"] = moss.Count };
+    public object Status() => new Dictionary<string, object> { ["sky"] = Sky.Status(), ["near"] = Near.Status(), ["moss"] = moss.Count, ["props"] = moss.Count(m => GodotObject.IsInstanceValid(m) && m.HasMeta("x")) };
 
     public void Sync()
     {
@@ -1994,6 +1994,51 @@ public sealed class WeatherFx
             ov.Sky.AddChild(s);
             PlaceMoss(s, ov, a);
             moss.Add(s);
+            Props(sp, kind, v, ov, a);
+        }
+    }
+
+    /// <summary>The props along one screen's ground (hydrants and barricades, flowers and fences, stumps and ferns):
+    /// placed one by one at uneven gaps from a shuffled bag, so the same one never comes twice in a row and no
+    /// stretch repeats. The same screen always gets the same scene (seeded by the ground and the screen).</summary>
+    void Props(Sprites sp, string kind, string v, Overlay ov, Area a)
+    {
+        if (sp.Meta["props"]?[kind] is not System.Text.Json.Nodes.JsonArray list || list.Count == 0) return;
+        var names = list.Select(n => (string)n?["name"]).Where(n => n != null).ToList();
+        int seed = 17;
+        foreach (char ch in kind) seed = seed * 31 + ch;
+        seed = seed * 31 + (int)a.L; seed = seed * 31 + (int)a.W;
+        var rng = new Random(seed);
+        float k = sp.Scale / 3f;
+        var bag = new List<string>();
+        string last = null;
+        float x = a.L + rng.Next(30, 200) * k;
+        var tint = v switch { "night" => new Color(0.62f, 0.66f, 0.86f), "wet" => new Color(0.84f, 0.86f, 0.93f), _ => Colors.White };
+        while (true)
+        {
+            if (bag.Count == 0)
+            {
+                bag = names.OrderBy(_ => rng.Next()).ToList();
+                if (bag.Count > 1 && bag[0] == last) (bag[0], bag[^1]) = (bag[^1], bag[0]);
+            }
+            string n = bag[0];
+            bag.RemoveAt(0);
+            last = n;
+            string frame = $"prop_{kind}_{n}" + (v == "snow" ? "_snow" : "");
+            char face = rng.Next(2) == 0 ? 'r' : 'l';
+            var f = sp.Has(frame) ? sp.Get(frame, face) : sp.Get($"prop_{kind}_{n}", face);
+            if (f == null) continue;
+            if (x + f.W > a.R - 10) break;
+            var s = new Sprite2D { Texture = f.Tex, Centered = false, ZIndex = -4, Modulate = tint };
+            s.SetMeta("area", new Vector4(a.L, a.T, a.R, a.B));
+            s.SetMeta("draw", f.Draw);
+            s.SetMeta("h", f.H);
+            s.SetMeta("sc", sp.Scale);
+            s.SetMeta("x", x);
+            ov.Sky.AddChild(s);
+            PlaceMoss(s, ov, a);
+            moss.Add(s);
+            x += f.W + (rng.Next(3) == 0 ? rng.Next(-4, 16) : rng.Next(40, 230)) * k;   // now and then a little cluster
         }
     }
 
@@ -2001,7 +2046,8 @@ public sealed class WeatherFx
     {
         float draw = (float)s.GetMeta("draw"), h = (int)s.GetMeta("h"), sc = (int)s.GetMeta("sc");
         // bottom row sits on the taskbar's top edge, exactly like the pests' and the can's
-        s.Position = ov.ToLocal(new Vector2(a.L, a.B - h + sc));
+        float x = s.HasMeta("x") ? (float)s.GetMeta("x") : a.L;          // a prop keeps its own place along the ground
+        s.Position = ov.ToLocal(new Vector2(x, a.B - h + sc));
         s.Scale = ov.Scale * draw;
     }
 }

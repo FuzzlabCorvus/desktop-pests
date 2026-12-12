@@ -94,6 +94,382 @@
    "frames": [
     "grass_leaves"
    ]
+  },
+  "prop_street_hydrant": {
+   "fps": 1,
+   "frames": [
+    "prop_street_hydrant"
+   ]
+  },
+  "prop_street_hydrant_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_hydrant_snow"
+   ]
+  },
+  "prop_street_cone": {
+   "fps": 1,
+   "frames": [
+    "prop_street_cone"
+   ]
+  },
+  "prop_street_cone_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_cone_snow"
+   ]
+  },
+  "prop_street_barricade": {
+   "fps": 1,
+   "frames": [
+    "prop_street_barricade"
+   ]
+  },
+  "prop_street_barricade_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_barricade_snow"
+   ]
+  },
+  "prop_street_roadsign": {
+   "fps": 1,
+   "frames": [
+    "prop_street_roadsign"
+   ]
+  },
+  "prop_street_roadsign_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_roadsign_snow"
+   ]
+  },
+  "prop_street_drum": {
+   "fps": 1,
+   "frames": [
+    "prop_street_drum"
+   ]
+  },
+  "prop_street_drum_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_drum_snow"
+   ]
+  },
+  "prop_street_wheelbarrow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_wheelbarrow"
+   ]
+  },
+  "prop_street_wheelbarrow_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_wheelbarrow_snow"
+   ]
+  },
+  "prop_street_meter": {
+   "fps": 1,
+   "frames": [
+    "prop_street_meter"
+   ]
+  },
+  "prop_street_meter_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_meter_snow"
+   ]
+  },
+  "prop_street_newsbox": {
+   "fps": 1,
+   "frames": [
+    "prop_street_newsbox"
+   ]
+  },
+  "prop_street_newsbox_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_newsbox_snow"
+   ]
+  },
+  "prop_street_bags": {
+   "fps": 1,
+   "frames": [
+    "prop_street_bags"
+   ]
+  },
+  "prop_street_bags_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_street_bags_snow"
+   ]
+  },
+  "prop_grass_daisies": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_daisies"
+   ]
+  },
+  "prop_grass_daisies_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_daisies_snow"
+   ]
+  },
+  "prop_grass_tulips": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_tulips"
+   ]
+  },
+  "prop_grass_tulips_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_tulips_snow"
+   ]
+  },
+  "prop_grass_rock": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_rock"
+   ]
+  },
+  "prop_grass_rock_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_rock_snow"
+   ]
+  },
+  "prop_grass_wateringcan": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_wateringcan"
+   ]
+  },
+  "prop_grass_wateringcan_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_wateringcan_snow"
+   ]
+  },
+  "prop_grass_fence": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_fence"
+   ]
+  },
+  "prop_grass_fence_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_fence_snow"
+   ]
+  },
+  "prop_grass_dandelions": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_dandelions"
+   ]
+  },
+  "prop_grass_dandelions_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_dandelions_snow"
+   ]
+  },
+  "prop_grass_flowerpot": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_flowerpot"
+   ]
+  },
+  "prop_grass_flowerpot_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_grass_flowerpot_snow"
+   ]
+  },
+  "prop_moss_toadstools": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_toadstools"
+   ]
+  },
+  "prop_moss_toadstools_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_toadstools_snow"
+   ]
+  },
+  "prop_moss_glowshrooms": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_glowshrooms"
+   ]
+  },
+  "prop_moss_glowshrooms_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_glowshrooms_snow"
+   ]
+  },
+  "prop_moss_mossrock": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_mossrock"
+   ]
+  },
+  "prop_moss_mossrock_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_mossrock_snow"
+   ]
+  },
+  "prop_moss_fern": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_fern"
+   ]
+  },
+  "prop_moss_fern_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_fern_snow"
+   ]
+  },
+  "prop_moss_stump": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_stump"
+   ]
+  },
+  "prop_moss_stump_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_stump_snow"
+   ]
+  },
+  "prop_moss_pinecones": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_pinecones"
+   ]
+  },
+  "prop_moss_pinecones_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_pinecones_snow"
+   ]
+  },
+  "prop_moss_branch": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_branch"
+   ]
+  },
+  "prop_moss_branch_snow": {
+   "fps": 1,
+   "frames": [
+    "prop_moss_branch_snow"
+   ]
   }
+ },
+ "props": {
+  "street": [
+   {
+    "name": "hydrant",
+    "w": 12
+   },
+   {
+    "name": "cone",
+    "w": 10
+   },
+   {
+    "name": "barricade",
+    "w": 30
+   },
+   {
+    "name": "roadsign",
+    "w": 18
+   },
+   {
+    "name": "drum",
+    "w": 14
+   },
+   {
+    "name": "wheelbarrow",
+    "w": 26
+   },
+   {
+    "name": "meter",
+    "w": 10
+   },
+   {
+    "name": "newsbox",
+    "w": 14
+   },
+   {
+    "name": "bags",
+    "w": 18
+   }
+  ],
+  "grass": [
+   {
+    "name": "daisies",
+    "w": 14
+   },
+   {
+    "name": "tulips",
+    "w": 12
+   },
+   {
+    "name": "rock",
+    "w": 16
+   },
+   {
+    "name": "wateringcan",
+    "w": 18
+   },
+   {
+    "name": "fence",
+    "w": 30
+   },
+   {
+    "name": "dandelions",
+    "w": 12
+   },
+   {
+    "name": "flowerpot",
+    "w": 12
+   }
+  ],
+  "moss": [
+   {
+    "name": "toadstools",
+    "w": 14
+   },
+   {
+    "name": "glowshrooms",
+    "w": 11
+   },
+   {
+    "name": "mossrock",
+    "w": 18
+   },
+   {
+    "name": "fern",
+    "w": 22
+   },
+   {
+    "name": "stump",
+    "w": 18
+   },
+   {
+    "name": "pinecones",
+    "w": 16
+   },
+   {
+    "name": "branch",
+    "w": 28
+   }
+  ]
  }
 }
