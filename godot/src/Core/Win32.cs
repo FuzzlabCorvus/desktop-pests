@@ -117,8 +117,13 @@ public static class Win32
     [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode)] static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int cls, out IntPtr buf, out int bytes);
     [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr p);
 
-    /// <summary>Is this computer locked (the lock or sign-in screen is showing)? Only the session's lock state is
-    /// read: whether it's locked, nothing else. False when it can't tell.</summary>
+    [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformationW(IntPtr h, int index, char[] buf, int len, out int needed);
+
+    /// <summary>Is this computer locked (the lock or sign-in screen is showing)? Only the session's lock state and
+    /// the name of the desktop taking input are read, nothing else. Both have to say locked, so a session Windows
+    /// merely calls locked (no one at a screen, as on a build machine) isn't silenced. False when it can't tell.</summary>
     public static bool SessionLocked()
     {
         if (!IsWindows) return false;
@@ -126,8 +131,20 @@ public static class Win32
         {
             // WTSSessionInfoEx (25) → WTSINFOEXW: Level, then SessionId, SessionState, SessionFlags (0 = locked, 1 = unlocked)
             if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, 25, out var buf, out int bytes) || buf == IntPtr.Zero) return false;
-            try { return bytes >= 16 && Marshal.ReadInt32(buf, 0) == 1 && Marshal.ReadInt32(buf, 12) == 0; }
+            bool wts;
+            try { wts = bytes >= 16 && Marshal.ReadInt32(buf, 0) == 1 && Marshal.ReadInt32(buf, 12) == 0; }
             finally { WTSFreeMemory(buf); }
+            if (!wts) return false;
+            // At the lock screen, input goes to the secure "Winlogon" desktop, which we aren't allowed to open.
+            var d = OpenInputDesktop(0, false, 0x0001 /* DESKTOP_READOBJECTS */);
+            if (d == IntPtr.Zero) return true;
+            try
+            {
+                var name = new char[64];
+                return GetUserObjectInformationW(d, 2 /* UOI_NAME */, name, name.Length * 2, out _)
+                    && !new string(name).TrimEnd('\0').Equals("Default", StringComparison.OrdinalIgnoreCase);
+            }
+            finally { CloseDesktop(d); }
         }
         catch { return false; }
     }
