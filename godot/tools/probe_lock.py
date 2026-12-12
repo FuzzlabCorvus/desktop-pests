@@ -35,14 +35,15 @@ def status(st):
 
 
 def music(st, secs=3.0):
-    """The loudest the music got over a few seconds (the status file is rewritten as it plays)."""
-    peak, end = 0.0, time.time() + secs
+    """The music's level, read through a few seconds (the status file is rewritten twice a second); the last few
+    readings are what counts, once a fade has had time."""
+    levels, end = [], time.time() + secs
     while time.time() < end:
         m = status(st).get("music") or {}
-        peak = max(peak, float(m.get("level") or 0))
+        levels.append(round(float(m.get("level") or 0), 4))
         time.sleep(0.25)
     s = status(st)
-    return {"peak": round(peak, 4), "events": [e for e in s.get("events", []) if "lock" in e or "quiet" in e]}
+    return {"levels": levels, "end": max(levels[-3:]), "events": [e for e in s.get("events", []) if "lock" in e or "quiet" in e]}
 
 
 results = {}
@@ -59,7 +60,7 @@ try:
     results["alive"] = app.poll() is None
 finally:
     app.kill()
-ok = (results["start"]["peak"] > 0.005 and results["locked"]["peak"] < 0.002 and results["unlocked"]["peak"] > 0.005
-      and results["asleep"]["peak"] < 0.002 and results["woke"]["peak"] > 0.005)
+ok = (results["start"]["end"] > 0.005 and results["locked"]["end"] < 0.002 and results["unlocked"]["end"] > 0.005
+      and results["asleep"]["end"] < 0.002 and results["woke"]["end"] > 0.005)
 results["ok"] = ok
 print("GODOT " + json.dumps(results), flush=True)

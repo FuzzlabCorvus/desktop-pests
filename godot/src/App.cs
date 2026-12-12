@@ -129,6 +129,7 @@ public sealed class App
     double lockCheckAt;
     bool lockPolled;
     double awakeFor;
+    static readonly double lockTestFrom = Clock.Now;
     public bool EveryoneHome() => !Critters.Values.Any(c => c.Departing == null);
     public bool CanRunEmpty() => Tray.Ok || Settings.Bool("show_can");
     public string ItemLabel(string item) => ItemMeta[item]?["label"]?.GetValue<string>() ?? item;
@@ -979,6 +980,12 @@ public sealed class App
         {
             lockCheckAt = now + 0.25;
             lockPolled = Win32.SessionLocked();
+        }
+        if (Main.Args.TryGetValue("lock-test", out var lt))          // tests: "from,to" seconds, as if Windows said locked / unlocked
+        {
+            var ab = lt.Split(',');
+            double t = Clock.Now - lockTestFrom;
+            Win32.SessionLockNote = t >= double.Parse(ab[0], System.Globalization.CultureInfo.InvariantCulture) && t < double.Parse(ab[1], System.Globalization.CultureInfo.InvariantCulture);
         }
         if (Win32.Asleep)                   // in case the "woke up" message never came: running steadily means awake
         {
