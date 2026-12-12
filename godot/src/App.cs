@@ -469,6 +469,8 @@ public sealed class App
             foreach (var kv in Needs.StarterSnacks) if (ItemMeta.ContainsKey(kv.Key)) inv[kv.Key] = kv.Value;
             Settings.S["inventory"] = inv;
         }
+        foreach (var kv in Needs.NewSnacks)            // snacks added since this stash began: a couple to try, once
+            if (ItemMeta.ContainsKey(kv.Key) && inv[kv.Key] == null) inv[kv.Key] = kv.Value;
         return inv;
     }
     public int InvCount(string item) => Inventory()[item] is JsonValue v && v.TryGetValue(out int n) ? n : (Inventory()[item] is JsonValue v2 && v2.TryGetValue(out double d) ? (int)d : 0);

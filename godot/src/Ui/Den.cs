@@ -495,6 +495,20 @@ public sealed class PestDen
                 Kit.Pill(btns, "Stop", P.Stop, "ghost");
             }
         });
+        // the timer's settings, right under it
+        {
+            VBoxContainer ts;
+            ts = Section(right, "Focus timer settings");
+            Toggle(ts, "pomodoro_enabled", "Enabled");
+            Num(ts, "pomo_work", "Focus for", " min");
+            Num(ts, "pomo_short", "Short break", " min");
+            Num(ts, "pomo_long", "Long break", " min");
+            Num(ts, "pomo_long_every", "Long break after every", " pomodoros", 1, 12);
+            Toggle(ts, "pomo_auto_breaks", "Start breaks automatically");
+            Toggle(ts, "pomo_auto_focus", "Start the next focus automatically");
+            Toggle(ts, "pomo_quiet", "Pests stay quiet while you focus");
+            Toggle(ts, "pomo_badge", "Show the timer badge");
+        }
         // schedule
         var sch = Kit.Card(right, 16);
         var sh = Kit.Row(sch);
@@ -525,16 +539,6 @@ public sealed class PestDen
         RefreshSchedule();
         app.Schedule.Changed = RefreshSchedule;
         VBoxContainer sec;
-        sec = Section(left, "Focus timer settings");
-        Toggle(sec, "pomodoro_enabled", "Enabled");
-        Num(sec, "pomo_work", "Focus for", " min");
-        Num(sec, "pomo_short", "Short break", " min");
-        Num(sec, "pomo_long", "Long break", " min");
-        Num(sec, "pomo_long_every", "Long break after every", " pomodoros", 1, 12);
-        Toggle(sec, "pomo_auto_breaks", "Start breaks automatically");
-        Toggle(sec, "pomo_auto_focus", "Start the next focus automatically");
-        Toggle(sec, "pomo_quiet", "Pests stay quiet while you focus");
-        Toggle(sec, "pomo_badge", "Show the timer badge");
         sec = Section(right, "Reminders");
         Toggle(sec, "hydration_enabled", "Hydration reminder");
         Num(sec, "hydration_minutes", "Every", " min");
@@ -986,6 +990,13 @@ public sealed class PestDen
     Control PageMusic()
     {
         var sc = Scroll(out var inner);
+        // where the music comes from, and the way into AMELIA's own panel, first
+        var credit = Kit.Card(inner, 12);
+        var engine = Kit.Text(credit, "", 8, muted: true, wrap: 700);
+        refreshers.Add(() => engine.Text = AmeliaLib.Available
+            ? "Music by AMELIA's engine: the AmbientAMY firmware 0.7.9 (amelia.fuzzlab.net) on the AMY synthesizer by shorepine, both MIT licensed. It's made live on your PC, not recorded songs."
+            : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
+        StudioCard(credit, compact: true);
         NowPlayingCard(inner);
         Segmented(inner, null, new[] { ("sound", "Sound"), ("changes", "Changes"), ("voices", "Voices"), ("effects", "Sound effects") }, musicPage,
             v => { musicPage = v; BuildMusicPage(); });
@@ -993,11 +1004,6 @@ public sealed class PestDen
         musicBody.AddThemeConstantOverride("separation", Kit.Px(10));
         inner.AddChild(musicBody);
         BuildMusicPage();
-        var credit = Kit.Card(inner, 12);
-        var engine = Kit.Text(credit, "", 8, muted: true, wrap: 700);
-        refreshers.Add(() => engine.Text = AmeliaLib.Available
-            ? "Music by AMELIA's engine: the AmbientAMY firmware 0.7.9 (amelia.fuzzlab.net) on the AMY synthesizer by shorepine, both MIT licensed. It's made live on your PC, not recorded songs."
-            : "AMELIA's engine couldn't load (amelia.dll is missing next to the app), so the older Ambient Machine engine plays instead.");
         return sc;
     }
 
@@ -1246,21 +1252,20 @@ public sealed class PestDen
         Kit.Text(pc, "Keeps the palette (or Follow the weather), the composition, every voice's level, sound and shaping, the tempo and the space. Presets join the Style menu and the mixer by the can.", 8, muted: true, wrap: 700);
         presetRow = Kit.Row(pc, 8);
         RebuildPresetRow();
-        StudioCard(body);
     }
 
     /// <summary>Sound studio: the AMELIA panel connected to the app, for shaping the palettes by ear and saving
     /// them as the app's own.</summary>
-    void StudioCard(VBoxContainer body)
+    void StudioCard(VBoxContainer body, bool compact = false)
     {
-        var sc = Kit.Card(body, 12);
-        Kit.Text(sc, "Sound studio", 10, true);
+        var sc = compact ? body : Kit.Card(body, 12);
+        Kit.Text(sc, "AMELIA panel", 10, true);
         Kit.Text(sc, "Opens AMELIA's full control panel in your browser, playing through the app. Every setting and route is there; " +
             "name what you like and press Save to Desktop Pests, and it joins the Style menu as a palette. While the panel is connected, " +
             "the app's own changes (weather, shuffle, rules, the sliders here) wait.", 8, muted: true, wrap: 700);
         var row = Kit.Row(sc, 8);
-        var sw = Kit.Toggle(row, "Sound studio", app.Studio.Enabled, on => { app.Studio.SetEnabled(on); }, "Listens on this computer only, until you switch it off or quit", 300);
-        var open = Kit.Pill(row, "Open the panel", () =>
+        var sw = Kit.Toggle(row, "Connect the panel", app.Studio.Enabled, on => { app.Studio.SetEnabled(on); }, "Listens on this computer only, until you switch it off or quit", 300);
+        var open = Kit.Pill(row, "Open the AMELIA panel", () =>
         {
             if (!app.Studio.Enabled) { app.Studio.SetEnabled(true); sw.SetPressedNoSignal(true); }
             Studio.OpenPanel();

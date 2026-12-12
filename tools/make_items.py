@@ -34,6 +34,7 @@ ITEMS = {
     "berries": ("Berries", {"hunger": 0.22, "thirst": 0.08}, ["magpie", "bear"]),
     "fries": ("Fries", {"hunger": 0.35}, ["seagull"]),
     "bread": ("Bread crust", {"hunger": 0.25}, []),
+    "bananabread": ("Banana bread", {"hunger": 0.4, "fond": 0.06}, []),
     "water": ("Water bowl", {"thirst": 0.6}, []),
     "juice": ("Juice box", {"thirst": 0.4, "hunger": 0.05}, []),
 }
@@ -236,6 +237,25 @@ def bread(x, y, f, st):
     return compose(layers, x, y, st)
 
 
+def bananabread(x, y, f, st):
+    """A thick slice of banana bread, end on: a domed, cracked dark-brown top over a golden crumb with flecks
+    of banana, and a round of banana baked on top."""
+    body = poly(x, y, [(1.6, 11.4), (10.4, 11.4), (10.4, 6.6), (1.6, 6.6)])
+    dome = ellipse(x, y, 6.0, 7.0, 4.4, 3.4)
+    shape = np.clip(body + dome * (y < 7.0), 0, 1)
+    if f == 1:
+        shape = shape * (1 - bite(x, y, 10.6, 6.2, 2.9))
+    if f == 2:
+        shape = np.clip(poly(x, y, [(2.4, 11.4), (6.2, 11.4), (5.8, 9.6), (2.8, 9.8)]) + circle(x, y, 8.4, 11.0, 0.7), 0, 1)
+    crust = shape * np.clip(1 - np.clip((x - 2.4) * 2.2, 0, 1) * np.clip((10.0 - x) * 2.2, 0, 1) * smooth(6.4, 7.6, y), 0, 1)
+    crack = shape * (np.abs(y - (5.4 + 0.4 * np.sin(x * 2.1))) < 0.22) * (x > 7.0) * (x < 9.2) * (f < 2) * (st != "pixel")
+    flecks = shape * (1 - crust) * (np.sin(x * 4.7 + y * 2.3) * np.sin(y * 5.3 - x * 1.7) > (0.8 if st == "pixel" else 0.72))
+    slice_ = ellipse(x, y, 5.4, 4.3, 1.7, 1.1) * (f == 0)
+    layers = [(shape, (226, 176, 100), 1), (crust, (122, 72, 36), 1), (crack, (84, 46, 22), 0),
+              (flecks, (160, 112, 58), 0), (slice_, (252, 234, 146), 0), (slice_ * ellipse(x, y, 5.4, 4.3, 0.6, 0.35), (200, 172, 96), 0)]
+    return compose(layers, x, y, st)
+
+
 def water(x, y, f, st):
     bowl = poly(x, y, [(1.6, 8.4), (10.4, 8.4), (9.0, 11.4), (3.0, 11.4)])
     rim = ellipse(x, y, 6.0, 8.4, 4.4, 0.9)
@@ -277,7 +297,7 @@ def laptop(x, y, f, st):
 PROPS = {"laptop": 2}
 
 DRAW = {"laptop": laptop, "pizza": pizza, "cookie": cookie, "apple": apple, "cheese": cheese, "fish": fish, "peanut": peanut,
-        "berries": berries, "fries": fries, "bread": bread, "water": water, "juice": juice}
+        "berries": berries, "fries": fries, "bread": bread, "bananabread": bananabread, "water": water, "juice": juice}
 
 
 def painted_outline(im, scale):

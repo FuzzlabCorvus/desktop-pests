@@ -77,6 +77,14 @@
     "bread_2"
    ]
   },
+  "bananabread": {
+   "fps": 1,
+   "frames": [
+    "bananabread_0",
+    "bananabread_1",
+    "bananabread_2"
+   ]
+  },
   "water": {
    "fps": 1,
    "frames": [
@@ -182,6 +190,14 @@
    "label": "Bread crust",
    "fixes": {
     "hunger": 0.25
+   },
+   "favourite_of": []
+  },
+  "bananabread": {
+   "label": "Banana bread",
+   "fixes": {
+    "hunger": 0.4,
+    "fond": 0.06
    },
    "favourite_of": []
   },

@@ -35,8 +35,11 @@ public static class Needs
     public static readonly Dictionary<string, int> StarterSnacks = new()
     {
         ["pizza"] = 2, ["cookie"] = 2, ["fish"] = 1, ["peanut"] = 3, ["water"] = 2, ["apple"] = 1, ["cheese"] = 1,
-        ["fries"] = 1, ["bread"] = 2, ["berries"] = 1, ["juice"] = 1,
+        ["fries"] = 1, ["bread"] = 2, ["berries"] = 1, ["juice"] = 1, ["bananabread"] = 2,
     };
+
+    /// <summary>Snacks added in updates: an existing stash gets these once (so a new snack doesn't start at 0).</summary>
+    public static readonly Dictionary<string, int> NewSnacks = new() { ["bananabread"] = 2 };
     public const int SnackCap = 20;
     // how fast needs build up, per second (hunger and thirst go up; energy goes down while awake)
     public const double HungerRate = 1 / 14400.0, ThirstRate = 1 / 10800.0, TireRate = 1 / 10800.0, RestRate = 1 / 1500.0;
