@@ -86,12 +86,13 @@ public sealed class Critter
         grab = S.Meta["grab"] is JsonArray ga ? new[] { (float)ga[0].GetValue<double>(), (float)ga[1].GetValue<double>() } : new[] { 0.5f, 0.15f };
         hunts = S.Meta["hunts"] is JsonArray ha ? ha.Select(h => h.GetValue<string>()).ToArray() : Array.Empty<string>();
         lines = S.Meta["lines"] as JsonObject ?? new JsonObject();
-        Win = new SpriteWin(S.W, S.H, 2);
+        Size = (float)Math.Clamp(S.MNum("size", 1), 0.5, 2.0);
+        Win = new SpriteWin(W, H, 2) { Extra = Size };
         Bubble = new Bubble();
         Anim = new Anim(S);
         Facing = Rng.Chance(0.5) ? 'r' : 'l';
         Area = app.SpawnArea();
-        X = Rng.U(Area.L + 50, Math.Max(Area.L + 51, Area.R - S.W - 50));
+        X = Rng.U(Area.L + 50, Math.Max(Area.L + 51, Area.R - W - 50));
         Y = GroundY();
         SpookCooldown = Clock.Now + 5;
         Win.OnPress = OnPress;
@@ -103,11 +104,15 @@ public sealed class Critter
     }
 
     // ---- helpers
-    public int W => S.W;
-    public int H => S.H;
+    /// <summary>Drawn this much bigger than the art (pet.json "size": the bear is a big bear). Everything about
+    /// where it stands, where it's grabbed, where it speaks and what sits on it goes by the drawn size.</summary>
+    public readonly float Size = 1;
+    public int W => (int)Math.Round(S.W * Size);
+    public int H => (int)Math.Round(S.H * Size);
     public int Sc => S.Scale;
+    float Px => S.Scale * Size;                // one art pixel, as drawn
     public bool IsBird => KindOf == "bird";
-    public float GroundY() => Area.B - S.H + S.Scale;
+    public float GroundY() => Area.B - H + Px;
     public Vector2 Center() => new(X + W / 2f, Y + H / 2f);
     void RefreshArea() { var c = Center(); Area = app.AreaAt(c.X, c.Y); }
     public PestState St => app.PestState(Id);
@@ -839,7 +844,7 @@ public sealed class Critter
             return;
         }
         Hidden = false;
-        float tucked = (float)S.MNum("peek_cols", 20) * Sc;    // columns kept off-screen; the head shows
+        float tucked = (float)S.MNum("peek_cols", 20) * Px;    // columns kept off-screen; the head shows
         if (edge == 'l') { Facing = 'r'; X = Area.L - tucked; }
         else { Facing = 'l'; X = Area.R - (W - tucked); }
         Y = GroundY();
@@ -849,8 +854,8 @@ public sealed class Critter
     }
 
     // ---- stacking: a pest dropped onto another sits on its head for a while, riding along, then hops down
-    float FeetRow() => H - S.Scale;                                     // from the sprite's top to where its feet are
-    float StackTop(Critter o) => o.Y + o.Yoff + (o.Anim.Image(o.Facing) is { } f ? f.MidTop() + o.Sc : (float)o.S.MNum("top_row", 4) * o.Sc);
+    float FeetRow() => H - Px;                                          // from the sprite's top to where its feet are
+    float StackTop(Critter o) => o.Y + o.Yoff + (o.Anim.Image(o.Facing) is { } f ? (f.MidTop() + o.Sc) * o.Size : (float)o.S.MNum("top_row", 4) * o.Px);
 
     int StackHeight() { int n = 1; for (var b = Base; b != null && n < 10; b = b.Base) n++; return n; }
 
@@ -1082,7 +1087,7 @@ public sealed class Critter
     {
         var can = app.Can;
         if (State == "in_can") return (can.Cx, can.Y + 4 * can.S.Scale, can.Area);
-        float top = (float)S.MNum("top_row", 4) * Sc;
+        float top = (float)S.MNum("top_row", 4) * Px;
         var rider = app.Critters.Values.FirstOrDefault(o => o.Base == this && o.State == "stacked");
         if (rider != null) { var (_, rt, _) = rider.BubbleAnchor(); return (X + W / 2f, Math.Min(rt, Y + Yoff + top), Area); }   // speak over the whole stack
         return (X + W / 2f, Y + Yoff + top, Area);
@@ -1344,7 +1349,7 @@ public sealed class Critter
         typingKey = null;
         S.Anims.Remove("typing");
         S.Load(app.Scale, Settings.Str("style", "painted"));
-        Win.Resize(S.W, S.H);
+        Win.Resize(W, H);
         Win.Img = null;
         if (State is "fly" or "perch" or "perch_loot" or "special") { Recall(); Land(); }
         Y = GroundY();

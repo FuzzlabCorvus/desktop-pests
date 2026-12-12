@@ -1668,7 +1668,7 @@ def bear_frames():
 
 PESTS["bear"] = dict(
     typing={"frames": ["type_1", "type_0"], "laptop": [23, 25]},
-    name="Brown Bear", kind="ground", spook="hide", can="dig", nocturnal=False,
+    name="Brown Bear", kind="ground", spook="hide", can="dig", nocturnal=False, size=1.35,   # drawn 35% bigger than its art: a big bear
     grab=[0.5, 0.1], top_row=2, peek_cols=24, speeds={"walk": 42, "run": 210},
     lines={
         "hello": ["hello friend! *big friendly wave*", "a bear! (a nice one)", "*gentle bear noises*"],
