@@ -51,7 +51,7 @@ public sealed class Overlay
             baseEx = (Win32.GetExStyle(Hwnd) | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE) & ~Win32.WS_EX_APPWINDOW & ~Win32.WS_EX_TOPMOST;
             Win32.SetExStyle(Hwnd, (Win32.GetExStyle(Hwnd) & Win32.WS_EX_TOPMOST) | baseEx | Win32.WS_EX_TRANSPARENT);
             Win32.SetLayeredWindowAttributes(Hwnd, 0, 255, Win32.LWA_ALPHA);
-            if (NativeDpi) Win32.KeepDpi(Hwnd);
+            Win32.KeepDpi(Hwnd, NativeDpi);      // also hears lock / unlock / sleep / wake, for keeping quiet
             Place();
             SetTopmost(Settings.Bool("topmost"));
             if (TouchCatcher.Wanted()) Touch = new TouchCatcher(this);

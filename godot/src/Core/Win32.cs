@@ -90,24 +90,50 @@ public static class Win32
     public delegate IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", EntryPoint = "CallWindowProcW")] static extern IntPtr CallWindowProc(IntPtr prev, IntPtr h, uint msg, IntPtr w, IntPtr l);
     const uint WM_DPICHANGED = 0x02E0;
-    static readonly Dictionary<IntPtr, (IntPtr old, WndProc keep)> dpiHooks = new();
+    static readonly Dictionary<IntPtr, (IntPtr old, WndProc keep, bool dpi)> dpiHooks = new();
     public static readonly HashSet<IntPtr> DpiMoved = new();       // overlays to put back in place (read each frame)
 
-    public static void KeepDpi(IntPtr h)
+    /// <summary>Listen to an overlay's window messages: lock, unlock, sleep and wake always, and (dpi) keep the
+    /// scaling message from Godot.</summary>
+    public static void KeepDpi(IntPtr h, bool dpi = true)
     {
         if (!IsWindows || h == IntPtr.Zero || dpiHooks.ContainsKey(h)) return;
         WndProc proc = (hh, msg, w, l) =>
         {
-            if (msg == WM_DPICHANGED) { lock (DpiMoved) DpiMoved.Add(hh); return IntPtr.Zero; }
+            if (msg == WM_DPICHANGED && dpiHooks.TryGetValue(hh, out var me) && me.dpi) { lock (DpiMoved) DpiMoved.Add(hh); return IntPtr.Zero; }
+            if (msg == 0x02B1)                                  // WM_WTSSESSION_CHANGE: only lock and unlock are read
+            {
+                long ev = (long)w;
+                if (ev == 7) SessionLockNote = true;            // WTS_SESSION_LOCK
+                else if (ev == 8) SessionLockNote = false;      // WTS_SESSION_UNLOCK
+            }
+            else if (msg == 0x0218)                             // WM_POWERBROADCAST: going to sleep, waking up
+            {
+                long ev = (long)w;
+                if (ev == 4) Asleep = true;                     // PBT_APMSUSPEND
+                else if (ev is 7 or 0x12) Asleep = false;       // PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC
+            }
             return dpiHooks.TryGetValue(hh, out var hk) ? CallWindowProc(hk.old, hh, msg, w, l) : IntPtr.Zero;
         };
-        dpiHooks[h] = (GetWindowLongPtr(h, -4), proc);              // GWLP_WNDPROC: the old one first, then ours
+        dpiHooks[h] = (GetWindowLongPtr(h, -4), proc, dpi);              // GWLP_WNDPROC: the old one first, then ours
         SetWindowLongPtr(h, -4, Marshal.GetFunctionPointerForDelegate(proc));
+        try { if (WTSRegisterSessionNotification(h, 0)) sessionHooked.Add(h); } catch { }   // NOTIFY_FOR_THIS_SESSION
     }
+
+    [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr h, int flags);
+    [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr h);
+    static readonly HashSet<IntPtr> sessionHooked = new();
+    /// <summary>What Windows last told us: locked (true), unlocked (false), or nothing yet (null).</summary>
+    public static bool? SessionLockNote;
+    /// <summary>Windows said it's going to sleep, and hasn't said it woke up yet.</summary>
+    public static bool Asleep;
+    /// <summary>Do we hear about locking and unlocking from Windows (so there's no need to check)?</summary>
+    public static bool HearsLocks => sessionHooked.Count > 0;
 
     public static void ForgetDpi(IntPtr h)
     {
         if (!dpiHooks.TryGetValue(h, out var hk)) return;
+        if (sessionHooked.Remove(h)) try { WTSUnRegisterSessionNotification(h); } catch { }
         SetWindowLongPtr(h, -4, hk.old);
         dpiHooks.Remove(h);
     }

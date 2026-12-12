@@ -127,6 +127,8 @@ public sealed class App
     /// <summary>The computer is locked: music and sounds stay silent until you're back in.</summary>
     public bool Locked;
     double lockCheckAt;
+    bool lockPolled;
+    double awakeFor;
     public bool EveryoneHome() => !Critters.Values.Any(c => c.Departing == null);
     public bool CanRunEmpty() => Tray.Ok || Settings.Bool("show_can");
     public string ItemLabel(string item) => ItemMeta[item]?["label"]?.GetValue<string>() ?? item;
@@ -971,12 +973,20 @@ public sealed class App
         double now = Clock.Now;
         double gap = now - last, dt = Math.Min(0.1, gap);
         last = now;
-        // While the computer is locked (lid opened, not yet signed back in), stay quiet: check often, and straight
-        // away after a long gap (it was asleep), before any sound goes out.
-        if (now >= lockCheckAt || gap > 1)
+        // While the computer is locked or asleep (lid closed, or opened but not signed back in), stay quiet. Windows
+        // tells us when it locks, unlocks, sleeps and wakes; until it has said anything, check (at start-up, say).
+        if (Win32.SessionLockNote == null && (now >= lockCheckAt || gap > 1))
         {
             lockCheckAt = now + 0.25;
-            bool l = Win32.SessionLocked();
+            lockPolled = Win32.SessionLocked();
+        }
+        if (Win32.Asleep)                   // in case the "woke up" message never came: running steadily means awake
+        {
+            awakeFor = gap < 0.5 ? awakeFor + gap : 0;
+            if (awakeFor > 5) { Win32.Asleep = false; awakeFor = 0; }
+        }
+        {
+            bool l = Win32.Asleep || (Win32.SessionLockNote ?? lockPolled);
             if (l != Locked)
             {
                 Locked = l; Main.Event(l ? "locked: quiet" : "unlocked");
