@@ -72,6 +72,7 @@ public sealed class App
         I = this;
         Root = root;
         Settings.Load();
+        Crash.SettingsLoaded();
         Look.Apply(Settings.Str("appearance", "auto"));
         Dpi = Math.Max(1f, DisplayServer.ScreenGetDpi(DisplayServer.GetPrimaryScreen()) / 96f);
         if (Dpi > 4) Dpi = 1;
@@ -187,6 +188,8 @@ public sealed class App
     {
         Released = true;
         Splash = null;
+        if (Crash.LastUnclean != null)          // say so once, kindly, where it can be found
+            After(12, () => Announce("crashed", new[] { "oof. i think we crashed last time. a report is in Settings > Help, if you want to send it", "last time ended badly. there's a crash report in Settings > Help" }, 14));
         if (Settings.Bool("setup_done")) SpawnInitial(true);
         else new SetupWindow(this, () => SpawnInitial(true));
     }
@@ -913,6 +916,7 @@ public sealed class App
     {
         if (shut) return;
         shut = true;
+        Crash.Stop();
         Guard("shutdown: tray", Tray.Remove);
         Guard("shutdown: settings", Settings.Save);
         Guard("shutdown: update", () => Updater.InstallOnExit(Updater.restartWanted));

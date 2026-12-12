@@ -27,6 +27,8 @@ public partial class Main : Node2D
     public override void _Ready()
     {
         I = this;
+        var cl = OS.GetCmdlineUserArgs();
+        if (!cl.Any(a => a.StartsWith("--status")) || cl.Contains("--crash-reports")) Crash.Start();     // tests leave no reports (unless testing them)
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             var kv = a.TrimStart('-').Split('=', 2);
@@ -92,6 +94,7 @@ public partial class Main : Node2D
                         break;
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
+                    case "crash": app.After(2, () => throw new InvalidOperationException("test crash")); break;   // tests: an unhandled error
                     case "schedule":              // tests: the Tools page and the schedule's pop-up for the first entry
                         app.Den.Open("tools");
                         app.After(2, () => { if (app.Schedule.Items.Count > 0) app.Schedule.Alert(app.Schedule.Items[0], "heads up! {what} in {n} min".Replace("{n}", "5"), "in 5 min"); });

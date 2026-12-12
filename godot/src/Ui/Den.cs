@@ -1526,9 +1526,28 @@ public sealed class PestDen
         Toggle(sec, "hide_fullscreen", "Duck out of fullscreen apps", "Games, videos and slideshows.");
         Toggle(sec, "splash", "Splash screen at startup", "The logo, with Release the Pests, About and Cancel.");
         UpdatesSection(left);
+        HelpSection(left);
         PrivacySection(right);
         StreamingSection(right);
         return sc;
+    }
+
+    /// <summary>Crash reports and the logs, for testers to send in (nothing is sent by the app).</summary>
+    void HelpSection(Control col)
+    {
+        var sec = Section(col, "Help and crash reports");
+        var reps = Crash.Reports();
+        Kit.Text(sec, reps.Length == 0
+            ? "No crash reports. If the app ever crashes, a report is saved here for you to send us; nothing is sent automatically."
+            : $"{reps.Length} crash report{(reps.Length == 1 ? "" : "s")}, the newest from {System.IO.File.GetLastWriteTime(reps[0]):MMM d, h:mm tt}. Nothing is sent automatically: copy the newest and email it to xian@fuzzlab.net, or send the file.", 9, wrap: 380);
+        var row = Kit.Row(sec, 8);
+        if (reps.Length > 0)
+        {
+            var copy = Kit.Pill(row, "Copy the newest", () => { DisplayServer.ClipboardSet(System.IO.File.ReadAllText(reps[0])); }, "primary", small: true);
+            copy.Pressed += () => copy.Text = "Copied";
+        }
+        Kit.Pill(row, "Open the folder", () => { System.IO.Directory.CreateDirectory(Crash.Dir); OS.ShellOpen(Crash.Dir); }, "ghost", small: true);
+        Kit.Pill(row, "Error log", () => OS.ShellShowInFileManager(System.IO.Path.Combine(Settings.Dir, "error.log")), "ghost", small: true);
     }
 
     void UpdatesSection(Control col)
