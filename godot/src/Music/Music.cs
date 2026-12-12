@@ -21,6 +21,8 @@ public sealed class Music
     long pushed; float level;
     AudioStreamGeneratorPlayback pb;
     float lead = 0.12f;           // seconds of music queued ahead
+    const float BufferSeconds = 1.0f;
+    float worstFrame;             // the slowest recent frame, easing back down: the lead never drops below a few of these
     double startedAt;
     long lastSkips;
     bool amelia;                      // which engine is running
@@ -437,7 +439,7 @@ public sealed class Music
     {
         amelia = AmeliaLib.Available;
         startedAt = Clock.Now;
-        var gen = new AudioStreamGenerator { MixRate = Rate, BufferLength = 0.5f };
+        var gen = new AudioStreamGenerator { MixRate = Rate, BufferLength = BufferSeconds };
         player = new AudioStreamPlayer { Stream = gen, Name = "Music", VolumeDb = Volume() };
         app.Root.AddChild(player);
         player.Play();
@@ -1055,10 +1057,15 @@ public sealed class Music
         // heard straight away. The lead grows if the audio ever runs dry (the app stalled for a moment), then eases back.
         long skips = pb.GetSkips();
         if (Clock.Now < startedAt + 2.5) lastSkips = skips;            // the stream starting up empty doesn't count
-        if (skips > lastSkips) lead = Math.Min(0.3f, lead + 0.05f);
-        else lead = Math.Max(0.09f, lead - (float)dt * 0.002f);
+        // With every pest out and heavy weather, frames can run long: keep at least three of the slowest recent frames
+        // queued, so the music never runs dry between them (and only a short lead when the app is running light).
+        worstFrame = Math.Max((float)dt, worstFrame - (float)dt * 0.01f);
+        float floor = Math.Clamp(worstFrame * 3f, 0.09f, 0.6f);
+        if (skips > lastSkips) lead = Math.Min(0.6f, lead + 0.08f);
+        else lead = Math.Max(floor, lead - (float)dt * 0.002f);
+        lead = Math.Max(lead, floor);
         lastSkips = skips;
-        int queued = (int)(Rate * 0.5f) - pb.GetFramesAvailable();
+        int queued = (int)(Rate * BufferSeconds) - pb.GetFramesAvailable();
         int n = Math.Min(pb.GetFramesAvailable(), Math.Max(0, (int)(Rate * lead) - queued));
         if (n > 0)
         {

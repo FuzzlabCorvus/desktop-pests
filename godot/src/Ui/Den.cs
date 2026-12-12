@@ -1046,11 +1046,11 @@ public sealed class PestDen
         Toggle(sec, "weather_battery", "Lighter on battery or Energy Saver");
         Toggle(sec, "clear_of_icons", "Keep the weather off my desktop icons", "Rain and snow pass behind them.");
         if (Win32.IsWindows)
-            Kit.Toggle(sec, "Sharp on every monitor (experimental)", Settings.Str("overlay_dpi", "stretched") == "native", on =>
+            Kit.Toggle(sec, "Sharp on every monitor", Settings.Str("overlay_dpi", "native") == "native", on =>
             {
                 Settings.Set("overlay_dpi", on ? "native" : "stretched");
                 Settings.Save();
-            }, "For a second monitor with different display scaling, where the pests look soft. Takes effect the next time the app starts. If the pests vanish on that monitor, turn it back off.", 300);
+            }, "Keeps the pests crisp on a monitor with different display scaling (a laptop screen beside a desktop monitor, say). Takes effect the next time the app starts. If the pests ever vanish from a monitor, turn this off.", 300);
         var embed = Kit.Text(sec, "", 8, muted: true, wrap: 360);
         refreshers.Add(() =>
         {

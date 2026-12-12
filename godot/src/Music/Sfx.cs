@@ -14,6 +14,10 @@ public sealed class Sfx
     readonly App app;
     AudioStreamPlayer player;
     AudioStreamGeneratorPlayback pb;
+    const float BufferSeconds = 0.5f;
+    double lastTick;
+    float worstFrame;
+    long lastSkips;
     sealed class Playing { public float[] L, R; public int Pos; }
     readonly List<Playing> playing = new();
     readonly Dictionary<string, double> lastPlayed = new();
@@ -60,7 +64,7 @@ public sealed class Sfx
     void Ensure()
     {
         if (player != null) return;
-        var gen = new AudioStreamGenerator { MixRate = SR, BufferLength = 0.15f };
+        var gen = new AudioStreamGenerator { MixRate = SR, BufferLength = BufferSeconds };
         player = new AudioStreamPlayer { Stream = gen, Name = "Sfx" };
         app.Root.AddChild(player);
         player.Play();
@@ -72,7 +76,15 @@ public sealed class Sfx
         AirTargets();
         if (player == null) { if (rainT > 0 || windT > 0) Ensure(); else return; }
         player.VolumeDb = Mathf.LinearToDb(Mathf.Pow(Math.Max(0.001f, Settings.F("sfx_volume", 0.5f)), 1.5f));
-        int n = pb.GetFramesAvailable();
+        // Keep a short lead queued, longer when frames run slow (everything out, heavy weather), so the rain and
+        // wind never stutter; short when light, so a pat or a pop is heard right away.
+        double now = Clock.Now, dt = lastTick > 0 ? Math.Min(1, now - lastTick) : 0.016;
+        lastTick = now;
+        worstFrame = Math.Max((float)dt, worstFrame - (float)dt * 0.01f);
+        if (pb.GetSkips() > lastSkips) { lastSkips = pb.GetSkips(); worstFrame = Math.Min(0.2f, Math.Max(worstFrame, 0.06f) * 1.5f); }
+        float lead = Math.Clamp(worstFrame * 3f, 0.06f, 0.45f);
+        int queued = (int)(SR * BufferSeconds) - pb.GetFramesAvailable();
+        int n = Math.Min(pb.GetFramesAvailable(), Math.Max(0, (int)(SR * lead) - queued));
         if (n <= 0) return;
         if (buf.Length != n) buf = new Vector2[n];
         Array.Clear(buf);

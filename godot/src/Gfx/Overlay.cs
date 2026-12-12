@@ -59,7 +59,7 @@ public sealed class Overlay
     }
 
     public TouchCatcher Touch;
-    public static bool NativeDpi => Win32.IsWindows && Settings.Str("overlay_dpi", "stretched") == "native";   // not yet: such a window comes up blank on a monitor scaled differently (probe_dpi)
+    public static bool NativeDpi => Win32.IsWindows && Settings.Str("overlay_dpi", "native") == "native";     // sharp on every monitor (see Win32.MakeThreadPerMonitor)
 
     Node2D Layer(string name, int z)
     {
