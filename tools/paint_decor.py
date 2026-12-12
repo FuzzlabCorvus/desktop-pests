@@ -89,8 +89,8 @@ def tree(f):
     trunk = mask_poly([(15.6, G), (16.4, 30), (16.0, 24), (17.4, 22), (18.6, 24), (19.6, 22.6), (20.0, 30), (20.6, G),
                        (22.8, G + 0.2), (13.4, G + 0.2)])
     c.paint(trunk, bark(trunk, rgb("#6b4a35"), 3))
-    pts = sway_pts(canopy_points(18.0, 15.0, 12.5, 11.0, 70, 11), f, 2.0)
-    c.paint(mask_ellipse(18.0 + 0.5 * f, 15.5, 13.0, 11.0), rgb("#28432a"))           # the shade inside the crown
+    pts = sway_pts(canopy_points(18.0, 15.0, 12.0, 10.5, 95, 11), f, 2.0)
+    c.paint(mask_ellipse(18.0 + 0.5 * f, 15.5, 9.0, 7.5), rgb("#28432a"))             # the shade deep inside the crown, well within the leaves
     leaf_clump(c, pts, rgb("#4f8f3c"), 21)
     rng = np.random.default_rng(5)
     for _ in range(7):                                                                 # a few apples

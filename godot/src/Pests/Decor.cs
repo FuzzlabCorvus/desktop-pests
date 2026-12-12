@@ -16,6 +16,7 @@ public sealed class Decorations
         public string Kind = "tree", Text = "";
         public float X;
         public bool Flip, Front;         // Front: stands in front of the pests and the can instead of behind them
+        public float Size = 1;           // drawn this much bigger or smaller (trees, bushes, flowers and mushrooms vary a little)
         public SpriteWin Win;
         public Label Words;
         public int Frame;
@@ -37,15 +38,30 @@ public sealed class Decorations
         if (Settings.S["decor"] is JsonArray a)
             foreach (var n in a.OfType<JsonObject>())
                 if (Kinds.ContainsKey((string)n["kind"] ?? ""))
-                    Make(new Piece { Kind = (string)n["kind"], X = (float?)n["x"] ?? app.Primary.L + 100, Text = (string)n["text"] ?? "", Flip = (bool?)n["flip"] ?? false, Front = (bool?)n["front"] ?? false });
+                    Make(new Piece { Kind = (string)n["kind"], X = (float?)n["x"] ?? app.Primary.L + 100, Text = (string)n["text"] ?? "", Flip = (bool?)n["flip"] ?? false, Front = (bool?)n["front"] ?? false,
+                                   Size = Varies.Contains((string)n["kind"]) && (float?)n["size"] is float sz ? sz : SizeFor((string)n["kind"], false) });
     }
 
     public JsonObject Kinds => S.Meta["decor"] as JsonObject ?? new JsonObject();
+
+    // trees stand a little taller than the art, the birdhouse a little smaller; the growing things each come out a
+    // slightly different size, so a row of them looks planted rather than stamped
+    static readonly Dictionary<string, float> BaseSize = new() { ["tree"] = 1.18f, ["pine"] = 1.18f, ["birdhouse"] = 0.85f };
+    static readonly HashSet<string> Varies = new() { "tree", "pine", "bush", "sunflower", "mushrooms" };
+    public static float SizeFor(string kind, bool fresh) =>
+        BaseSize.GetValueOrDefault(kind, 1f) * (fresh && Varies.Contains(kind) ? (float)Rng.U(0.86, 1.14) : 1f);
+
+    void Fit(Piece p)
+    {
+        p.Win.Extra = p.Size;
+        p.Win.Resize((int)Math.Round(S.W * p.Size), (int)Math.Round(S.H * p.Size));
+    }
     public string Label(string kind) => (string)Kinds[kind]?["label"] ?? ArtFiles.Cap(kind);
 
     void Make(Piece p)
     {
         p.Win = new SpriteWin(S.W, S.H, -2);
+        Fit(p);
         p.Win.OnPress = at => p.Drag = (at, p.X, false);
         p.Win.OnMotion = at =>
         {
@@ -131,7 +147,7 @@ public sealed class Decorations
             foreach (var o in Pieces) gap = Math.Min(gap, Math.Abs(x - o.X));
             if (gap > bestGap) { bestGap = gap; best = x; }
         }
-        Make(new Piece { Kind = kind, X = best, Text = text, Flip = Rng.Chance(0.5) });
+        Make(new Piece { Kind = kind, X = best, Text = text, Flip = Rng.Chance(0.5), Size = SizeFor(kind, true) });
         Save();
     }
 
@@ -155,7 +171,7 @@ public sealed class Decorations
     void Save()
     {
         var a = new JsonArray();
-        foreach (var p in Pieces) a.Add(new JsonObject { ["kind"] = p.Kind, ["x"] = (int)p.X, ["text"] = p.Text, ["flip"] = p.Flip, ["front"] = p.Front });
+        foreach (var p in Pieces) a.Add(new JsonObject { ["kind"] = p.Kind, ["x"] = (int)p.X, ["text"] = p.Text, ["flip"] = p.Flip, ["front"] = p.Front, ["size"] = Math.Round(p.Size, 3) });
         Settings.S["decor"] = a;
         Settings.Save();
         Changed?.Invoke();
@@ -198,10 +214,10 @@ public sealed class Decorations
         foreach (var p in Pieces)
         {
             float cx = p.X + p.Win.W / 2f;
-            p.Win.Resize(S.W, S.H);
+            Fit(p);
             p.Win.Img = null;
             Show(p);
-            p.X = cx - S.W / 2f;
+            p.X = cx - p.Win.W / 2f;
             Place(p);
         }
     }

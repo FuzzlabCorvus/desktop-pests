@@ -193,6 +193,7 @@ public class SpriteWin : Thing
 {
     public readonly Sprite2D Spr;
     public Frame Img;
+    public float Extra = 1;               // drawn this much bigger or smaller than the art (decorations vary in size)
 
     public SpriteWin(int w, int h, int z = 0) : base(w, h)
     {
@@ -214,13 +215,13 @@ public class SpriteWin : Thing
     public override void Move(float x, float y)
     {
         base.Move(x, y);
-        if (Ov != null && Img != null) Spr.Scale = Ov.Scale * Img.Draw;
+        if (Ov != null && Img != null) Spr.Scale = Ov.Scale * Img.Draw * Extra;
     }
 
     public override bool Hit(Vector2 s)
     {
         if (!Visible || Img == null || Ov == null) return false;
-        float lx = (s.X - MathF.Round(X)) * Ov.Scale.X, ly = (s.Y - MathF.Round(Y)) * Ov.Scale.Y;   // in the picture's pixels
+        float lx = (s.X - MathF.Round(X)) * Ov.Scale.X / Extra, ly = (s.Y - MathF.Round(Y)) * Ov.Scale.Y / Extra;   // in the picture's pixels
         if (lx < -3 || ly < -3 || lx > Img.W + 3 || ly > Img.H + 3) return false;
         return Img.Hit(lx, ly);
     }

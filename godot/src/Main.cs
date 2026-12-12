@@ -110,6 +110,16 @@ public partial class Main : Node2D
                         }
                         break;
                     }
+                    case "decor-sizes":           // tests: a few of each growing thing (they vary in size), the birdhouse and a bench
+                        app.After(0.5, () =>
+                        {
+                            app.Decor.Clear();
+                            foreach (var k in new[] { "tree", "tree", "tree", "pine", "pine", "bush", "bush", "sunflower", "sunflower", "sunflower", "mushrooms", "mushrooms", "birdhouse", "bench" }) app.Decor.Add(k);
+                            float x = 40;
+                            foreach (var pc in app.Decor.Pieces) { pc.X = x; pc.Win.Move(pc.X, pc.Win.Y); x += pc.Win.W * 0.78f; }
+                            app.Decor.Reground();
+                        });
+                        break;
                     case "decor":                 // tests: one of every decoration along the taskbar
                         app.After(0.5, () =>
                         {
