@@ -303,6 +303,30 @@ public sealed class Music
         return id;
     }
 
+    /// <summary>Deletes one of the desk palettes (one saved from the AMELIA panel). Everything that points at a
+    /// palette by its place in the list (what's playing, presets, rules) is moved along so it still means the same
+    /// one; anything that pointed at the deleted one goes back to the first palette.</summary>
+    public bool DeletePalette(int i)
+    {
+        var all = DeskPalettes.All;
+        if (i < 0 || i >= all.Count || all.Count <= 1) return false;
+        string Fix(string id) => int.TryParse(id, out var n) ? (n == i ? "0" : n > i ? (n - 1).ToString() : id) : id;
+        string name = all[i].Name;
+        all.RemoveAt(i);
+        DeskPalettes.Save();
+        Settings.Set("music_style", Fix(Settings.Str("music_style", "weather")));
+        Settings.Set("music_last_style", Fix(Settings.Str("music_last_style", "4")));
+        if (Settings.S["music_presets"] is JsonArray pa)
+            foreach (var p in pa.OfType<JsonObject>()) if (p["style"]?.GetValue<string>() is { } ps) p["style"] = Fix(ps);
+        if (Rules() is JsonArray ra)
+            foreach (var r in ra.OfType<JsonObject>()) if (r["vibe"]?.GetValue<string>() is { } rv) r["vibe"] = Fix(rv);
+        if (shuffleStyle != null) shuffleStyle = Fix(shuffleStyle);
+        Settings.Save();
+        Main.Event("deleted palette " + name);
+        PalettesChanged();
+        return true;
+    }
+
     public void DeletePreset(int i)
     {
         if (Settings.S["music_presets"] is not JsonArray a || i < 0 || i >= a.Count) return;
@@ -322,10 +346,36 @@ public sealed class Music
 
     /// <summary>The "Follow the weather" switch: on hands the palette to the sky; off goes back to the last palette
     /// you picked yourself.</summary>
+    /// <summary>Shuffle (a new palette or preset every so often) on or off, keeping how often it was set to.
+    /// Turning it on stops following the weather (the two don't mix) and changes the vibe right away.</summary>
+    public bool Shuffling => Settings.Str("music_shuffle", "off") != "off" && !FollowsWeather;
+
+    public void SetShuffle(bool on)
+    {
+        string now = Settings.Str("music_shuffle", "off");
+        if (now != "off") Settings.Set("music_shuffle_last", now);
+        if (on)
+        {
+            Settings.Set("music_shuffle", Settings.Str("music_shuffle_last", "20") is var l && l != "off" ? l : "20");
+            if (FollowsWeather) SetFollowWeather(false);
+            shuffleStyle = Settings.Str("music_style", "0");
+            shuffleNext = Clock.Now;                                   // a fresh vibe now, then every so often
+        }
+        else { Settings.Set("music_shuffle", "off"); shuffleStyle = null; }
+        Main.Event("music shuffle " + (on ? "on" : "off"));
+        Settings.Save();
+        Apply();
+    }
+
     public void SetFollowWeather(bool on)
     {
         if (ruleNow is { } r) ruleSuspended = r.key;
-        if (on) Settings.Set("music_style", "weather");
+        if (on)
+        {
+            Settings.Set("music_style", "weather");
+            string sh = Settings.Str("music_shuffle", "off");          // the weather picks now: shuffle goes off (and remembers how often)
+            if (sh != "off") { Settings.Set("music_shuffle_last", sh); Settings.Set("music_shuffle", "off"); shuffleStyle = null; }
+        }
         else Settings.Set("music_style", Settings.Str("music_last_style", "4") is var s && s != "weather" ? s : "4");
         Settings.Save();
         Apply();

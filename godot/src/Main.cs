@@ -84,6 +84,7 @@ public partial class Main : Node2D
                 switch (parts[0])
                 {
                     case "den":
+                        if (Args.TryGetValue("music-page", out var mp)) PestDen.musicPage = mp;      // tests: which Music sub-page
                         app.Den.Open(parts.Length > 1 ? parts[1] : null);
                         if (parts.Length > 2)                  // tests: scroll the page down (den:music:900)
                             app.After(1.5, () =>
@@ -140,6 +141,7 @@ public partial class Main : Node2D
                             if (ids == null || ids.Contains(c.Id)) { var cc = c; app.After(t, () => { if (cc.Id == "crow") app.CommitMurder(cc); else Specials.Do(app, cc); }); t += 0.3; }
                         break;
                     }
+                    case "shuffle": app.After(2, () => app.Music.SetShuffle(true)); break;     // tests: the Shuffle button
                     case "climb":                 // tests: the spider climbs and spins a web (--open=climb[:seconds])
                     {
                         double t = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 1;

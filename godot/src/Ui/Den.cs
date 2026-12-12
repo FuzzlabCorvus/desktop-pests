@@ -1090,6 +1090,23 @@ public sealed class PestDen
         var tr = Kit.Row(card, 6);
         Kit.Pill(tr, "‹", () => { app.Music.StepStyle(-1); RebuildStyle(); }, "soft", small: true);
         Kit.Pill(tr, "›", () => { app.Music.StepStyle(+1); RebuildStyle(); }, "soft", small: true);
+        var shuffle = Kit.Pill(tr, "Shuffle", null, "ghost", small: true);
+        shuffle.ToggleMode = true;
+        shuffle.ButtonPressed = app.Music.Shuffling;
+        shuffle.AddThemeStyleboxOverride("pressed", UiTheme.Chosen());
+        shuffle.AddThemeColorOverride("font_pressed_color", Look.T.AccentInk);
+        shuffle.AddThemeColorOverride("font_hover_pressed_color", Look.T.AccentInk);
+        shuffle.TooltipText = "A new palette every so often. How often, and from which palettes, is under Changes.";
+        string ShuffleText() => app.Music.Shuffling && int.TryParse(Settings.Str("music_shuffle", "off"), out var mins)
+            ? (mins >= 60 ? $"Shuffle · {mins / 60} h" : $"Shuffle · {mins} min") : "Shuffle";
+        shuffle.Text = ShuffleText();
+        shuffle.Toggled += on => { app.Music.SetShuffle(on); shuffle.Text = ShuffleText(); RebuildStyle(); };
+        refreshers.Add(() =>
+        {
+            if (!GodotObject.IsInstanceValid(shuffle)) return;
+            if (shuffle.ButtonPressed != app.Music.Shuffling) shuffle.SetPressedNoSignal(app.Music.Shuffling);
+            if (shuffle.Text != ShuffleText()) shuffle.Text = ShuffleText();
+        });
         Kit.Pill(tr, "New piece", () => app.Music.NewPiece(), "primary", small: true);
         Button mute = null;
         mute = Kit.Pill(tr, app.Music.Muted ? "Unmute" : "Mute", () => { app.Music.SetMuted(!app.Music.Muted); mute.Text = app.Music.Muted ? "Unmute" : "Mute"; }, "ghost", small: true);
@@ -1103,15 +1120,16 @@ public sealed class PestDen
         styleBox = new VBoxContainer();
         col.AddChild(styleBox);
         RebuildStyle();
-        Kit.Toggle(sr, "Follow the weather", app.Music.FollowsWeather, on => { app.Music.SetFollowWeather(on); RebuildStyle(); noteSaveAt = Clock.Now + 1; },
+        var follow = Kit.Toggle(sr, "Follow the weather", app.Music.FollowsWeather, on => { app.Music.SetFollowWeather(on); RebuildStyle(); noteSaveAt = Clock.Now + 1; },
             "The sky picks the palette; warmth and damp shape the sound.", 260);
+        refreshers.Add(() => { if (GodotObject.IsInstanceValid(follow) && follow.ButtonPressed != app.Music.FollowsWeather) follow.SetPressedNoSignal(app.Music.FollowsWeather); });
     }
 
     void BuildMusicPage()
     {
         if (musicBody == null || !GodotObject.IsInstanceValid(musicBody)) return;
         foreach (var c in musicBody.GetChildren()) c.QueueFree();
-        rulesBox = null; voiceBox = null; presetRow = null;
+        rulesBox = null; voiceBox = null; presetRow = null; savedBox = null;
         switch (musicPage)
         {
             case "changes": ChangesPage(musicBody); break;
@@ -1181,9 +1199,21 @@ public sealed class PestDen
         Kit.Text(sec, "How one palette (or piece) turns into the next: a crossfade, a tape stop, a filter sweep that closes the old one and opens the new, or a fade out and in.", 8, muted: true, wrap: 340);
         sec = Section(left, "Change the vibe by itself");
         var sr = Kit.Row(sec, 6);
-        Kit.Choice(sr, Music.ShuffleEvery, Settings.Str("music_shuffle", "off"), v => { Settings.Set("music_shuffle", v); noteSaveAt = Clock.Now + 1; });
+        var every = Kit.Choice(sr, Music.ShuffleEvery, Settings.Str("music_shuffle", "off"), v =>
+        {
+            if (v == "off") app.Music.SetShuffle(false);
+            else { Settings.Set("music_shuffle_last", v); if (app.Music.Shuffling) Settings.Set("music_shuffle", v); else app.Music.SetShuffle(true); }
+            RebuildStyle();
+            noteSaveAt = Clock.Now + 1;
+        });
+        refreshers.Add(() =>
+        {
+            if (!GodotObject.IsInstanceValid(every)) return;
+            int want = Array.FindIndex(Music.ShuffleEvery, x => x.id == (app.Music.Shuffling ? Settings.Str("music_shuffle", "off") : "off"));
+            if (want >= 0 && every.Selected != want) every.Select(want);
+        });
         Kit.Choice(sr, Music.ShufflePools, Settings.Str("music_shuffle_pool", "all"), v => { Settings.Set("music_shuffle_pool", v); noteSaveAt = Clock.Now + 1; });
-        Kit.Text(sec, "A new palette or preset every so often. Not while Follow the weather is on.", 8, muted: true, wrap: 340);
+        Kit.Text(sec, "A new palette or preset every so often (the Shuffle button up top turns it on and off). Turning it on stops following the weather.", 8, muted: true, wrap: 340);
         sec = Section(right, "Vibes for times and tasks");
         Kit.Text(sec, "The first rule that matches wins, over the weather and the shuffle. Picking a vibe yourself takes over until that rule is over.", 8, muted: true, wrap: 340);
         rulesBox = new VBoxContainer();
@@ -1314,6 +1344,53 @@ public sealed class PestDen
         Kit.Text(pc, "Keeps the palette (or Follow the weather), the composition, every voice's level, sound and shaping, the tempo and the space. Presets join the Style menu and the mixer by the can.", 8, muted: true, wrap: 700);
         presetRow = Kit.Row(pc, 8);
         RebuildPresetRow();
+
+        var sv = Kit.Card(body, 12);
+        Kit.Text(sv, "Saved sounds", 10, true);
+        Kit.Text(sv, "Your presets, and palettes saved from the AMELIA panel. Play one, or delete it (click ✕, then Delete? to be sure). The palettes that come with the app stay; \"Go back to the built-in palettes\" up top resets them.", 8, muted: true, wrap: 700);
+        savedBox = new VBoxContainer();
+        savedBox.AddThemeConstantOverride("separation", Kit.Px(4));
+        sv.AddChild(savedBox);
+        RebuildSaved();
+    }
+
+    VBoxContainer savedBox;
+
+    void RebuildSaved()
+    {
+        if (savedBox == null || !GodotObject.IsInstanceValid(savedBox)) return;
+        foreach (var c in savedBox.GetChildren()) c.QueueFree();
+        var rows = new List<(string name, string kind, string id, Action delete)>();
+        var presets = Music.Presets();
+        for (int i = 0; i < presets.Count; i++) { int k = i; rows.Add((presets[i].name, "preset", "u:" + i, () => app.Music.DeletePreset(k))); }
+        var shipped = DeskPalettes.ShippedNames();
+        var pals = DeskPalettes.All;
+        if (DeskPalettes.UsingUserCopy)
+            for (int i = 0; i < pals.Count; i++)
+                if (!shipped.Contains(pals[i].Name)) { int k = i; rows.Add((pals[i].Name, "palette from the AMELIA panel", i.ToString(), () => app.Music.DeletePalette(k))); }
+        if (rows.Count == 0) { Kit.Text(savedBox, "Nothing saved yet.", 9, muted: true); return; }
+        string playing = Settings.Str("music_style", "weather");
+        foreach (var (name, kind, id, delete) in rows)
+        {
+            var r = Kit.Row(savedBox, 8);
+            var nm = Kit.Text(r, name, 9, id == playing);
+            nm.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            Kit.Text(r, id == playing ? kind + " · playing" : kind, 8, muted: true);
+            string sid = id;
+            Kit.Pill(r, "Play", () => { app.Music.SetStyle(sid); noteSaveAt = Clock.Now + 1; RebuildStyle(); RebuildSaved(); }, "soft", small: true);
+            Button x = null;
+            bool armed = false;
+            x = Kit.Pill(r, "✕", () =>
+            {
+                if (!armed) { armed = true; x.Text = "Delete?"; x.ThemeTypeVariation = "Primary"; return; }
+                delete();
+                app.Music.Apply();
+                RebuildStyle();
+                RebuildPresetRow();
+                RebuildSaved();
+            }, "ghost", small: true);
+            x.TooltipText = "Delete " + name;
+        }
     }
 
     /// <summary>Sound studio: the AMELIA panel connected to the app, for shaping the palettes by ear and saving
@@ -1352,6 +1429,7 @@ public sealed class PestDen
                 DeskPalettes.Revert();
                 app.Music.PalettesChanged();
                 RebuildStyle();
+                RebuildSaved();
                 r2.QueueFree();
             }, "ghost", small: true);
             Kit.Pill(r2, "Show the file", () => OS.ShellShowInFileManager(DeskPalettes.UserPath), "ghost", small: true);
@@ -1370,20 +1448,9 @@ public sealed class PestDen
             app.Music.SavePreset(name.Text);
             RebuildStyle();
             RebuildPresetRow();
+            RebuildSaved();
             Kit.Text(presetRow, $"Saved as \"{Music.Presets()[^1].name}\"", 9, true, color: Look.T.Accent);
         }, "primary", small: true);
-        string st = Settings.Str("music_style", "weather");
-        if (st.StartsWith("u:") && int.TryParse(st[2..], out var pi) && pi < Music.Presets().Count)
-        {
-            string pname = Music.Presets()[pi].name;
-            Kit.Pill(presetRow, $"Delete \"{pname}\"", () =>
-            {
-                app.Music.DeletePreset(pi);
-                app.Music.Apply();
-                RebuildStyle();
-                RebuildPresetRow();
-            }, "ghost", small: true);
-        }
     }
 
     VBoxContainer voiceBox;

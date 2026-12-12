@@ -91,6 +91,16 @@ public static class DeskPalettes
         Load();
     }
 
+    static HashSet<string> shipped;
+    /// <summary>The names of the palettes the app ships, to tell them from ones saved from the AMELIA panel.</summary>
+    public static HashSet<string> ShippedNames()
+    {
+        if (shipped != null) return shipped;
+        shipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try { var t = ReadRes(ShippedPath); if (t != null) foreach (var e in Parse(t)) shipped.Add(e.Name); } catch { }
+        return shipped;
+    }
+
     public static int IndexOf(string name)
     {
         var a = All;
