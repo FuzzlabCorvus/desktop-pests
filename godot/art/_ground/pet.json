@@ -1,5 +1,5 @@
 {
- "name": "Mossy taskbar",
+ "name": "Taskbar ground",
  "frame_size": [
   128,
   8
@@ -33,6 +33,66 @@
    "fps": 1,
    "frames": [
     "moss_leaves"
+   ]
+  },
+  "street": {
+   "fps": 1,
+   "frames": [
+    "street"
+   ]
+  },
+  "street_night": {
+   "fps": 1,
+   "frames": [
+    "street_night"
+   ]
+  },
+  "street_wet": {
+   "fps": 1,
+   "frames": [
+    "street_wet"
+   ]
+  },
+  "street_snow": {
+   "fps": 1,
+   "frames": [
+    "street_snow"
+   ]
+  },
+  "street_leaves": {
+   "fps": 1,
+   "frames": [
+    "street_leaves"
+   ]
+  },
+  "grass": {
+   "fps": 1,
+   "frames": [
+    "grass"
+   ]
+  },
+  "grass_night": {
+   "fps": 1,
+   "frames": [
+    "grass_night"
+   ]
+  },
+  "grass_wet": {
+   "fps": 1,
+   "frames": [
+    "grass_wet"
+   ]
+  },
+  "grass_snow": {
+   "fps": 1,
+   "frames": [
+    "grass_snow"
+   ]
+  },
+  "grass_leaves": {
+   "fps": 1,
+   "frames": [
+    "grass_leaves"
    ]
   }
  }

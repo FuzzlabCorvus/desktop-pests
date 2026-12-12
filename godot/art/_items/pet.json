@@ -173,8 +173,7 @@
     "thirst": 0.08
    },
    "favourite_of": [
-    "magpie",
-    "bear"
+    "magpie"
    ]
   },
   "fries": {
@@ -199,7 +198,9 @@
     "hunger": 0.4,
     "fond": 0.06
    },
-   "favourite_of": []
+   "favourite_of": [
+    "bear"
+   ]
   },
   "water": {
    "label": "Water bowl",

@@ -17,7 +17,7 @@ public static class Settings
     {
       "pests": ["jimothy"], "size": "medium", "show_can": true, "real_trash": false, "chatty": true,
       "appearance": "auto", "splash": true, "calm": false, "setup_done": false, "style": "painted",
-      "container": "can", "ground": false,
+      "container": "can", "ground": false, "ground_kind": "moss",
       "weather": "off", "weather_place": "", "weather_lat": null, "weather_lon": null, "weather_sky": true,
       "weather_front": true, "weather_windows": true, "weather_frost": true, "weather_near": false,
       "weather_rain_look": "streaks", "weather_shelter": true, "weather_amount": 1.0, "weather_speed": 1.0,

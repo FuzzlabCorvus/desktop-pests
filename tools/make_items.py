@@ -31,10 +31,10 @@ ITEMS = {
     "cheese": ("Cheese", {"hunger": 0.35}, ["rat"]),
     "fish": ("Fish", {"hunger": 0.4}, ["cat"]),
     "peanut": ("Peanut", {"hunger": 0.18}, ["crow"]),
-    "berries": ("Berries", {"hunger": 0.22, "thirst": 0.08}, ["magpie", "bear"]),
+    "berries": ("Berries", {"hunger": 0.22, "thirst": 0.08}, ["magpie"]),
     "fries": ("Fries", {"hunger": 0.35}, ["seagull"]),
     "bread": ("Bread crust", {"hunger": 0.25}, []),
-    "bananabread": ("Banana bread", {"hunger": 0.4, "fond": 0.06}, []),
+    "bananabread": ("Banana bread", {"hunger": 0.4, "fond": 0.06}, ["bear"]),
     "water": ("Water bowl", {"thirst": 0.6}, []),
     "juice": ("Juice box", {"thirst": 0.4, "hunger": 0.05}, []),
 }

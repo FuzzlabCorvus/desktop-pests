@@ -347,7 +347,7 @@ public sealed class PestDen
                 if (!app.Available.Contains(pid)) continue;
                 var st = app.PestState(pid);
                 string nm = st.Nick.Length > 0 ? st.Nick : app.Names.GetValueOrDefault(pid, pid);
-                Kit.Text(fg, $"{nm.Split(' ')[^1]} ♥ {app.ItemLabel(kv.Key).Split(' ')[0].ToLowerInvariant()}", 9);
+                Kit.Text(fg, $"{nm.Split(' ')[^1]} ♥ {app.ItemLabel(kv.Key).ToLowerInvariant()}", 9);
             }
         Kit.Text(favs, "The cat won't touch fruit or bread.", 8, muted: true);
         return pg;
@@ -912,8 +912,9 @@ public sealed class PestDen
     void Toggle(Control parent, string key, string text, string sub = null) =>
         Kit.Toggle(parent, text, Settings.Bool(key), on => Set(key, on), sub, 300);
 
-    void Segmented(Control parent, string label, (string id, string label)[] items, string current, Action<string> set)
+    Dictionary<string, Button> Segmented(Control parent, string label, (string id, string label)[] items, string current, Action<string> set)
     {
+        var buttons = new Dictionary<string, Button>();
         if (label != null) Kit.Text(parent, label, 9, muted: true);
         var row = Kit.Row(parent, 4);
         var group = new ButtonGroup();
@@ -927,7 +928,9 @@ public sealed class PestDen
             string i2 = id;
             b.Pressed += () => set(i2);
             row.AddChild(b);
+            buttons[id] = b;
         }
+        return buttons;
     }
 
     Control PageWeather()
@@ -1505,7 +1508,7 @@ public sealed class PestDen
             fire.Visible = app.Can.CanBurn && Settings.Bool("show_can");
             fire.Text = app.Can.Burning ? "Put out the fire" : "Start a dumpster fire";
         }
-        Segmented(sec, null, bins.ToArray(), Settings.Bool("show_can") ? app.Can.Kind : "none", v => Callable.From(() =>
+        var binButtons = Segmented(sec, null, bins.ToArray(), Settings.Bool("show_can") ? app.Can.Kind : "none", v => Callable.From(() =>
         {
             if (v == "none") { if (Settings.Bool("show_can")) app.ToggleCan(false); }
             else { if (!Settings.Bool("show_can")) app.ToggleCan(true); app.SetContainer(v); }
@@ -1516,7 +1519,24 @@ public sealed class PestDen
         FireBtn();
         refreshers.Add(FireBtn);
         sec = Section(left, "The ground");
-        Toggle(sec, "ground", "Mossy taskbar", "A strip of moss and grass along the top of the taskbar for everyone to stand on.");
+        Kit.Text(sec, "A strip along the top of the taskbar for everyone to stand on. It changes with the weather, and each one brings its own trash: the dumpster with the street, the wheelie bin with the grass, the can with the moss.", 8, muted: true, wrap: 400);
+        Segmented(sec, null, WeatherFx.Grounds, Settings.Bool("ground") ? Settings.Str("ground_kind", "moss") : "none", v => Callable.From(() =>
+        {
+            Settings.Set("ground", v != "none");
+            if (v != "none")
+            {
+                Settings.Set("ground_kind", v);
+                // each ground comes with its trash: the dumpster on the street, the wheelie bin on the grass, the can in the moss
+                string pair = WeatherFx.CanFor(v);
+                if (Settings.Bool("show_can") && app.Can.Kind != pair && app.Can.Containers().ContainsKey(pair))
+                {
+                    app.SetContainer(pair);
+                    if (binButtons.TryGetValue(pair, out var pb)) pb.SetPressedNoSignal(true);
+                    FireBtn();
+                }
+            }
+            Settings.Save();
+        }).CallDeferred());
         sec = Section(right, "Decorations");
         Kit.Text(sec, "Click one to put it on your taskbar. Drag them along the ground; right-click to flip, remove or write on the sign.", 8, muted: true, wrap: 380);
         var dg = new GridContainer { Columns = 4 };

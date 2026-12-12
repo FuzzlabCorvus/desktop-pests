@@ -1943,7 +1943,11 @@ public sealed class WeatherFx
         }
     }
 
-    // ---- the mossy taskbar: moss, grass, toadstools, glowing mushrooms along the top edge of the taskbar.
+    // ---- the ground along the top edge of the taskbar: moss (toadstools, glowing mushrooms), a street kerb
+    // (hydrant, cone, storm drain) or a lawn (daisies, clover).
+    public static readonly (string id, string label)[] Grounds = { ("none", "None"), ("moss", "Moss"), ("street", "Street"), ("grass", "Grass") };
+    public static string CanFor(string ground) => ground switch { "street" => "dumpster", "grass" => "bin", _ => "can" };
+
     // With weather on it turns wet, snowy, leafy or night-glowy to match.
     string Variant()
     {
@@ -1965,14 +1969,15 @@ public sealed class WeatherFx
     void SyncMoss()
     {
         if (!Settings.Bool("ground") || app.Snoozed() || app.Quitting) { if (moss.Count > 0) ClearMoss(); return; }
-        string sig = string.Join("|", app.Ovs.List.Select(o => o.Area.ToString() + "#" + o.GetHashCode())) + app.Scale + Settings.Str("style") + Variant();
+        string kind = Settings.Str("ground_kind", "moss") is "street" or "grass" ? Settings.Str("ground_kind") : "moss";
+        string sig = string.Join("|", app.Ovs.List.Select(o => o.Area.ToString() + "#" + o.GetHashCode())) + app.Scale + Settings.Str("style") + Variant() + kind;
         if (sig == mossSig) return;
         ClearMoss();
         mossSig = sig;
         var sp = new Sprites("_ground", app.Scale, Settings.Str("style", "painted"));
         string v = Variant();
-        string name = v == "moss" ? "moss" : $"moss_{v}";
-        var tile = sp.Has(name) ? sp.Get(name, 'r') : sp.Get("moss", 'r');
+        string name = v == "moss" ? kind : $"{kind}_{v}";
+        var tile = sp.Has(name) ? sp.Get(name, 'r') : sp.Has(kind) ? sp.Get(kind, 'r') : sp.Get("moss", 'r');
         if (tile == null) return;
         foreach (var ov in app.Ovs.List)
         {

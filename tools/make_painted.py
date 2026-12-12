@@ -986,6 +986,7 @@ def save_style(folder, frames, scales, meta, cshift=None):
 
 
 GROUND_W = 128     # logical width of one ground tile (8 rows tall), same as the pixel-art tile
+STREET_W = 384     # the street's tile is wider: its hydrant and cone shouldn't repeat every few inches
 
 
 GROUND_VARIANTS = ("moss", "night", "wet", "snow", "leaves")
@@ -1086,16 +1087,197 @@ def ground_strip(variant="moss"):
         return c.finish(OUTLINE)
 
 
-def save_ground(scales):
-    """pets/_ground/styles/painted/: the middle tile of ground_strip() at each scale, for every weather variant."""
+def _leaf_litter(c, o, leaves):
+    for x, y, ang, col in leaves:
+        x += o
+        dx, dy = math.cos(ang) * 0.55, math.sin(ang) * 0.3
+        lm = mask_poly([(x - dx, y - dy), (x - dy * 0.8, y + dx * 0.5), (x + dx, y + dy), (x + dy * 0.8, y - dx * 0.5)])
+        c.paint(lm, lit(lm, rgb(col), 0.2 * pk.S, amb=0.6, diff=0.7, spec=0.2))
+
+
+def _night(c, o, glows=(), flies=(), width=GROUND_W):
+    """Darker and bluer, with warm pools of light and fireflies."""
+    whole = mask_poly([(o - 0.5, 20.0), (o + width + 0.5, 20.0), (o + width + 0.5, 32.0), (o - 0.5, 32.0)], smooth=False)
+    c.glaze(whole, np.array([0.56, 0.6, 0.82], np.float32), 1.0, mode="mul")
+    for gx, gw in glows:
+        g = blur(mask_ellipse(o + gx, 30.6, gw, 1.6), pk.S * 1.6)
+        c.glaze(g, rgb("#ffb35a"), 0.9, mode="add")
+    for x, y in flies:
+        fm = mask_ellipse(o + x, y, 0.22, 0.22)
+        c.glaze(blur(fm, pk.S * 0.9), rgb("#ffe680"), 0.9, mode="add")
+        c.paint(fm, rgb("#ffe46a"))
+
+
+def street_strip(variant="moss"):
+    """A kerb along the taskbar: worn concrete with joints and cracks, a weed or two, a storm drain, litter and
+    a fire hydrant. One tile is three times as wide as the moss, so the hydrant and the cone come along rarely.
+    Three copies side by side like the moss, so the middle one tiles."""
+    rng = np.random.default_rng(57)
+    joints = list(np.arange(16.0, STREET_W, 32.0))
+    cracks = [[(x, 30.4), (x + rng.uniform(-0.8, 0.8), 31.0), (x + rng.uniform(-1.2, 1.2), 31.8)] for x in (27.0, 103.0, 170.0, 246.0, 329.0)]
+    weeds = [(27.2, 1.8), (103.3, 2.4), (170.0, 1.5), (329.2, 2.0)]
+    gum = [(rng.uniform(0, STREET_W), rng.uniform(30.6, 31.6)) for _ in range(26)]
+    specks = [(rng.uniform(0, STREET_W), rng.uniform(30.4, 31.9)) for _ in range(180)]
+    leaves = [(rng.uniform(0, STREET_W), rng.uniform(29.6, 30.4), rng.uniform(0, 3.1),
+               rng.choice(["#c8641e", "#b8361f", "#e0a92a", "#8a5a2b"])) for _ in range(80)]
+    concrete = rgb("#a3a2a6") * (0.72 if variant == "wet" else 1.0)
+    spec = 0.5 if variant == "wet" else 0.05
+    with pk.grid(STREET_W * 3, 32, pk.BASE_S):
+        c = Canvas()
+        for k in range(3):
+            o = k * STREET_W
+            kerb = mask_poly([(o - 0.5, 30.0), (o + STREET_W + 0.5, 30.0), (o + STREET_W + 0.5, 32.0), (o - 0.5, 32.0)], smooth=False)
+            c.paint(kerb, lit(kerb, concrete, 0.25 * pk.S, amb=0.55, diff=0.6, spec=spec, shine=20) * (1 + 0.08 * noise(pk.S * 0.2, 41))[..., None])
+            lip = mask_poly([(o - 0.5, 30.0), (o + STREET_W + 0.5, 30.0), (o + STREET_W + 0.5, 30.45), (o - 0.5, 30.45)], smooth=False)
+            c.paint(lip, rgb("#c9c8cc") * (0.75 if variant == "wet" else 1.0))
+            for x, y in specks:
+                c.paint(mask_ellipse(o + x, y, 0.16, 0.12), rgb("#7c7b82"), 0.7)
+            jm = lines_mask([((o + x, 30.05), (o + x, 32.0)) for x in joints], 0.16)
+            c.paint(jm, rgb("#5d5c63"))
+            for pts in cracks:
+                c.paint(mask_line([(o + x, y) for x, y in pts], 0.13), rgb("#56555c"))
+            for x, h in weeds:
+                wm = lines_mask([((o + x, 30.3), (o + x + d, 30.3 - h * f)) for d, f in ((-0.7, 0.8), (-0.2, 1.0), (0.4, 0.9), (0.8, 0.6))], 0.2)
+                c.paint(wm, lit(wm, rgb("#6fa845"), 0.12 * pk.S, amb=0.7, diff=0.6), silhouette=False)
+            for x, y in gum:
+                c.paint(mask_ellipse(o + x, y, 0.32, 0.18), rgb("#6e6c74"), 0.8)
+            # storm drain in the kerb face
+            dr = mask_poly([(o + 214.0, 30.7), (o + 226.0, 30.7), (o + 226.0, 32.0), (o + 214.0, 32.0)], smooth=False)
+            c.paint(dr, lit(dr, rgb("#3a3940"), 0.15 * pk.S, amb=0.6, diff=0.5))
+            c.paint(lines_mask([((o + x, 30.9), (o + x, 31.9)) for x in np.arange(215.0, 225.6, 1.1)], 0.3), rgb("#18171c"))
+            # a crumpled paper and a bottle cap
+            pm = mask_poly([(o + 40.0, 30.2), (o + 40.6, 29.3), (o + 41.6, 29.1), (o + 42.4, 29.6), (o + 42.2, 30.3)])
+            c.paint(pm, lit(pm, rgb("#ece6d6"), 0.2 * pk.S, amb=0.6, diff=0.7))
+            cm = mask_ellipse(o + 75.0, 30.15, 0.55, 0.28)
+            c.paint(cm, lit(cm, rgb("#c63a2e"), 0.1 * pk.S, amb=0.6, diff=0.6, spec=0.8))
+            # fire hydrant
+            hx = o + 56.0
+            body = mask_poly([(hx - 1.0, 30.2), (hx - 1.0, 26.6), (hx + 1.0, 26.6), (hx + 1.0, 30.2)], smooth=False)
+            red = rgb("#c8342c")
+            c.paint(body, lit(body, red, 0.4 * pk.S, amb=0.45, diff=0.85, spec=0.5, shine=12))
+            dome = mask_ellipse(hx, 26.6, 1.25, 0.9)
+            c.paint(dome, lit(dome, red, 0.35 * pk.S, amb=0.5, diff=0.8, spec=0.6))
+            c.paint(mask_ellipse(hx, 25.6, 0.35, 0.3), rgb("#9a2a24"))
+            ring = mask_poly([(hx - 1.35, 27.2), (hx + 1.35, 27.2), (hx + 1.35, 27.7), (hx - 1.35, 27.7)], smooth=False)
+            c.paint(ring, lit(ring, rgb("#a92c26"), 0.1 * pk.S))
+            for sx in (-1.0, 1.0):
+                nz = mask_ellipse(hx + sx * 1.35, 28.4, 0.55, 0.5)
+                c.paint(nz, lit(nz, rgb("#b7302a"), 0.1 * pk.S, amb=0.5, diff=0.8, spec=0.5))
+            base = mask_poly([(hx - 1.5, 30.4), (hx - 1.5, 29.8), (hx + 1.5, 29.8), (hx + 1.5, 30.4)], smooth=False)
+            c.paint(base, lit(base, rgb("#8e2620"), 0.1 * pk.S))
+            kx = o + 300.0                                    # a little traffic cone
+            cone = mask_poly([(kx - 1.2, 30.0), (kx - 0.25, 26.4), (kx + 0.25, 26.4), (kx + 1.2, 30.0)])
+            c.paint(cone, lit(cone, rgb("#ee7a2a"), 0.25 * pk.S, amb=0.5, diff=0.8, spec=0.4))
+            c.paint(mask_poly([(kx - 0.8, 28.6), (kx + 0.8, 28.6), (kx + 0.65, 27.9), (kx - 0.65, 27.9)]), rgb("#f4f1ea"))
+            cb = mask_poly([(kx - 1.7, 30.3), (kx + 1.7, 30.3), (kx + 1.7, 29.8), (kx - 1.7, 29.8)], smooth=False)
+            c.paint(cb, lit(cb, rgb("#c85a1e"), 0.1 * pk.S))
+            if variant == "wet":
+                for x, w in ((10.0, 4.5), (70.0, 3.5), (150.0, 5.0), (260.0, 4.0), (350.0, 3.0)):
+                    pm = mask_ellipse(o + x, 30.35, w, 0.32)
+                    c.paint(pm, lit(pm, rgb("#3a4a66"), 0.2 * pk.S, amb=0.6, diff=0.4, spec=1.0, shine=30))
+                    c.paint(mask_line([(o + x - w * 0.5, 30.3), (o + x + w * 0.2, 30.3)], 0.1, smooth=False), rgb("#c6d6f0"))
+                c.paint(mask_line([(hx + 0.6, 27.0), (hx + 0.6, 29.8)], 0.15, smooth=False), rgb("#f08a80"))
+            elif variant == "snow":
+                drift = mask_poly([(o - 0.5, 29.6), (o + STREET_W + 0.5, 29.6), (o + STREET_W + 0.5, 30.5), (o - 0.5, 30.5)], smooth=False)
+                c.paint(drift, lit(drift, rgb("#e7ebf4"), 0.3 * pk.S, amb=0.7, diff=0.45))
+                for x, r in ((8.0, 2.4), (31.0, 1.6), (62.0, 2.0), (95.0, 2.8), (141.0, 1.4), (190.0, 2.2), (236.0, 1.8), (282.0, 2.6), (318.0, 1.5), (365.0, 2.1)):
+                    sm = mask_ellipse(o + x, 29.8, r * 1.6, r * 0.6)
+                    c.paint(sm, lit(sm, rgb("#f1f4fa"), 0.4 * pk.S, amb=0.65, diff=0.55, rim=0.3, rim_col=rgb("#a9bdf0")))
+                cap = mask_ellipse(hx, 25.8, 1.2, 0.5)
+                c.paint(cap, lit(cap, rgb("#f4f6fb"), 0.2 * pk.S, amb=0.7, diff=0.5))
+                c.paint(mask_poly([(o + 212.0, 30.6), (o + 228.0, 30.6), (o + 228.0, 31.2), (o + 212.0, 31.2)], smooth=False), rgb("#5c6270"), 0.6)
+            elif variant == "leaves":
+                _leaf_litter(c, o, leaves)
+            elif variant == "night":
+                _night(c, o, glows=((20.0, 11.0), (150.0, 12.0), (280.0, 11.0)), width=STREET_W)
+        return c.finish(OUTLINE)
+
+
+def grass_strip(variant="moss"):
+    """A lawn along the taskbar: thick bright grass, clover, daisies, a dandelion and a few pebbles."""
+    rng = np.random.default_rng(73)
+    blades_back = [(rng.uniform(0, GROUND_W), rng.uniform(1.2, 3.2), rng.uniform(-0.8, 0.8)) for _ in range(300)]
+    blades_front = [(rng.uniform(0, GROUND_W), rng.uniform(0.8, 2.2), rng.uniform(-0.6, 0.6)) for _ in range(340)]
+    clover = [(rng.uniform(0, GROUND_W), rng.uniform(30.2, 30.9)) for _ in range(16)]
+    daisies = [(7.0, 3.3), (23.0, 2.6), (44.0, 3.8), (71.0, 2.9), (93.0, 3.4), (110.0, 2.4)]
+    dandelions = [(58.0, 4.2), (121.0, 3.6)]
+    pebbles = [(rng.uniform(0, GROUND_W), rng.uniform(0.35, 0.6)) for _ in range(6)]
+    leaves = [(rng.uniform(0, GROUND_W), rng.uniform(28.6, 30.9), rng.uniform(0, 3.1),
+               rng.choice(["#c8641e", "#b8361f", "#e0a92a", "#8a5a2b"])) for _ in range(34)]
+    flies = [(rng.uniform(0, GROUND_W), rng.uniform(24.6, 27.4)) for _ in range(8)]
+    wet = 0.72 if variant == "wet" else 1.0
+    with pk.grid(GROUND_W * 3, 32, pk.BASE_S):
+        c = Canvas()
+        for k in range(3):
+            o = k * GROUND_W
+            band = mask_poly([(o - 0.5, 30.2), (o + GROUND_W + 0.5, 30.2), (o + GROUND_W + 0.5, 32.0), (o - 0.5, 32.0)], smooth=False)
+            c.paint(band, lit(band, rgb("#3f7a30") * wet, 0.3 * pk.S, amb=0.5, diff=0.7) * (1 + 0.18 * noise(pk.S * 0.15, 43))[..., None])
+            gb = lines_mask([((o + x, 30.9), (o + x + lean, 30.9 - h)) for x, h, lean in blades_back], 0.24)
+            c.paint(gb, lit(gb, rgb("#4f9638") * wet, 0.15 * pk.S, amb=0.65, diff=0.6), silhouette=False)   # no ink outline on blades
+            for x, h in daisies:
+                x += o
+                c.paint(mask_line([(x, 30.9), (x + 0.15, 30.9 - h)], 0.16, smooth=False), rgb("#4d8a34"), silhouette=False)
+                cy = 30.9 - h
+                for a in np.linspace(0, math.tau, 8, endpoint=False):
+                    pm = mask_ellipse(x + math.cos(a) * 0.55, cy + math.sin(a) * 0.4, 0.34, 0.24)
+                    c.paint(pm, lit(pm, rgb("#fbf8ef"), 0.08 * pk.S, amb=0.8, diff=0.4))
+                c.paint(mask_ellipse(x, cy, 0.3, 0.26), rgb("#f2c23a"))
+            for x, h in dandelions:
+                x += o
+                c.paint(mask_line([(x, 30.9), (x - 0.2, 30.9 - h)], 0.16, smooth=False), rgb("#4d8a34"), silhouette=False)
+                dm = mask_ellipse(x - 0.2, 30.9 - h, 0.75, 0.6)
+                c.paint(dm, lit(dm, rgb("#f5d03a"), 0.15 * pk.S, amb=0.7, diff=0.6))
+            for x, y in clover:
+                for dx, dy in ((-0.35, 0.0), (0.35, 0.0), (0.0, -0.35)):
+                    cm = mask_ellipse(o + x + dx, y + dy, 0.36, 0.3)
+                    c.paint(cm, lit(cm, rgb("#3f8a3a") * wet, 0.1 * pk.S, amb=0.6, diff=0.7))
+            for px, r in pebbles:
+                pm = mask_ellipse(o + px, 31.0, r * 1.3, r * 0.8)
+                c.paint(pm, lit(pm, rgb("#9a948c"), 0.3 * pk.S, amb=0.45, diff=0.8, spec=0.3))
+            gf = lines_mask([((o + x, 31.2), (o + x + lean, 31.2 - h)) for x, h, lean in blades_front], 0.22)
+            c.paint(gf, lit(gf, rgb("#7cc04a") * wet, 0.15 * pk.S, amb=0.72, diff=0.6, spec=0.4 if variant == "wet" else 0.0), silhouette=False)
+            if variant == "wet":
+                for x, w in ((15.0, 4.0), (64.0, 3.0), (100.0, 4.5)):
+                    pm = mask_ellipse(o + x, 31.3, w, 0.45)
+                    c.paint(pm, lit(pm, rgb("#3a5a86"), 0.2 * pk.S, amb=0.6, diff=0.4, spec=1.0, shine=30))
+                for bx, h, lean in blades_front[::6]:
+                    c.paint(mask_ellipse(o + bx + lean, 31.2 - h, 0.17, 0.2), rgb("#d4e8ff"), silhouette=False)
+            elif variant == "snow":
+                drift = mask_poly([(o - 0.5, 30.0), (o + GROUND_W + 0.5, 30.0), (o + GROUND_W + 0.5, 32.0), (o - 0.5, 32.0)], smooth=False)
+                c.paint(drift, lit(drift, rgb("#e6ebf5"), 0.3 * pk.S, amb=0.7, diff=0.45))
+                for x in np.arange(4.0, GROUND_W, 11.0):
+                    sm = mask_ellipse(o + x + rng.uniform(-2, 2), 30.0, rng.uniform(2.0, 4.0), 0.7)
+                    c.paint(sm, lit(sm, rgb("#f1f4fa"), 0.4 * pk.S, amb=0.65, diff=0.55, rim=0.3, rim_col=rgb("#a9bdf0")))
+                tips = lines_mask([((o + x, 29.9), (o + x + lean * 0.5, 29.9 - h * 0.4)) for x, h, lean in blades_back[::3]], 0.2)
+                c.paint(tips, lit(tips, rgb("#6c9e46"), 0.15 * pk.S, amb=0.7, diff=0.6), silhouette=False)
+            elif variant == "leaves":
+                _leaf_litter(c, o, leaves)
+            elif variant == "night":
+                _night(c, o, flies=flies)
+        return c.finish(OUTLINE)
+
+
+GROUND_KINDS = {"moss": ground_strip, "street": street_strip, "grass": grass_strip}
+GROUND_WIDTHS = {"street": STREET_W}
+
+
+def save_ground(scales, kinds=None, variants=None):
+    """pets/_ground/styles/painted/: the middle tile of each ground's strip at each scale, for every weather
+    variant (moss, moss_wet, street, street_snow, grass_night, ...)."""
     out = os.path.join(ROOT, "_ground", "styles", "painted")
-    for variant in GROUND_VARIANTS:
-        prem = ground_strip(variant)
-        name = "moss" if variant == "moss" else f"moss_{variant}"
+    for kind, strip in GROUND_KINDS.items():
+      if kinds and kind not in kinds:
+          continue
+      gw = GROUND_WIDTHS.get(kind, GROUND_W)
+      for variant in GROUND_VARIANTS:
+        if variants and variant not in variants:
+            continue
+        prem = strip(variant)
+        name = kind if variant == "moss" else f"{kind}_{variant}"
         for sc in scales:
             os.makedirs(os.path.join(out, "frames", str(sc)), exist_ok=True)
             wide = pk.to_sprite(prem, sc, OUTLINE)
-            tile = wide.crop((GROUND_W * sc, 24 * sc, 2 * GROUND_W * sc, 32 * sc))
+            tile = wide.crop((gw * sc, 24 * sc, 2 * gw * sc, 32 * sc))
             tile.save(os.path.join(out, "frames", str(sc), f"{name}_r.png"))
             tile.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", str(sc), f"{name}_l.png"))
         print(f"  _ground: painted {name}")
@@ -1107,6 +1289,11 @@ def main():
     quick = "--quick" in sys.argv
     scales = [4] if quick else SCALES
     only = [a for a in sys.argv[1:] if not a.startswith("--")]
+    grounds = [a for a in only if a in ("street", "grass")]
+    if grounds:                                  # just these grounds: python make_painted.py street grass [--variants=wet,snow]
+        vs = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--variants=")), None)
+        save_ground(scales, grounds, vs)
+        return
     if not only or "ground" in only:
         save_ground(scales)
         if only == ["ground"]:
