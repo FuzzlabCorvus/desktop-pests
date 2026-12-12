@@ -92,20 +92,32 @@ def crisp(img):
     total = sum(c for c, _ in cols) or 1
     return round(sum(c for c, _ in cols[:12]) / total, 3)
 
+def changed(a, b):
+    """How much of the screen differs between two grabs (the app's drawing over the desktop), and where."""
+    from PIL import ImageChops
+    d = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 24 else 0)
+    box = d.getbbox()
+    n = sum(1 for v in d.getdata() if v)
+    return {"pixels": n, "box": box}
+
 set_result = None
 try:
     for mode in ("native", "stretched"):
         set_rel(orig_rel); time.sleep(3)
+        move(SW - 20, 20); time.sleep(0.4)
+        desk = ImageGrab.grab(all_screens=True)
         # started at the normal scaling, which it keeps as its "system" scaling; then the monitor's scaling goes up,
         # as if it were a second monitor scaled differently
         app, st, env, appdata = launch("dpi-" + mode, {"pests": ["jimothy"], "weather": "off", "music": False, "overlay_dpi": mode,
                                                        "movement_enabled": False, "pomo_badge": False}, wait=9)
+        early = changed(desk, ImageGrab.grab(all_screens=True))        # drawn at all, before the scaling changes?
         set_result = set_rel(mx) if mx > orig_rel else None
         time.sleep(7)
         move(SW - 20, 20); time.sleep(0.6)
+        late_img = ImageGrab.grab(all_screens=True)
         s = status(st)
         p = (s.get("pests") or [{}])[0]
-        info = {"step": mode, "set": set_result, "monitor_dpi": monitor_dpi(), "alive": app.poll() is None, "dpi": s.get("dpi"), "overlays": s.get("overlays"), "pest": p}
+        info = {"step": mode, "drawn_before": early, "set": set_result, "monitor_dpi": monitor_dpi(), "alive": app.poll() is None, "dpi": s.get("dpi"), "overlays": s.get("overlays"), "pest": p}
         if "x" in p:
             img = ImageGrab.grab(all_screens=True)
             box = (int(p["x"]) - 10, int(p["y"]) - 10, int(p["x"] + p["w"]) + 10, int(p["y"] + p["h"]) + 10)
@@ -123,8 +135,10 @@ try:
             wins.append({"rect": [rc.left, rc.top, rc.right, rc.bottom], "client": [cr.right, cr.bottom], "visible": u.IsWindowVisible(h),
                          "dpi": u.GetDpiForWindow(h), "ex": hex(u.GetWindowLongPtrW(h, -20) & 0xFFFFFFFF)})
         info["win32"] = wins
+        app.kill(); time.sleep(2.0)
+        move(SW - 20, 20); time.sleep(0.4)
+        info["drawn_after"] = changed(ImageGrab.grab(all_screens=True), late_img)     # against the desktop at the same scaling
         report(info)
-        app.kill(); time.sleep(1.5)
 finally:
     set_rel(orig_rel)
     target.kill()
