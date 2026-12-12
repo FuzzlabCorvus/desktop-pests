@@ -156,10 +156,11 @@ public sealed class PestMenu
 
         var wm = m.Sub("Weather");
         string mode = Settings.Str("weather", "off");
-        if (app.Weather.Status() is { } status) wm.Label(status);
+        if ((app.Weather.Status() ?? app.Weather.RandomStatus()) is { } status) wm.Label(status);
         wm.Radio("Off", mode == "off", () => app.SetWeather("off"));
         string place = Settings.Str("weather_place");
         wm.Radio(place.Length > 0 ? $"Live: {place}" : "Live, where I am...", mode == "local", () => app.SetWeather("local"));
+        wm.Radio("Random", mode == "random", () => { app.Weather.Reroll(); app.SetWeather("random"); });
         var quick = new[] { "rain", "snow", "storm", "petals" };
         foreach (var (val, label) in Forecast.Modes)
             if (quick.Contains(val) || val == mode) { string v = val; wm.Radio(label, mode == val, () => app.SetWeather(v)); }

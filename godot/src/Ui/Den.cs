@@ -938,18 +938,29 @@ public sealed class PestDen
         var sc = Scroll(out var inner);
         TwoCols(inner, out var left, out var right);
         var sec = Section(left, "Weather");
-        var choices = new List<(string id, string label)> { ("off", "Off"), ("local", "Live, for my location") };
+        var choices = new List<(string id, string label)> { ("off", "Off"), ("local", "Live, for my location"), ("random", "Random") };
         choices.AddRange(Forecast.Modes);
         var row = Kit.Row(sec);
+        OptionButton every = null;
         Kit.Choice(row, choices, Settings.Str("weather", "off"), v =>
         {
             if (v == "local" && Settings.IsNull("weather_lat")) { PlaceWindow.Open(app); return; }
+            if (v == "random") app.Weather.Reroll();
+            if (every != null) every.Visible = v == "random";
             if (v != Settings.Str("weather")) app.Weather.RefreshNow();
             Settings.Set("weather", v);
             if (v != "off") Settings.Set("weather_sky", true);
             app.SettingsChanged();
             app.Sky.Rebuild();
         });
+        every = Kit.Choice(row, Forecast.RandomEvery, Settings.Str("weather_random_every", "30"), v =>
+        {
+            Settings.Set("weather_random_every", v);
+            Settings.Save();
+            app.Weather.Reroll();
+        });
+        every.TooltipText = "How often Random changes the weather";
+        every.Visible = Settings.Str("weather", "off") == "random";
         Kit.Pill(row, "Set my location...", () => PlaceWindow.Open(app), "ghost", small: true);
         var place = Kit.Text(sec, "", 9, muted: true);
         var now = Kit.Text(sec, "", 10, true);
@@ -964,7 +975,7 @@ public sealed class PestDen
             else if (wx == null) text = app.Weather.Status() ?? "Looking up the weather...";
             else
             {
-                text = m == "local" ? app.Weather.Status() : $"Now: {choices.FirstOrDefault(c => c.id == m).label}";
+                text = m == "local" ? app.Weather.Status() : m == "random" ? app.Weather.RandomStatus() : $"Now: {choices.FirstOrDefault(c => c.id == m).label}";
                 if (wx.WindX is float wxw && m == "local" && Math.Abs(wxw) > 0.05f) text += $"  ·  wind {(wxw > 0 ? "→" : "←")}";
             }
             now.Text = text ?? "";
@@ -1607,7 +1618,7 @@ public sealed class PestDen
                 if (Settings.Bool("show_can") && app.Can.Kind != pair && app.Can.Containers().ContainsKey(pair))
                 {
                     app.SetContainer(pair);
-                    if (binButtons.TryGetValue(pair, out var pb)) pb.SetPressedNoSignal(true);
+                    foreach (var (bid, bb) in binButtons) bb.SetPressedNoSignal(bid == pair);    // quietly, so the old one lets go too
                     FireBtn();
                 }
             }

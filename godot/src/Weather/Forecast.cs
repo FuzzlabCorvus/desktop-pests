@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -111,6 +112,38 @@ public sealed class Forecast
 
     public Forecast(App app) { this.app = app; }
 
+    // ---- Random: one of the moods above, a new one every so often (never the same twice in a row)
+    public static readonly (string id, string label)[] RandomEvery = {
+        ("10", "Every 10 minutes"), ("20", "Every 20 minutes"), ("30", "Every 30 minutes"), ("60", "Every hour"), ("120", "Every 2 hours"), ("240", "Every 4 hours") };
+    string randomMode;
+    double randomUntil;
+
+    public string RandomPick()
+    {
+        double now = Clock.Wall;
+        if (randomMode == null || now >= randomUntil)
+        {
+            var pool = Modes.Select(x => x.id).Where(id => id != randomMode).ToList();
+            randomMode = pool[Rng.R.Next(pool.Count)];
+            double mins = double.TryParse(Settings.Str("weather_random_every", "30"), NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : 30;
+            if (Main.Args.TryGetValue("random-weather-seconds", out var ss)) mins = double.Parse(ss, CultureInfo.InvariantCulture) / 60;    // tests
+            randomUntil = now + Math.Max(1, mins * 60);
+        }
+        return randomMode;
+    }
+
+    /// <summary>A new random mood now (picking Random again, or changing how often).</summary>
+    public void Reroll() => randomUntil = 0;
+
+    public string RandomStatus()
+    {
+        if (Mode != "random" || randomMode == null) return null;
+        string label = Modes.FirstOrDefault(x => x.id == randomMode).label ?? randomMode;
+        label = label.StartsWith("Always ") ? label[7..] : label;
+        int left = Math.Max(1, (int)Math.Ceiling((randomUntil - Clock.Wall) / 60));
+        return $"Random: {label} for now (next change in {(left >= 60 ? $"{left / 60} h {left % 60} min" : $"{left} min")})";
+    }
+
     public string Mode => Settings.Str("weather", "off");
 
     public WeatherNow Now()
@@ -118,6 +151,7 @@ public sealed class Forecast
         string m = Mode;
         if (m == "off") return null;
         if (m == "local") return Data != null && Clock.Wall - fetchedAt < 3 * 3600 ? Data : null;
+        if (m == "random") m = RandomPick();
         int hour = DateTime.Now.Hour;
         bool night = hour >= 20 || hour < 6;
         return m switch
@@ -202,6 +236,7 @@ public sealed class Forecast
         if (key != lastKey)
         {
             if (key != null && lastKey != null) app.WeatherChanged(wx);
+            Main.Event("weather now " + (key ?? "none"));
             lastKey = key;
         }
     }

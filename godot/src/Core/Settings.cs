@@ -32,7 +32,7 @@ public static class Settings
       "pomodoro_enabled": true, "pomo_work": 25, "pomo_short": 5, "pomo_long": 15, "pomo_long_every": 4,
       "pomo_auto_breaks": true, "pomo_auto_focus": false, "pomo_quiet": true, "pomo_badge": true,
       "badge_x": null, "badge_y": null,
-      "hydration_enabled": true, "hydration_minutes": 60, "schedule_popup": true, "countdown_badge": true, "urgent_minutes": 20, "auto_update": true, "weather_lead": true, "spider_webs": true, "note_color": "theme", "hydration_on_clock": true,
+      "hydration_enabled": true, "hydration_minutes": 60, "schedule_popup": true, "countdown_badge": true, "urgent_minutes": 20, "auto_update": true, "weather_lead": true, "weather_random_every": "30", "spider_webs": true, "note_color": "theme", "hydration_on_clock": true,
       "movement_enabled": true, "movement_minutes": 30, "movement_on_clock": false,
       "music": false, "music_volume": 0.5, "music_palette": 0, "music_follows": true, "music_style": "weather",
       "music_texture": true, "music_melody": true, "music_rhythm": true, "music_tempo": 1.0, "music_space": 0.5,
