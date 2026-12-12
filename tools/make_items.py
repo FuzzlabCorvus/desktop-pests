@@ -335,12 +335,6 @@ def main():
             im = frame(item, f, "pixel", 1)
             im.save(os.path.join(ROOT, "frames", f"{name}_r.png"))
             im.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(ROOT, "frames", f"{name}_l.png"))
-            for sc in SCALES:
-                d = os.path.join(ROOT, "styles", "painted", "frames", str(sc))
-                os.makedirs(d, exist_ok=True)
-                pim = frame(item, f, "painted", sc)
-                pim.save(os.path.join(d, f"{name}_r.png"), optimize=True)
-                pim.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(d, f"{name}_l.png"), optimize=True)
         anims[item] = {"fps": 1, "frames": names}
         meta_items[item] = {"label": label, "fixes": fixes, "favourite_of": fav}
     for prop, nframes in PROPS.items():
@@ -349,19 +343,13 @@ def main():
             im = frame(prop, f, "pixel", 1)
             im.save(os.path.join(ROOT, "frames", f"{name}_r.png"))
             im.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(ROOT, "frames", f"{name}_l.png"))
-            for sc in SCALES:
-                d = os.path.join(ROOT, "styles", "painted", "frames", str(sc))
-                pim = frame(prop, f, "painted", sc)
-                pim.save(os.path.join(d, f"{name}_r.png"), optimize=True)
-                pim.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(d, f"{name}_l.png"), optimize=True)
         anims[prop] = {"fps": 2, "frames": names}
     meta = {"name": "Snacks", "frame_size": [LW, LH], "animations": anims, "items": meta_items,
             "props": list(PROPS)}
     with open(os.path.join(ROOT, "pet.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1)
-    with open(os.path.join(ROOT, "styles", "painted", "style.json"), "w", encoding="utf-8") as f:
-        json.dump({"name": "Painted", "smooth": True, "scales": SCALES}, f, indent=2)
-    print(f"wrote {len(ITEMS)} snacks x 3 frames")
+    # the painted frames (and their style.json) come from paint_items.py
+    print(f"wrote {len(ITEMS)} snacks x 3 pixel frames and the snack list")
 
 
 if __name__ == "__main__":

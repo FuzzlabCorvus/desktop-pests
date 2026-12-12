@@ -1761,10 +1761,12 @@ public sealed class PestDen
             copy.Pressed += () => copy.Text = "Copied";
         }
         Kit.Pill(row, "Open the folder", () => { System.IO.Directory.CreateDirectory(Crash.Dir); OS.ShellOpen(Crash.Dir); }, "ghost", small: true);
-        Button diag = null;
-        diag = Kit.Pill(row, "Copy diagnostics", () => { DisplayServer.ClipboardSet(Diag.Text(app)); diag.Text = "Copied"; }, "ghost", small: true);
-        diag.TooltipText = "Copy where your monitors are, how they're scaled, and where the pests' windows are, to paste into a bug report (no window titles, nothing personal)";
         Kit.Pill(row, "Error log", () => OS.ShellShowInFileManager(System.IO.Path.Combine(Settings.Dir, "error.log")), "ghost", small: true);
+        var drow = Kit.Row(sec, 8);                  // its own line, so it's never pushed out of sight
+        Button diag = null;
+        diag = Kit.Pill(drow, "Copy diagnostics", () => { DisplayServer.ClipboardSet(Diag.Text(app)); diag.Text = "Copied"; }, "primary", small: true);
+        diag.TooltipText = "Copy where your monitors are, how they're scaled, and where the pests' windows are, to paste into a bug report (no window titles, nothing personal)";
+        Kit.Text(drow, "monitors and scaling, for bug reports", 8, muted: true);
     }
 
     void UpdatesSection(Control col)

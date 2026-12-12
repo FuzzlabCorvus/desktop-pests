@@ -691,6 +691,42 @@ def ground_moss(c, x0, x1, seed=0, mushrooms=()):
         c.paint(cap, lit(cap, rgb("#3fd8c0"), 0.25 * S, amb=0.75, diff=0.5, spec=0.8, shine=8))
 
 
+def street_litter(c, x0, x1, seed=0):
+    """What gathers at the foot of a dumpster on a street: a grimy stain, a flattened cardboard box, a crumpled
+    paper, a bottle cap, and a weed or two in the cracks (no moss, no mushrooms)."""
+    rng = np.random.default_rng(seed)
+    stain = mask_ellipse((x0 + x1) / 2, 30.1, (x1 - x0) * 0.55, 0.45)
+    c.paint(stain, rgb("#3a3836"), 0.35, silhouette=False)
+    box = mask_poly([(x0 + 0.6, 30.2), (x0 + 1.2, 29.1), (x0 + 6.8, 28.9), (x0 + 7.4, 30.2)])
+    c.paint(box, lit(box, rgb("#b38a5a"), 0.3 * S, amb=0.5, diff=0.8, rim=0.3, rim_col=MOON))
+    c.paint(mask_line([(x0 + 1.6, 29.6), (x0 + 6.6, 29.4)], 0.08), rgb("#8a6a44"), 0.8, silhouette=False)
+    pm = mask_poly([(x1 - 4.4, 30.2), (x1 - 4.0, 29.2), (x1 - 3.0, 29.0), (x1 - 2.4, 29.5), (x1 - 2.6, 30.2)])
+    c.paint(pm, lit(pm, rgb("#ece6d6"), 0.2 * S, amb=0.6, diff=0.7))
+    cap = mask_ellipse(x1 - 6.0, 30.0, 0.45, 0.22)
+    c.paint(cap, lit(cap, rgb("#c63a2e"), 0.1 * S, spec=0.8))
+    for wx in (x0 + 9.0 + rng.uniform(-1, 1), x1 - 9.0 + rng.uniform(-1, 1)):
+        wm = lines_mask([((wx, 30.2), (wx + d, 30.2 - h)) for d, h in ((-0.5, 1.2), (0.0, 1.6), (0.5, 1.1))], 0.13)
+        c.paint(wm, lit(wm, rgb("#6f9e45"), 0.12 * S, amb=0.6, diff=0.6))
+
+
+def grass_tufts(c, x0, x1, seed=0, daisies=()):
+    """A lawn's edge at the foot of the wheelie bin: tufts of grass and a daisy or two (no moss, no mushrooms)."""
+    rng = np.random.default_rng(seed)
+    blades = []
+    for k in range(int((x1 - x0) / 0.4)):
+        x = x0 + k * 0.4 + rng.uniform(-0.2, 0.2)
+        h = rng.uniform(0.7, 2.0)
+        blades.append(((x, 30.2), (x + rng.uniform(-0.6, 0.6), 30.2 - h)))
+    gm = lines_mask(blades, 0.14)
+    c.paint(gm, lit(gm, rgb("#6cb043"), 0.15 * S, amb=0.65, diff=0.6))
+    for dx, h in daisies:
+        c.paint(mask_line([(dx, 30.2), (dx + 0.1, 30.2 - h)], 0.1, smooth=False), rgb("#4d8a34"))
+        for a in np.linspace(0, math.tau, 7, endpoint=False):
+            pm = mask_ellipse(dx + math.cos(a) * 0.4, 30.2 - h + math.sin(a) * 0.3, 0.26, 0.18)
+            c.paint(pm, lit(pm, rgb("#fbf8ef"), 0.05 * S, amb=0.8, diff=0.4))
+        c.paint(mask_ellipse(dx, 30.2 - h, 0.2, 0.18), rgb("#f2c23a"))
+
+
 def wear(c, m, o, seed, rust_spots=6, x0=5, x1=35, y0=15, y1=29):
     """Brushed wear, scratches, chipped paint with rust, and grime towards the ground."""
     c.rgb = c.rgb * (1 + 0.1 * (noise(S * 0.9, 11 + seed) * 0.6 + noise(S * 0.25, 12 + seed) * 0.4) * m)[..., None]
@@ -837,8 +873,7 @@ def _dumpster(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, fire
                      smooth=False)
     if fire is not None:     # firelight on the rim and the top of the body
         c.glaze(blur(mask_ellipse(20 + o, 14.8, 16, 2.6), S * 1.0), FIRE_ORANGE * 0.45, 1.0, mode="add")
-    ground_moss(c, 5.0 + o, 35.0 + o, seed=17, mushrooms=((9.2 + o, 2.0, 0.85), (10.4 + o, 1.3, 0.55),
-                                                         (30.6 + o, 1.7, 0.7)))
+    street_litter(c, 5.0 + o, 35.0 + o, seed=17)            # a street dumpster: litter, not moss
     if after:
         after(c, o)
     c.texture(0.05, seed=23)
@@ -900,18 +935,8 @@ def _wheelie_bin(rattle=0.0, shift=0.0, lid="closed", in_gap=None, after=None, i
         plastic_slab(c, [(11.4 + o, 12.8), (28.6 + o, 12.8), (28.2 + o, 10.4), (11.8 + o, 10.4)], BIN_BODY * 0.9,
                      smooth=False)
         c.paint(mask_line([(11.8 + o, 12.6), (28.2 + o, 12.6)], 0.3), BIN_LIGHT, 0.7, silhouette=False)
-    # ivy up the right side
-    vine = [(27.6 + o, 30.0), (28.2 + o, 26.4), (27.2 + o, 23.0), (28.0 + o, 19.6), (27.2 + o, 16.6)]
-    c.paint(mask_line(vine, 0.2), rgb("#3b4a24"))
-    rng = np.random.default_rng(8)
-    for i, (vx, vy) in enumerate(vine[1:]):
-        side = 1 if i % 2 else -1
-        lx, ly = vx + side * 0.9, vy - 0.4
-        leaf = mask_poly([(vx, vy), (lx - 0.2 * side, ly - 0.7), (lx + 0.7 * side, ly - 0.2), (lx + 0.2 * side, ly + 0.6)])
-        c.paint(leaf, lit(leaf, rgb("#4f8a3a") * rng.uniform(0.85, 1.15), 0.3 * S, amb=0.45, diff=0.8,
-                          rim=0.4, rim_col=MOSS_LIGHT))
-    ground_moss(c, 15.0 + o, 25.0 + o, seed=19, mushrooms=((16.2 + o, 1.6, 0.6),))
-    for wx in (28.1,):           # one chunky wheel, at the back, in front of the moss
+    grass_tufts(c, 14.0 + o, 26.0 + o, seed=19, daisies=((15.6 + o, 1.8), (24.6 + o, 1.4)))   # a lawn's bin: grass, no moss
+    for wx in (28.1,):           # one chunky wheel, at the back, in front of the grass
         wm = mask_ellipse(wx + o, 28.6, 1.75, 1.7)
         c.paint(wm, lit(wm, rgb("#1a1a1e"), 0.5 * S, amb=0.5, diff=0.75, spec=0.5, rim=0.4, rim_col=MOON))
         c.paint(mask_ellipse(wx + o, 28.6, 0.7, 0.65), rgb("#8a8a92"), silhouette=False)

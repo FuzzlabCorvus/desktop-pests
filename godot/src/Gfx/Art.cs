@@ -156,6 +156,8 @@ public sealed class Sprites
     string Base => user ? ArtFiles.UserDir(Id) : $"res://art/{Id}";
     string PixelPath(string name, char d) => user ? Path.Combine(Base, "frames", $"{name}_{d}.png") : $"{Base}/pixel/{name}_{d}.png";
 
+    int detail = 1;               // the style's pictures have this many times the pixels (drawn that much smaller)
+
     (string dir, int[] scales) StyleDir()
     {
         var tries = new List<string>();
@@ -169,8 +171,10 @@ public sealed class Sprites
                 string text = user ? (File.Exists(meta) ? File.ReadAllText(meta) : null)
                                    : (Godot.FileAccess.FileExists(meta) ? Godot.FileAccess.GetFileAsString(meta) : null);
                 if (text == null) continue;
-                var arr = JsonNode.Parse(text)?["scales"]?.AsArray();
+                var js = JsonNode.Parse(text);
+                var arr = js?["scales"]?.AsArray();
                 if (arr == null || arr.Count == 0) continue;
+                detail = js["detail"] is JsonValue dv && dv.TryGetValue(out int dd) && dd > 0 ? dd : 1;
                 string dir = user ? Path.Combine(Base, "styles", st, "frames") : $"{Base}/{st}";
                 return (dir, arr.Select(v => v.GetValue<int>()).ToArray());
             }
@@ -182,6 +186,7 @@ public sealed class Sprites
     public void Load(int scale, string style = null)
     {
         if (style != null) Style = style;
+        detail = 1;
         var (sdir, scales) = StyleDir();
         int zoom = 1;
         if (sdir != null)
@@ -207,8 +212,8 @@ public sealed class Sprites
                     {
                         string sp = user ? Path.Combine(sdir, (scale / zoom).ToString(), $"{name}_{d}.png") : $"{sdir}/{scale / zoom}/{name}_{d}.png";
                         var t = ArtFiles.Tex(sp);
-                        if (t != null) f = new Frame(t, zoom);
-                        else if (d == 'l' && Images.TryGetValue((name, 'r'), out var rf) && rf.Draw == zoom &&
+                        if (t != null) f = new Frame(t, zoom / (float)detail);
+                        else if (d == 'l' && Images.TryGetValue((name, 'r'), out var rf) && Math.Abs(rf.Draw - zoom / (float)detail) < 0.001f &&
                                  ArtFiles.Exists(sp[..^6] + "_r.png"))
                             f = rf;                    // one-way frames (containers)
                     }

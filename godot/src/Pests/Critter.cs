@@ -531,7 +531,8 @@ public sealed class Critter
                     limg.Convert(Image.Format.Rgba8);
                     float k = l.Draw / b.Draw;              // laptop pixels to frame pixels
                     if (Math.Abs(k - 1) > 0.01f)
-                        limg.Resize(Math.Max(1, (int)Math.Round(limg.GetWidth() * k)), Math.Max(1, (int)Math.Round(limg.GetHeight() * k)), Image.Interpolation.Nearest);
+                        limg.Resize(Math.Max(1, (int)Math.Round(limg.GetWidth() * k)), Math.Max(1, (int)Math.Round(limg.GetHeight() * k)),
+                            k < 1 ? Image.Interpolation.Lanczos : Image.Interpolation.Nearest);     // finer laptop art shrinks smoothly
                     float sc = S.Scale / b.Draw;            // sprite-grid units to frame pixels
                     int lw = limg.GetWidth(), lh = limg.GetHeight();
                     int x = d == 'r' ? (int)Math.Round(lx * sc) : img.GetWidth() - (int)Math.Round(lx * sc) - lw;
