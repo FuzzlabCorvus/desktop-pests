@@ -1151,40 +1151,57 @@ def street_strip(variant="moss"):
             cm = mask_ellipse(o + 75.0, 30.15, 0.55, 0.28)
             c.paint(cm, lit(cm, rgb("#c63a2e"), 0.1 * pk.S, amb=0.6, diff=0.6, spec=0.8))
             # fire hydrant
-            hx = o + 56.0
-            body = mask_poly([(hx - 1.0, 30.2), (hx - 1.0, 26.6), (hx + 1.0, 26.6), (hx + 1.0, 30.2)], smooth=False)
+            # fire hydrant, about three-quarters as tall as a pest: drawn small and scaled up around its foot
+            hx, hk, foot = o + 56.0, 5.0, 30.4
+            def HX(x): return hx + (x - hx) * hk
+            def HY(y): return foot - (foot - y) * hk
             red = rgb("#c8342c")
-            c.paint(body, lit(body, red, 0.4 * pk.S, amb=0.45, diff=0.85, spec=0.5, shine=12))
-            dome = mask_ellipse(hx, 26.6, 1.25, 0.9)
-            c.paint(dome, lit(dome, red, 0.35 * pk.S, amb=0.5, diff=0.8, spec=0.6))
-            c.paint(mask_ellipse(hx, 25.6, 0.35, 0.3), rgb("#9a2a24"))
-            ring = mask_poly([(hx - 1.35, 27.2), (hx + 1.35, 27.2), (hx + 1.35, 27.7), (hx - 1.35, 27.7)], smooth=False)
-            c.paint(ring, lit(ring, rgb("#a92c26"), 0.1 * pk.S))
-            for sx in (-1.0, 1.0):
-                nz = mask_ellipse(hx + sx * 1.35, 28.4, 0.55, 0.5)
-                c.paint(nz, lit(nz, rgb("#b7302a"), 0.1 * pk.S, amb=0.5, diff=0.8, spec=0.5))
-            base = mask_poly([(hx - 1.5, 30.4), (hx - 1.5, 29.8), (hx + 1.5, 29.8), (hx + 1.5, 30.4)], smooth=False)
-            c.paint(base, lit(base, rgb("#8e2620"), 0.1 * pk.S))
-            kx = o + 300.0                                    # a little traffic cone
-            cone = mask_poly([(kx - 1.2, 30.0), (kx - 0.25, 26.4), (kx + 0.25, 26.4), (kx + 1.2, 30.0)])
-            c.paint(cone, lit(cone, rgb("#ee7a2a"), 0.25 * pk.S, amb=0.5, diff=0.8, spec=0.4))
-            c.paint(mask_poly([(kx - 0.8, 28.6), (kx + 0.8, 28.6), (kx + 0.65, 27.9), (kx - 0.65, 27.9)]), rgb("#f4f1ea"))
-            cb = mask_poly([(kx - 1.7, 30.3), (kx + 1.7, 30.3), (kx + 1.7, 29.8), (kx - 1.7, 29.8)], smooth=False)
-            c.paint(cb, lit(cb, rgb("#c85a1e"), 0.1 * pk.S))
+            body = mask_poly([(HX(hx - 1.0), HY(30.2)), (HX(hx - 1.0), HY(26.6)), (HX(hx + 1.0), HY(26.6)), (HX(hx + 1.0), HY(30.2))], smooth=False)
+            c.paint(body, lit(body, red, 1.2 * pk.S, amb=0.45, diff=0.85, spec=0.5, shine=12))
+            dome = mask_ellipse(hx, HY(26.6), 1.25 * hk, 0.9 * hk)
+            c.paint(dome, lit(dome, red, 1.0 * pk.S, amb=0.5, diff=0.8, spec=0.6))
+            nut = mask_poly([(hx - 0.9, HY(25.75)), (hx - 0.6, HY(25.4)), (hx + 0.6, HY(25.4)), (hx + 0.9, HY(25.75)), (hx + 0.9, HY(25.95)), (hx - 0.9, HY(25.95))])
+            c.paint(nut, lit(nut, rgb("#8f2621"), 0.3 * pk.S, amb=0.5, diff=0.8, spec=0.6))
+            for ry in (27.2, 29.4):                              # the bonnet ring and a band near the foot
+                ring = mask_poly([(HX(hx - 1.3), HY(ry)), (HX(hx + 1.3), HY(ry)), (HX(hx + 1.3), HY(ry + 0.45)), (HX(hx - 1.3), HY(ry + 0.45))], smooth=False)
+                c.paint(ring, lit(ring, rgb("#a92c26"), 0.4 * pk.S, amb=0.5, diff=0.8, spec=0.4))
+            for sx in (-1.0, 1.0):                               # side outlets with their caps
+                nz = mask_ellipse(HX(hx + sx * 1.3), HY(28.35), 0.55 * hk, 0.5 * hk)
+                c.paint(nz, lit(nz, rgb("#b7302a"), 0.5 * pk.S, amb=0.5, diff=0.8, spec=0.5))
+                cap = mask_ellipse(HX(hx + sx * 1.55), HY(28.35), 0.22 * hk, 0.36 * hk)
+                c.paint(cap, lit(cap, rgb("#9a2a24"), 0.3 * pk.S, amb=0.5, diff=0.8, spec=0.6))
+            c.paint(mask_line([(HX(hx - 1.5), HY(28.7)), (HX(hx - 0.4), HY(29.15)), (HX(hx + 0.5), HY(29.1))], 0.18), rgb("#5b5b62"))   # a little chain
+            c.paint(mask_ellipse(hx, HY(28.35), 0.4 * hk, 0.4 * hk), lit(mask_ellipse(hx, HY(28.35), 0.4 * hk, 0.4 * hk), rgb("#b02e28"), 0.4 * pk.S, spec=0.5))
+            base = mask_poly([(HX(hx - 1.55), foot), (HX(hx - 1.55), HY(29.85)), (HX(hx + 1.55), HY(29.85)), (HX(hx + 1.55), foot)], smooth=False)
+            c.paint(base, lit(base, rgb("#8e2620"), 0.4 * pk.S, amb=0.5, diff=0.8))
+            # a traffic cone, a bit over half as tall as a pest
+            kx, kk = o + 300.0, 3.6
+            def KX(x): return kx + (x - kx) * kk
+            def KY(y): return 30.3 - (30.3 - y) * kk
+            cone = mask_poly([(KX(kx - 1.2), 30.0), (KX(kx - 0.25), KY(26.4)), (KX(kx + 0.25), KY(26.4)), (KX(kx + 1.2), 30.0)])
+            c.paint(cone, lit(cone, rgb("#ee7a2a"), 0.8 * pk.S, amb=0.5, diff=0.8, spec=0.4))
+            for y0, y1 in ((28.9, 28.45), (27.75, 27.35)):
+                fx0, fx1 = 1.2 - (30.0 - y0) / 3.6 * 0.95, 1.2 - (30.0 - y1) / 3.6 * 0.95
+                c.paint(mask_poly([(KX(kx - fx0), KY(y0)), (KX(kx + fx0), KY(y0)), (KX(kx + fx1), KY(y1)), (KX(kx - fx1), KY(y1))]), rgb("#f4f1ea"))
+            cb = mask_poly([(KX(kx - 1.7), 30.35), (KX(kx + 1.7), 30.35), (KX(kx + 1.7), KY(29.85)), (KX(kx - 1.7), KY(29.85))], smooth=False)
+            c.paint(cb, lit(cb, rgb("#c85a1e"), 0.4 * pk.S))
             if variant == "wet":
                 for x, w in ((10.0, 4.5), (70.0, 3.5), (150.0, 5.0), (260.0, 4.0), (350.0, 3.0)):
                     pm = mask_ellipse(o + x, 30.35, w, 0.32)
                     c.paint(pm, lit(pm, rgb("#3a4a66"), 0.2 * pk.S, amb=0.6, diff=0.4, spec=1.0, shine=30))
                     c.paint(mask_line([(o + x - w * 0.5, 30.3), (o + x + w * 0.2, 30.3)], 0.1, smooth=False), rgb("#c6d6f0"))
-                c.paint(mask_line([(hx + 0.6, 27.0), (hx + 0.6, 29.8)], 0.15, smooth=False), rgb("#f08a80"))
+                c.paint(mask_line([(HX(hx + 0.6), HY(27.0)), (HX(hx + 0.6), HY(29.6))], 0.3, smooth=False), rgb("#f08a80"))
+                c.paint(mask_line([(KX(kx + 0.5), KY(27.0)), (KX(kx + 0.7), KY(29.6))], 0.25, smooth=False), rgb("#ffc49a"))
             elif variant == "snow":
                 drift = mask_poly([(o - 0.5, 29.6), (o + STREET_W + 0.5, 29.6), (o + STREET_W + 0.5, 30.5), (o - 0.5, 30.5)], smooth=False)
                 c.paint(drift, lit(drift, rgb("#e7ebf4"), 0.3 * pk.S, amb=0.7, diff=0.45))
                 for x, r in ((8.0, 2.4), (31.0, 1.6), (62.0, 2.0), (95.0, 2.8), (141.0, 1.4), (190.0, 2.2), (236.0, 1.8), (282.0, 2.6), (318.0, 1.5), (365.0, 2.1)):
                     sm = mask_ellipse(o + x, 29.8, r * 1.6, r * 0.6)
                     c.paint(sm, lit(sm, rgb("#f1f4fa"), 0.4 * pk.S, amb=0.65, diff=0.55, rim=0.3, rim_col=rgb("#a9bdf0")))
-                cap = mask_ellipse(hx, 25.8, 1.2, 0.5)
-                c.paint(cap, lit(cap, rgb("#f4f6fb"), 0.2 * pk.S, amb=0.7, diff=0.5))
+                cap = mask_ellipse(hx, HY(26.0), 1.3 * hk, 0.42 * hk)
+                c.paint(cap, lit(cap, rgb("#f4f6fb"), 0.6 * pk.S, amb=0.7, diff=0.5, rim=0.3, rim_col=rgb("#a9bdf0")))
+                ccap = mask_ellipse(kx, KY(26.5), 0.45 * kk, 0.22 * kk)
+                c.paint(ccap, lit(ccap, rgb("#f4f6fb"), 0.4 * pk.S, amb=0.7, diff=0.5))
                 c.paint(mask_poly([(o + 212.0, 30.6), (o + 228.0, 30.6), (o + 228.0, 31.2), (o + 212.0, 31.2)], smooth=False), rgb("#5c6270"), 0.6)
             elif variant == "leaves":
                 _leaf_litter(c, o, leaves)
@@ -1259,6 +1276,7 @@ def grass_strip(variant="moss"):
 
 GROUND_KINDS = {"moss": ground_strip, "street": street_strip, "grass": grass_strip}
 GROUND_WIDTHS = {"street": STREET_W}
+GROUND_TOPS = {"street": 0}        # the street's tile is the full height: the hydrant stands taller than the 8-row strip
 
 
 def save_ground(scales, kinds=None, variants=None):
@@ -1277,7 +1295,7 @@ def save_ground(scales, kinds=None, variants=None):
         for sc in scales:
             os.makedirs(os.path.join(out, "frames", str(sc)), exist_ok=True)
             wide = pk.to_sprite(prem, sc, OUTLINE)
-            tile = wide.crop((gw * sc, 24 * sc, 2 * gw * sc, 32 * sc))
+            tile = wide.crop((gw * sc, GROUND_TOPS.get(kind, 24) * sc, 2 * gw * sc, 32 * sc))
             tile.save(os.path.join(out, "frames", str(sc), f"{name}_r.png"))
             tile.transpose(Image.FLIP_LEFT_RIGHT).save(os.path.join(out, "frames", str(sc), f"{name}_l.png"))
         print(f"  _ground: painted {name}")
