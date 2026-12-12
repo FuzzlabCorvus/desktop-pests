@@ -22,6 +22,7 @@ public static class Specials
         "seagull" => "Chip raid",
         "bear" => "Bear hug",
         "spider" => "Drop in",
+        "frog" => "Drop the beat",
         _ => null,
     };
 
@@ -41,9 +42,39 @@ public static class Specials
                 case "seagull": ChipRaid(app, c); break;
                 case "bear": BearHug(app, c); break;
                 case "spider": Climbing.DropIn(app, c); break;
+                case "frog": DropTheBeat(app, c); break;
             }
             Main.Event($"special {c.Id}");
         });
+    }
+
+    // ---- DJ Frog: sets up a tiny turntable, starts a fresh piece of music, and everyone on its screen dances
+    static void DropTheBeat(App app, Critter c)
+    {
+        double len = Rng.U(16, 22);
+        bool music = app.Music.Playing && !app.Music.Muted;
+        c.Anim.Play("dj");
+        c.Go("special", len);
+        Groove.Sync(app, c);
+        c.Say(music ? c.Line("drop", "let's DROP the BEAT") : "*beatboxes* (the music's off)", 2.6, reply: true);
+        if (music) app.Music.NewPiece();
+        float fx = c.X + c.W / 2f;
+        foreach (var o in app.Critters.Values.ToList())
+        {
+            if (o == c || o.Area != c.Area || o.Hidden || o.Dragging || o.Departing != null) continue;
+            if (o.State is not ("idle" or "walk" or "look" or "hold" or "happy" or "sleep")) continue;
+            float side = o.X + o.W / 2f < fx ? -1 : 1;
+            float spot = fx + side * Rng.U(c.W * 0.7f, c.W * 2.2f) - o.W / 2f;
+            double rest = len - 3;
+            o.WalkTo(spot, run: true, then: () => { o.Facing = o.X + o.W / 2f < fx ? 'r' : 'l'; o.Anim.Play("happy"); o.Go("happy", Math.Max(2, rest)); });
+        }
+        double nextLine = Clock.Now + Rng.U(5, 8);
+        c.SpecialTick = dt =>
+        {
+            Groove.Sync(app, c);
+            if (Clock.Now > nextLine) { c.Say(c.Line(Rng.Chance(0.5) ? "drop" : "groove", "*wikka wikka*"), 2); nextLine = Clock.Now + Rng.U(6, 9); }
+        };
+        c.SpecialEnd = () => { c.Say(Rng.Pick(new[] { "thank you, goodnight!", "*bows*", "same time tomorrow?" }), 2.4); c.Anim.Play("happy"); c.Go("happy", 1.2); };
     }
 
     // ---- Jimothy: opens the little laptop and does some very important work for a while

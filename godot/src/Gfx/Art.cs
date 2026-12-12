@@ -59,7 +59,7 @@ public sealed class Frame
 /// picture (%APPDATA%\DesktopPests\pets\&lt;id&gt;, read straight from disk).</summary>
 public static class ArtFiles
 {
-    public static readonly string[] Order = { "jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull", "bear", "spider" };
+    public static readonly string[] Order = { "jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull", "bear", "spider", "frog" };
     static readonly Dictionary<string, Texture2D> texCache = new();
 
     public static string UserDir(string id) => Path.Combine(Settings.UserPetsDir, id);
@@ -244,6 +244,7 @@ public sealed class Anim
     public string Name;
     public int I;
     public double T;
+    public double Rate = 1;               // speeds an animation up or down (the frog bobbing to the music's tempo)
     public Anim(Sprites s) { this.s = s; }
 
     public void Play(string name, bool restart = false)
@@ -255,14 +256,14 @@ public sealed class Anim
                 name = s.Anims.ContainsKey("idle") ? "idle" : s.Anims.Keys.First();
             else if (!s.Anims.ContainsKey(name)) name = s.Anims.Keys.First();
         }
-        if (name != Name || restart) { Name = name; I = 0; T = 0; }
+        if (name != Name || restart) { Name = name; I = 0; T = 0; Rate = 1; }
     }
 
     public void Step(double dt)
     {
         var a = s.Anims[Name];
         T += dt;
-        double per = 1.0 / Math.Max(0.001, a.fps);
+        double per = 1.0 / Math.Max(0.001, a.fps * Rate);
         while (T >= per) { T -= per; I = (I + 1) % a.frames.Length; }
     }
 

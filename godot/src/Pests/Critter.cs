@@ -307,6 +307,7 @@ public sealed class Critter
             if (hunts.Length > 0 && FindPrey() != null) o["hunt"] = 14;
         }
         if (Climbing.Can(this) && Settings.Bool("spider_webs")) o["climb"] = Settings.Bool("calm") ? 4 : 9;
+        if (Groove.Can(this)) o["groove"] = app.Music.Bpm > 0 ? 34 : 6;
         WeatherOptions(o, canOk);
         NeedsOptions(o);
         InputOptions(o);
@@ -334,6 +335,7 @@ public sealed class Critter
             case "dead": PlayDead(); break;
             case "hunt": Hunt(); break;
             case "climb": Climbing.Start(app, this); break;
+            case "groove": Groove.Start(app, this); break;
             case "travel":
                 var others = app.Monitors.Where(m => m != Area).ToList();
                 if (others.Count > 0) Travel(Rng.Pick(others)); else Land();

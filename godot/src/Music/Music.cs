@@ -42,6 +42,8 @@ public sealed class Music
 
     bool Wanted => Settings.Bool("music") && !app.Quitting;
     public bool Playing => player != null;
+    /// <summary>The tempo now, for pests that move to it (0 when the music is off or muted).</summary>
+    public float Bpm => player == null || Muted ? 0 : amelia ? Math.Clamp(state.bpm, 50, 180) : 84;
     public bool Muted => Settings.Bool("music_muted");
     public float Level => level;                      // the output's recent peak
     public float Peak { get; private set; }           // the last block's peak (the mixer's meter)
