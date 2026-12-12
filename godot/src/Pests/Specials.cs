@@ -22,7 +22,7 @@ public static class Specials
         "seagull" => "Chip raid",
         "bear" => "Bear hug",
         "spider" => "Drop in",
-        "frog" => "Drop the beat",
+        "dog" => "Drop the beat",
         _ => null,
     };
 
@@ -42,13 +42,13 @@ public static class Specials
                 case "seagull": ChipRaid(app, c); break;
                 case "bear": BearHug(app, c); break;
                 case "spider": Climbing.DropIn(app, c); break;
-                case "frog": DropTheBeat(app, c); break;
+                case "dog": DropTheBeat(app, c); break;
             }
             Main.Event($"special {c.Id}");
         });
     }
 
-    // ---- DJ Frog: sets up a tiny turntable, starts a fresh piece of music, and everyone on its screen dances
+    // ---- DJ Scruffy (the stray dog): sets up a tiny turntable, starts a fresh piece of music, and everyone on its screen dances
     static void DropTheBeat(App app, Critter c)
     {
         double len = Rng.U(16, 22);

@@ -1,0 +1,207 @@
+{
+ "name": "DJ Scruffy",
+ "kind": "ground",
+ "spook": "hide",
+ "can": "none",
+ "nocturnal": true,
+ "grooves": true,
+ "grab": [
+  0.45,
+  0.3
+ ],
+ "top_row": 7,
+ "peek_cols": 14,
+ "speeds": {
+  "walk": 80,
+  "run": 220
+ },
+ "typing": {
+  "frames": [
+   "type_1",
+   "type_0"
+  ],
+  "laptop": [
+   35,
+   29
+  ]
+ },
+ "lines": {
+  "hello": [
+   "yo! is this thing on?",
+   "*taps headphones* we're live",
+   "DJ Scruffy in the house"
+  ],
+  "pet": [
+   "*tail goes wild*",
+   "♥",
+   "good human. GOOD human.",
+   "*leans into it*"
+  ],
+  "spook": [
+   "!",
+   "record scratch!"
+  ],
+  "grabbed": [
+   "careful with the headphones!",
+   "whoa whoa, mind the cans",
+   "*paddles in the air*"
+  ],
+  "land": [
+   "*thump*",
+   "nailed it",
+   "woof."
+  ],
+  "wake": [
+   "...mm, one more track",
+   "*big stretch*",
+   "*adjusts headphones*"
+  ],
+  "back": [
+   "*trots back in*",
+   "did I miss the drop?"
+  ],
+  "bye": [
+   "peace out",
+   "*trots off*"
+  ],
+  "dig": [
+   "*sniff sniff*",
+   "ooh, leftovers",
+   "a bone! (it's a fork)"
+  ],
+  "water": [
+   "*laps loudly* your turn. water!",
+   "hydration break! trust the dog"
+  ],
+  "move": [
+   "walkies! stretch your legs",
+   "get up and dance a little"
+  ],
+  "groove": [
+   "this one slaps",
+   "*nods to the beat*",
+   "oh this part's nice",
+   "vibing",
+   "*tail keeps time*"
+  ],
+  "quiet": [
+   "it's quiet... *hums*",
+   "*beatboxes softly*",
+   "boots and cats and boots and cats"
+  ],
+  "drop": [
+   "let's DROP the BEAT",
+   "this one's for the trash can",
+   "paws up, pests!",
+   "*wikka wikka*"
+  ],
+  "fire": [
+   "hot track! no wait, actual fire"
+  ]
+ },
+ "animations": {
+  "idle": {
+   "fps": 2,
+   "frames": [
+    "idle_0",
+    "idle_1",
+    "idle_0",
+    "idle_1",
+    "idle_blink"
+   ]
+  },
+  "walk": {
+   "fps": 9,
+   "frames": [
+    "walk_0",
+    "walk_1",
+    "walk_2",
+    "walk_3"
+   ]
+  },
+  "run": {
+   "fps": 14,
+   "frames": [
+    "walk_0",
+    "walk_1",
+    "walk_2",
+    "walk_3"
+   ]
+  },
+  "groove": {
+   "fps": 4,
+   "frames": [
+    "groove_0",
+    "groove_1",
+    "groove_2",
+    "groove_3"
+   ]
+  },
+  "dj": {
+   "fps": 4,
+   "frames": [
+    "dj_0",
+    "dj_1",
+    "dj_2",
+    "dj_3"
+   ]
+  },
+  "happy": {
+   "fps": 5,
+   "frames": [
+    "happy_0",
+    "happy_1"
+   ]
+  },
+  "alert": {
+   "fps": 1,
+   "frames": [
+    "alert_0"
+   ]
+  },
+  "stand": {
+   "fps": 1,
+   "frames": [
+    "stand_0"
+   ]
+  },
+  "hold": {
+   "fps": 3,
+   "frames": [
+    "hold_0",
+    "hold_1"
+   ]
+  },
+  "dangle": {
+   "fps": 4,
+   "frames": [
+    "dangle_0",
+    "dangle_1"
+   ]
+  },
+  "sleep": {
+   "fps": 1,
+   "frames": [
+    "sleep_0",
+    "sleep_1"
+   ]
+  },
+  "type": {
+   "fps": 6,
+   "frames": [
+    "type_0",
+    "type_1"
+   ]
+  },
+  "dead": {
+   "fps": 1,
+   "frames": [
+    "dead_0"
+   ]
+  }
+ },
+ "frame_size": [
+  40,
+  32
+ ]
+}

@@ -82,6 +82,8 @@ public sealed class App
         Ovs = new Overlays(root);
         ReadMonitors();
         Ovs.Build(OverlayAreas());
+        if (Settings.StrList("pests") is var had && had.Contains("frog"))      // the DJ frog (one preview only) became a stray dog
+            Settings.SetStrList("pests", had.Select(p => p == "frog" ? "dog" : p).Distinct().ToList());
         if (Settings.Str("style") is not ("pixel" or "painted") || ArtFiles.PixelHidden && Settings.Str("style") == "pixel") Settings.Set("style", "painted");
         LoadedStyle = Settings.Str("style");
         Available = ArtFiles.AvailablePests();

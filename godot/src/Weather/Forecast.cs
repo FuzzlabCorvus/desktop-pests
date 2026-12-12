@@ -86,7 +86,7 @@ public sealed class Forecast
         ["crow"] = new() { ["rain"] = new[] { "wet feathers. rude.", "caw. (soggy)" }, ["windy"] = new[] { "wheee- *tumbles*" } },
         ["magpie"] = new() { ["rain"] = new[] { "my shiny things will rust!" } },
         ["seagull"] = new() { ["windy"] = new[] { "MINE! (the wind)", "*hovers in place, smug*" }, ["rain"] = new[] { "just like home" } },
-        ["frog"] = new() { ["rain"] = new[] { "FINALLY. my weather.", "rain is just nature's hi-hats" }, ["hot"] = new[] { "too dry... need a puddle" } },
+        ["dog"] = new() { ["rain"] = new[] { "wet dog smell incoming", "rain is just nature's hi-hats" }, ["snow"] = new[] { "SNOW! *zoomies*" }, ["hot"] = new[] { "*pants to the beat*" } },
         ["spider"] = new() { ["rain"] = new[] { "staying up here where it's dry", "*checks the web for leaks*" }, ["windy"] = new[] { "hold on, web. hold on." } },
         ["possum"] = new() { ["cold"] = new[] { "*plays dead to save energy*" }, ["storm"] = new[] { "*faints dramatically*" } },
         ["jimothy"] = new() { ["rain"] = new[] { "Jimothy does not do wet.", "*round and damp*" }, ["snow"] = new[] { "*makes a jimothy-shaped snow angel*" } },

@@ -2,7 +2,7 @@ using System;
 
 namespace DesktopPests;
 
-/// <summary>Pests that move to the music (the DJ frog): a bob on every beat of whatever is playing.</summary>
+/// <summary>Pests that move to the music (the DJ dog): a bob on every beat of whatever is playing.</summary>
 public static class Groove
 {
     public static bool Can(Critter c) => c.S.MBool("grooves", false);

@@ -59,7 +59,7 @@ public sealed class Frame
 /// picture (%APPDATA%\DesktopPests\pets\&lt;id&gt;, read straight from disk).</summary>
 public static class ArtFiles
 {
-    public static readonly string[] Order = { "jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull", "bear", "spider", "frog" };
+    public static readonly string[] Order = { "jimothy", "raccoon", "possum", "rat", "cat", "crow", "magpie", "seagull", "bear", "spider", "dog" };
     static readonly Dictionary<string, Texture2D> texCache = new();
 
     public static string UserDir(string id) => Path.Combine(Settings.UserPetsDir, id);
@@ -244,7 +244,7 @@ public sealed class Anim
     public string Name;
     public int I;
     public double T;
-    public double Rate = 1;               // speeds an animation up or down (the frog bobbing to the music's tempo)
+    public double Rate = 1;               // speeds an animation up or down (the DJ dog bobbing to the music's tempo)
     public Anim(Sprites s) { this.s = s; }
 
     public void Play(string name, bool restart = false)
