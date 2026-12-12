@@ -191,7 +191,7 @@ public sealed class App
         if (Crash.LastUnclean != null)          // say so once, kindly, where it can be found
             After(12, () => Announce("crashed", new[] { "oof. i think we crashed last time. a report is in Settings > Help, if you want to send it", "last time ended badly. there's a crash report in Settings > Help" }, 14));
         if (Settings.Bool("setup_done")) SpawnInitial(true);
-        else new SetupWindow(this, () => SpawnInitial(true));
+        else new SetupWindow(this, () => { SpawnInitial(true); Tour(); });
     }
 
     void CancelStart()
@@ -199,6 +199,26 @@ public sealed class App
         Quitting = true;
         Tray.Remove();
         Root.GetTree().Quit();
+    }
+
+    /// <summary>The first-run tour: a few things worth knowing, said by the pests a little apart once they've
+    /// arrived. Each bubble goes when clicked (which is one of the things it teaches).</summary>
+    void Tour()
+    {
+        var steps = new (double at, string line)[]
+        {
+            (7, "hi! right-click any of us for the menu. the Pest Den has everything else"),
+            (21, "you can pick us up and drop us. gently please"),
+            (35, "snacks live in the Den (or the snack bag). drag one out and watch us run"),
+            (49, "click a speech bubble and it goes away. like this one. bye!"),
+        };
+        for (int i = 0; i < steps.Length; i++)
+        {
+            var (at, line) = steps[i];
+            string k = "tour" + i;
+            After(at, () => Announce(k, new[] { line }, 13));
+        }
+        Main.Event("tour started");
     }
 
     public void SpawnInitial(bool intro)

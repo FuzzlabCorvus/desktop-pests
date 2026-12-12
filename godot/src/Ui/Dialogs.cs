@@ -118,13 +118,36 @@ public sealed class Splash
     void Cancel() => Finish(onCancel);
 }
 
-/// <summary>First-run welcome: pick pests, helpers, and opt in (or not) to the Recycle Bin jokes.</summary>
+/// <summary>First-run welcome: pick the art style and pests (by picture), the helpers, and opt in (or not) to the
+/// Recycle Bin jokes. When it closes, the pests give a short tour (App.Tour).</summary>
 public sealed class SetupWindow
 {
     readonly Dialog d;
     readonly Action done;
     readonly Dictionary<string, bool> pests = new(), v = new();
+    readonly Dictionary<string, (PanelContainer tile, TextureRect pic)> tiles = new();
+    readonly Dictionary<string, Texture2D> cache = new();
+    string style;
     bool start;
+
+    /// <summary>Each pest's tile in the chosen art style, outlined in the accent colour when it's moving in.</summary>
+    void Paint()
+    {
+        foreach (var (pid, (tile, pic)) in tiles)
+        {
+            string ck = pid + "/" + style;
+            if (!cache.TryGetValue(ck, out var tex))
+            {
+                try { tex = new Sprites(pid, 3, style).Get("idle_0", 'r')?.Tex; } catch { tex = null; }
+                cache[ck] = tex;
+            }
+            pic.Texture = tex;
+            pic.TextureFilter = style == "pixel" ? CanvasItem.TextureFilterEnum.Nearest : CanvasItem.TextureFilterEnum.Linear;
+            bool on = pests[pid];
+            tile.AddThemeStyleboxOverride("panel", UiTheme.Box(on ? Look.T.Soft : Look.T.Card2, Kit.Px(12), on ? Look.T.Accent : null, on ? 2 : 0, Kit.Px(4)));
+            pic.Modulate = new Color(1, 1, 1, on ? 1 : 0.55f);
+        }
+    }
 
     public SetupWindow(App app, Action done)
     {
@@ -132,19 +155,39 @@ public sealed class SetupWindow
         d = new Dialog($"Welcome to {App.Name}");
         var b = d.Body;
         Kit.Title(b, "Welcome to Desktop Pests!", 18);
-        Kit.Text(b, "A few quick choices. Everything can be changed later in the Pest Den (right-click any pest).", 9, muted: true, wrap: 520);
+        Kit.Text(b, "A few quick choices. Everything can be changed later in the Pest Den (right-click any pest).", 9, muted: true, wrap: 560);
         var c = Kit.Card(b);
-        Kit.Text(c, "Who's moving in?", 11, true);
-        var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", Kit.Px(30));
+        var sh = Kit.Row(c);
+        Kit.Text(sh, "Who's moving in?", 11, true);
+        Kit.Spacer(sh);
+        style = Settings.Str("style", "pixel");
+        var styles = new List<(string, string)> { ("pixel", "Pixel"), ("painted", "Painted") };
+        Kit.Choice(sh, styles.ToArray(), style, val => { style = val; Paint(); });
+        Kit.Text(c, "Click to choose. You can have them all.", 8, muted: true);
+        var grid = new GridContainer { Columns = 5 };
+        grid.AddThemeConstantOverride("h_separation", Kit.Px(8));
+        grid.AddThemeConstantOverride("v_separation", Kit.Px(8));
         c.AddChild(grid);
         var saved = Settings.StrList("pests");
         foreach (var pid in app.Available)
         {
             pests[pid] = saved.Contains(pid);
             string p = pid;
-            Kit.Toggle(grid, app.Names[pid], pests[pid], on => pests[p] = on);
+            var tile = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(100), Kit.Px(100)), MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+                TooltipText = app.Names[pid] };
+            grid.AddChild(tile);
+            var col = Kit.Col(tile, 2);
+            col.MouseFilter = Control.MouseFilterEnum.Ignore;
+            var pic = new TextureRect { StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                CustomMinimumSize = new Vector2(Kit.Px(84), Kit.Px(64)), MouseFilter = Control.MouseFilterEnum.Ignore };
+            col.AddChild(pic);
+            var name = Kit.Text(col, app.Names[pid], 8, true);
+            name.HorizontalAlignment = HorizontalAlignment.Center;
+            name.MouseFilter = Control.MouseFilterEnum.Ignore;
+            tiles[pid] = (tile, pic);
+            tile.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { pests[p] = !pests[p]; Paint(); } };
         }
+        Paint();
         c = Kit.Card(b);
         Kit.Text(c, "Helpers", 11, true);
         foreach (var (key, text, sub) in new[] {
@@ -157,17 +200,17 @@ public sealed class SetupWindow
             string k = key;
             Kit.Toggle(c, text, v[key], on => v[k] = on, sub);
         }
-        c = Kit.Card(b);
-        Kit.Text(c, "Optional", 11, true);
         v["real_trash"] = false;
         if (OperatingSystem.IsWindows())
         {
+            c = Kit.Card(b);
+            Kit.Text(c, "Optional", 11, true);
             Kit.Toggle(c, "Recycle Bin jokes", false, on => v["real_trash"] = on,
                 "Pests read the names of files in your Recycle Bin and joke about them. Names only: nothing is opened, changed or sent. Maybe leave it off on a work computer.");
             Kit.Toggle(c, "Start Desktop Pests when I log in", false, on => start = on);
         }
         var foot = Kit.Row(b);
-        Kit.Text(foot, "Tip: click a speech bubble to dismiss it.", 9, muted: true).SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        Kit.Text(foot, "They'll show you around when they arrive.", 9, muted: true).SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         Kit.Spacer(foot);
         Kit.Pill(foot, "Let them loose!", Finish, "primary");
         d.Win.CloseRequested += Finish;
@@ -184,6 +227,7 @@ public sealed class SetupWindow
         if (chosen.Count == 0) chosen = App.I.Available.Take(1).ToList();
         Settings.SetStrList("pests", chosen);
         foreach (var (k, val) in v) Settings.Set(k, val);
+        if (style != Settings.Str("style", "pixel")) App.I.SetStyle(style);
         Settings.Set("setup_done", true);
         if (start) App.SetStartup(true);
         Settings.Save();
