@@ -1037,6 +1037,8 @@ public sealed class PestDen
         Toggle(sec, "weather_splashes", "Splashes and spray", "Where rain and hail land.");
         Toggle(sec, "weather_glass", "Drops running down the screen");
         Toggle(sec, "weather_pile", "Snow piles up on the taskbar");
+        if (Win32.IsWindows)
+            Toggle(sec, "weather_grip", "Water stays on windows you drag", "While you drag a window with the mouse, the rain and snow on it follow your pointer. Off: they fade while it moves and settle back when it stops.");
         Toggle(sec, "weather_windows", "Lands on my windows", "Rain drips, snow settles, leaves gather.");
         Toggle(sec, "weather_shelter", "Pests take shelter under open windows", "When it rains or snows, they go and stand under a window that hovers above the taskbar.");
         Toggle(sec, "weather_front", "Over my windows", "Only when pests live in front of everything.");
