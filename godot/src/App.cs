@@ -965,6 +965,7 @@ public sealed class App
     /// weather can't also stop the music, the pests and every setting from applying).</summary>
     static void Guard(string what, Action a)
     {
+        Crash.Phase = what;                     // for the watchdog: which part a freeze happened in
         try { a(); }
         catch (Exception e) { Log.Error(what + ": " + e); }
     }
@@ -973,6 +974,8 @@ public sealed class App
     {
         double now = Clock.Now;
         double gap = now - last, dt = Math.Min(0.1, gap);
+        Crash.Beat((float)Engine.GetFramesPerSecond());
+        Crash.Phase = "frame";
         last = now;
         // While the computer is locked or asleep (lid closed, or opened but not signed back in), stay quiet. Windows
         // tells us when it locks, unlocks, sleeps and wakes; until it has said anything, check (at start-up, say).

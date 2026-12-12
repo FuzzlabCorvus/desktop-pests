@@ -99,6 +99,7 @@ public partial class Main : Node2D
                     case "menu": app.OpenMenu(app.Primary.Cx > 0 ? new Vector2(app.Primary.Cx, app.Primary.B - 100) : Vector2.Zero, app.AnyCritter()); break;
                     case "about": AboutWindow.Open(app); break;
                     case "crash": app.After(2, () => throw new InvalidOperationException("test crash")); break;   // tests: an unhandled error
+                    case "freeze": app.After(3, () => System.Threading.Thread.Sleep(25000)); break;      // tests: the main thread stops for a while
                     case "schedule":              // tests: the Tools page and the schedule's pop-up for the first entry
                         app.Den.Open("tools");
                         app.After(2, () => { if (app.Schedule.Items.Count > 0) app.Schedule.Alert(app.Schedule.Items[0], "heads up! {what} in {n} min".Replace("{n}", "5"), "in 5 min"); });
