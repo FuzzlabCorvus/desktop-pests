@@ -75,7 +75,7 @@ public sealed class Critter
     {
         this.app = app;
         Id = pid;
-        S = sprites ?? new Sprites(pid, app.Scale, Settings.Str("style", "pixel"));
+        S = sprites ?? new Sprites(pid, app.Scale, Settings.Str("style", "painted"));
         Temp = temp;
         Name = S.MStr("name", ArtFiles.Cap(pid));
         if (!temp && app.PestState(pid).Nick is { Length: > 0 } nick) Name = nick;
@@ -1341,7 +1341,7 @@ public sealed class Critter
         if (State == "typing") { Anim.Play("idle"); Go("idle", 1); }
         typingKey = null;
         S.Anims.Remove("typing");
-        S.Load(app.Scale, Settings.Str("style", "pixel"));
+        S.Load(app.Scale, Settings.Str("style", "painted"));
         Win.Resize(S.W, S.H);
         Win.Img = null;
         if (State is "fly" or "perch" or "perch_loot" or "special") { Recall(); Land(); }

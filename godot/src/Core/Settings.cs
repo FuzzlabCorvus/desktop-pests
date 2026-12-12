@@ -16,7 +16,7 @@ public static class Settings
     const string DefaultsJson = """
     {
       "pests": ["jimothy"], "size": "medium", "show_can": true, "real_trash": false, "chatty": true,
-      "appearance": "auto", "splash": true, "calm": false, "setup_done": false, "style": "pixel",
+      "appearance": "auto", "splash": true, "calm": false, "setup_done": false, "style": "painted",
       "container": "can", "ground": false,
       "weather": "off", "weather_place": "", "weather_lat": null, "weather_lon": null, "weather_sky": true,
       "weather_front": true, "weather_windows": true, "weather_frost": true, "weather_near": false,

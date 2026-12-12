@@ -308,7 +308,7 @@ public sealed partial class SkyLayer
         st.BWin = NewBatch(st, "OnWindowsSprites", 6);
         var wx = app.Weather.Now();
         st.Kf = st.W * st.H / (1920f * 1032f) * (Settings.Bool("calm") ? 0.5f : 1f) * (Battery ? 0.5f : 1f);
-        art.Load(Settings.Str("style", "pixel"), Sc);
+        art.Load(Settings.Str("style", "painted"), Sc);
         if (wx.Wet && Img("drip") != null) MakePool(st, "drip", 16);
         st.Amount = (float)Math.Clamp(Settings.Num("weather_amount", 1), 0.25, 2.0);
         st.Speed = (float)Math.Clamp(Settings.Num("weather_speed", 1), 0.5, 1.5);
@@ -1969,7 +1969,7 @@ public sealed class WeatherFx
         if (sig == mossSig) return;
         ClearMoss();
         mossSig = sig;
-        var sp = new Sprites("_ground", app.Scale, Settings.Str("style", "pixel"));
+        var sp = new Sprites("_ground", app.Scale, Settings.Str("style", "painted"));
         string v = Variant();
         string name = v == "moss" ? "moss" : $"moss_{v}";
         var tile = sp.Has(name) ? sp.Get(name, 'r') : sp.Get("moss", 'r');

@@ -33,7 +33,7 @@ public sealed class Decorations
     public Decorations(App app)
     {
         this.app = app;
-        S = new Sprites("_decor", app.Scale, Settings.Str("style", "pixel"));
+        S = new Sprites("_decor", app.Scale, Settings.Str("style", "painted"));
         if (Settings.S["decor"] is JsonArray a)
             foreach (var n in a.OfType<JsonObject>())
                 if (Kinds.ContainsKey((string)n["kind"] ?? ""))
@@ -194,7 +194,7 @@ public sealed class Decorations
 
     public void Rescale()
     {
-        S = new Sprites("_decor", app.Scale, Settings.Str("style", "pixel"));
+        S = new Sprites("_decor", app.Scale, Settings.Str("style", "painted"));
         foreach (var p in Pieces)
         {
             float cx = p.X + p.Win.W / 2f;

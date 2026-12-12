@@ -102,6 +102,9 @@ public static class ArtFiles
     }
 
     public static readonly (string id, string label)[] Styles = { ("pixel", "Pixel art"), ("painted", "Painted") };
+    /// <summary>Pixel art is hidden for now: one style until there are artists for both. Its files and code stay,
+    /// so turning this off brings the choice back.</summary>
+    public const bool PixelHidden = true;
 
     /// <summary>A texture from res:// (imported) or from disk (a picture pet). Null if it doesn't exist.</summary>
     public static Texture2D Tex(string path)

@@ -52,7 +52,7 @@ public static class Look
     public static string Mode = "auto";
     public static event Action Changed;
 
-    public static string Style => Settings.Str("style", "pixel") == "painted" ? "painted" : "pixel";
+    public static string Style => Settings.Str("style", "painted") == "painted" ? "painted" : "pixel";
     public static Pal T => (IsDark ? DarkP : Light)[Style];
     public static (Color fill, Color edge, Color text) Bubble => (IsDark ? BubbleDark : BubbleLight)[Style];
 

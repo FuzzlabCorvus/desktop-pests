@@ -160,9 +160,9 @@ public sealed class SetupWindow
         var sh = Kit.Row(c);
         Kit.Text(sh, "Who's moving in?", 11, true);
         Kit.Spacer(sh);
-        style = Settings.Str("style", "pixel");
+        style = Settings.Str("style", "painted");
         var styles = new List<(string, string)> { ("pixel", "Pixel"), ("painted", "Painted") };
-        Kit.Choice(sh, styles.ToArray(), style, val => { style = val; Paint(); });
+        if (!ArtFiles.PixelHidden) Kit.Choice(sh, styles.ToArray(), style, val => { style = val; Paint(); });
         Kit.Text(c, "Click to choose. You can have them all.", 8, muted: true);
         var grid = new GridContainer { Columns = 5 };
         grid.AddThemeConstantOverride("h_separation", Kit.Px(8));
@@ -227,7 +227,7 @@ public sealed class SetupWindow
         if (chosen.Count == 0) chosen = App.I.Available.Take(1).ToList();
         Settings.SetStrList("pests", chosen);
         foreach (var (k, val) in v) Settings.Set(k, val);
-        if (style != Settings.Str("style", "pixel")) App.I.SetStyle(style);
+        if (style != Settings.Str("style", "painted")) App.I.SetStyle(style);
         Settings.Set("setup_done", true);
         if (start) App.SetStartup(true);
         Settings.Save();

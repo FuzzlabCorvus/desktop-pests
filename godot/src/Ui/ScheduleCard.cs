@@ -28,7 +28,7 @@ public sealed class ScheduleCard : Dialog
         pid ??= app.Critters.Keys.FirstOrDefaultSafe() ?? "jimothy";
         try
         {
-            var f = new Sprites(pid, 2, Settings.Str("style", "pixel")).Get("idle_0", 'r');
+            var f = new Sprites(pid, 2, Settings.Str("style", "painted")).Get("idle_0", 'r');
             var box = new PanelContainer { CustomMinimumSize = new Vector2(Kit.Px(84), Kit.Px(70)) };
             box.AddThemeStyleboxOverride("panel", UiTheme.Box(Look.T.Card2, Kit.Px(12)));
             row.AddChild(box);

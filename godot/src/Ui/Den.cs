@@ -160,7 +160,7 @@ public sealed class PestDen
 
     Frame Portrait(string pid, int zoom)
     {
-        try { return new Sprites(pid, zoom, Settings.Str("style", "pixel")).Get("idle_0", 'r'); }
+        try { return new Sprites(pid, zoom, Settings.Str("style", "painted")).Get("idle_0", 'r'); }
         catch { return null; }
     }
 
@@ -1492,7 +1492,8 @@ public sealed class PestDen
         var sec = Section(left, "Look");
         Segmented(sec, "Appearance", new[] { ("auto", "Match Windows"), ("light", "Light"), ("dark", "Dark") }, Settings.Str("appearance"),
             v => Callable.From(() => app.SetAppearance(v)).CallDeferred());
-        Segmented(sec, "Art style (the whole app follows it)", ArtFiles.Styles, Settings.Str("style"), v => Callable.From(() => app.SetStyle(v)).CallDeferred());
+        if (!ArtFiles.PixelHidden)
+            Segmented(sec, "Art style (the whole app follows it)", ArtFiles.Styles, Settings.Str("style"), v => Callable.From(() => app.SetStyle(v)).CallDeferred());
         Segmented(sec, "Size", new[] { ("small", "Small"), ("medium", "Medium"), ("large", "Large") }, Settings.Str("size"), v => app.SetSize(v));
         sec = Section(left, "Trash can");
         var bins = new List<(string, string)> { ("none", "None") };

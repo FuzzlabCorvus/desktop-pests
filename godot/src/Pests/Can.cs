@@ -25,7 +25,7 @@ public sealed class TrashCan
     public TrashCan(App app)
     {
         this.app = app;
-        S = new Sprites("_trashcan", app.Scale, Settings.Str("style", "pixel"));
+        S = new Sprites("_trashcan", app.Scale, Settings.Str("style", "painted"));
         Win = new SpriteWin(S.W, S.H, 0);
         anim = new Anim(S);
         Kind = Settings.Str("container", "can");
@@ -45,7 +45,7 @@ public sealed class TrashCan
     public void Rescale()
     {
         float cx = Cx;
-        S.Load(app.Scale, Settings.Str("style", "pixel"));
+        S.Load(app.Scale, Settings.Str("style", "painted"));
         FitWindow();
         X = cx - Win.W / 2f;
         Win.Img = null;

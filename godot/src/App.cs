@@ -82,7 +82,7 @@ public sealed class App
         Ovs = new Overlays(root);
         ReadMonitors();
         Ovs.Build(OverlayAreas());
-        if (Settings.Str("style") is not ("pixel" or "painted")) Settings.Set("style", "pixel");
+        if (Settings.Str("style") is not ("pixel" or "painted") || ArtFiles.PixelHidden && Settings.Str("style") == "pixel") Settings.Set("style", "painted");
         LoadedStyle = Settings.Str("style");
         Available = ArtFiles.AvailablePests();
         foreach (var pid in Available) Names[pid] = ArtFiles.Meta(pid)["name"]?.GetValue<string>() ?? ArtFiles.Cap(pid);
@@ -470,7 +470,7 @@ public sealed class App
     // ---- needs and snacks
     public void LoadItems()
     {
-        ItemSprites = new Sprites("_items", Scale, Settings.Str("style", "pixel"));
+        ItemSprites = new Sprites("_items", Scale, Settings.Str("style", "painted"));
         ItemMeta = ItemSprites.Meta["items"] as JsonObject ?? new JsonObject();
     }
 
