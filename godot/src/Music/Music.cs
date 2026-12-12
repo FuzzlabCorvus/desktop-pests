@@ -55,6 +55,7 @@ public sealed class Music
         if (player == null || Muted || !amelia || StudioMode || i < 0) return false;
         ComposeOverride = i.ToString();
         borrowUntil = Clock.Now + seconds;
+        nextKind = "crossfade"; nextSeconds = 1.2f;            // straight into the set, whatever palettes usually do
         ApplyAmelia(force: false);
         Main.Event("music borrowed: " + composition);
         return true;
@@ -65,7 +66,9 @@ public sealed class Music
         if (ComposeOverride == null) return;
         ComposeOverride = null;
         borrowUntil = 0;
+        nextKind = "tape"; nextSeconds = 3.0f;                 // the record winds down, then the old music fades back in
         if (player != null && amelia) ApplyAmelia(force: false);
+        nextKind = null;
         Main.Event("music given back");
     }
 
@@ -849,11 +852,18 @@ public sealed class Music
 
     static float Seconds(string kind) => kind switch { "tape" => 2.6f, "fade" => 3.2f, _ => 4f };
 
+    // the next transition's kind and length, when something other than the "Changing palettes" setting picks
+    // (the DJ dog: a quick crossfade into his set, a tape stop out of it)
+    string nextKind;
+    float nextSeconds;
+
     void BeginTransition()
     {
-        string kind = Settings.Str("music_transition", "crossfade");
+        string kind = nextKind ?? Settings.Str("music_transition", "crossfade");
+        float secs = nextKind != null && nextSeconds > 0 ? nextSeconds : Seconds(kind);
+        nextKind = null;
         if (player == null || kind == "cut") { tail = null; return; }
-        int len = (int)(Seconds(kind) * Rate);
+        int len = (int)(secs * Rate);
         if (amelia) { int b = AmeliaLib.amelia_block_size(); len = (len + b - 1) / b * b; }
         var next = new Vector2[len];
         int got = RenderEngine(next, len);
