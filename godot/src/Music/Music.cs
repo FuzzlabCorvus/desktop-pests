@@ -38,7 +38,34 @@ public sealed class Music
     public string EngineName => player == null ? "off" : amelia ? "AMELIA" : "Ambient Machine";
     int Rate => amelia ? AmeliaLib.amelia_sample_rate() : AmbientEngine.SR;
 
-    public Music(App app) { this.app = app; Apply(); }
+    public static Music I;
+    public Music(App app) { this.app = app; I = this; Apply(); }
+
+    // ---- borrowing the music for a moment (DJ Scruffy's Drop the beat): another composition, then back
+    public string ComposeOverride { get; private set; }
+    double borrowUntil;
+
+    /// <summary>Plays one of the Compositions for a while without touching your settings; it goes back to what
+    /// was playing when Unborrow is called or the time runs out, whichever comes first. False if it can't.</summary>
+    public bool Borrow(string composition, double seconds)
+    {
+        int i = Array.IndexOf(Compositions, composition);
+        if (player == null || Muted || !amelia || StudioMode || i < 0) return false;
+        ComposeOverride = i.ToString();
+        borrowUntil = Clock.Now + seconds;
+        ApplyAmelia(force: false);
+        Main.Event("music borrowed: " + composition);
+        return true;
+    }
+
+    public void Unborrow()
+    {
+        if (ComposeOverride == null) return;
+        ComposeOverride = null;
+        borrowUntil = 0;
+        if (player != null && amelia) ApplyAmelia(force: false);
+        Main.Event("music given back");
+    }
 
     bool Wanted => Settings.Bool("music") && !app.Quitting;
     public bool Playing => player != null;
@@ -536,7 +563,7 @@ public sealed class Music
     {
         if (StudioMode) return;
         string style = BaseStyle();
-        string compose = Settings.Str("music_compose", "palette");
+        string compose = ComposeOverride ?? Settings.Str("music_compose", "palette");
         int air = -1;
         string want = style;
         if (style == "weather") { var (p, a) = WeatherPick(); want = "w:" + p; air = a; }
@@ -905,7 +932,7 @@ public sealed class Music
     }
 
     static string ComposeSuffix(string sep) =>
-        Settings.Str("music_compose", "palette") is var c && c != "palette" && int.TryParse(c, out var ci) ? sep + Compositions[Math.Clamp(ci, 0, 6)] : "";
+        (I?.ComposeOverride ?? Settings.Str("music_compose", "palette")) is var c && c != "palette" && int.TryParse(c, out var ci) ? sep + Compositions[Math.Clamp(ci, 0, 6)] : "";
 
     public string NowPlaying()
     {
@@ -953,6 +980,7 @@ public sealed class Music
     {
         if (player == null || pb == null) return;
         double now = Clock.Now;
+        if (ComposeOverride != null && now > borrowUntil) Unborrow();
         if (amelia)
         {
             if (now > nextState)

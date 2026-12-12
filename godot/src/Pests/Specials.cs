@@ -57,7 +57,7 @@ public static class Specials
         c.Go("special", len);
         Groove.Sync(app, c);
         c.Say(music ? c.Line("drop", "let's DROP the BEAT") : "*beatboxes* (the music's off)", 2.6, reply: true);
-        if (music) app.Music.NewPiece();
+        if (music && !app.Music.Borrow("Glitch Hop", len + 1)) app.Music.NewPiece();     // the older engine has no Glitch Hop
         float fx = c.X + c.W / 2f;
         foreach (var o in app.Critters.Values.ToList())
         {
@@ -74,7 +74,7 @@ public static class Specials
             Groove.Sync(app, c);
             if (Clock.Now > nextLine) { c.Say(c.Line(Rng.Chance(0.5) ? "drop" : "groove", "*wikka wikka*"), 2); nextLine = Clock.Now + Rng.U(6, 9); }
         };
-        c.SpecialEnd = () => { c.Say(Rng.Pick(new[] { "thank you, goodnight!", "*bows*", "same time tomorrow?" }), 2.4); c.Anim.Play("happy"); c.Go("happy", 1.2); };
+        c.SpecialEnd = () => { app.Music.Unborrow(); c.Say(Rng.Pick(new[] { "thank you, goodnight!", "*bows*", "same time tomorrow?" }), 2.4); c.Anim.Play("happy"); c.Go("happy", 1.2); };
     }
 
     // ---- Jimothy: opens the little laptop and does some very important work for a while
