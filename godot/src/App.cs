@@ -12,7 +12,7 @@ public sealed class App
     public const string Name = "Desktop Pests";
     public const string Version = "0.2.0-godot";
     public const string Author = "FUZZLAB Interactive";
-    public const string Credits = "Code, pixel art and dialogue were created with AI assistance (Claude, by Anthropic).";
+    public const string Credits = "Code, art and dialogue were created with AI assistance (Claude, by Anthropic).";
     public static readonly Dictionary<string, int> Sizes = new() { ["small"] = 2, ["medium"] = 3, ["large"] = 4 };
     public static App I;
     public static float Dpi = 1;

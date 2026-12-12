@@ -32,7 +32,7 @@ public sealed class Splash
             if ((img = ArtFiles.Tex($"res://art/_brand/{n}")) != null) break;
         if (img != null)
         {
-            var pic = Kit.Picture(body, img, 1, smooth: style != "pixel");
+            var pic = Kit.Picture(body, img, 1, smoothOr: style != "pixel");
             pic.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         }
         else Kit.Title(body, App.Name, 26).HorizontalAlignment = HorizontalAlignment.Center;

@@ -82,7 +82,7 @@ public static class Kit
     public static CheckButton Toggle(Node parent, string text, bool on, Action<bool> changed, string sub = null, float wrap = 420)
     {
         var box = Col(parent, 0);
-        var c = new CheckButton { Text = text, ButtonPressed = on, FocusMode = Control.FocusModeEnum.None, Alignment = HorizontalAlignment.Left };
+        var c = new CheckButton { Text = text, ButtonPressed = on, FocusMode = Control.FocusModeEnum.None, Alignment = HorizontalAlignment.Left, TooltipText = sub ?? "" };
         c.AddThemeFontSizeOverride("font_size", Look.Pt(10));
         c.Toggled += v => { try { changed?.Invoke(v); } catch (Exception e) { Log.Error("toggle: " + e); } };
         box.AddChild(c);
@@ -155,8 +155,11 @@ public static class Kit
         return s;
     }
 
-    public static TextureRect Picture(Node parent, Texture2D tex, float zoom = 1, bool smooth = false)
+    /// <summary>smooth: blend pixels when scaled (the painted style); null follows the art style, so painted art
+    /// never comes out blocky and pixel art stays crisp.</summary>
+    public static TextureRect Picture(Node parent, Texture2D tex, float zoom = 1, bool? smoothOr = null)
     {
+        bool smooth = smoothOr ?? Settings.Str("style", "painted") != "pixel";
         var t = new TextureRect
         {
             Texture = tex, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,

@@ -347,7 +347,7 @@ public static class PictureWizard
         prev.AddChild(box);
         float k = Math.Min(Kit.Px(180) / (float)src.GetWidth(), Kit.Px(150) / (float)src.GetHeight());
         if (k > 1) k = Math.Max(1, (float)Math.Floor(k));
-        var pic = Kit.Picture(box, src, k, smooth: k < 1);
+        var pic = Kit.Picture(box, src, k, smoothOr: k < 1);
         pic.SizeFlagsVertical = Control.SizeFlags.ShrinkEnd;
         var form = Kit.Card(body, 14);
         ((Control)form.GetParent()).SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;

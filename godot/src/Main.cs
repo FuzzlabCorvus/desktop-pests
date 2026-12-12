@@ -27,6 +27,7 @@ public partial class Main : Node2D
     public override void _Ready()
     {
         I = this;
+        Tips.Init(GetTree());
         var cl = OS.GetCmdlineUserArgs();
         if (!cl.Any(a => a.StartsWith("--status")) || cl.Contains("--crash-reports")) Crash.Start();     // tests leave no reports (unless testing them)
         foreach (var a in OS.GetCmdlineUserArgs())
@@ -77,6 +78,7 @@ public partial class Main : Node2D
             foreach (var id in ps.Split(',')) app.AddCritter(id, false);
         }
         GetWindow().CloseRequested += () => app.Quit();
+        if (Args.TryGetValue("ui-audit", out var auditDir)) UiAudit.Run(app, this, auditDir);   // tests: every Den page, shot and checked
         if (Args.TryGetValue("open", out var what))          // tests: open a window straight away
             app.After(1.0, () =>
             {

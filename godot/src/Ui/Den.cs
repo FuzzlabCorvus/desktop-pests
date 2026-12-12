@@ -106,6 +106,16 @@ public sealed class PestDen
         tabBar = new TabBar { FocusMode = Control.FocusModeEnum.None, TabAlignment = TabBar.AlignmentMode.Left };
         tabBar.AddThemeFontSizeOverride("font_size", Look.Pt(10));
         foreach (var (_, label) in Tabs) tabBar.AddTab(label);
+        string[] tabTips = {
+            "Who's out, how they're doing, their names and personalities, and making your own pest from a picture",
+            "Your stash of snacks: drag one onto the desktop and whoever wants it most comes running",
+            "To-do list, sticky note, focus timer, countdowns, schedule and reminders",
+            "Live or made-up weather, and how it looks on your screen",
+            "The generative music: what's playing, its sound, how it changes, and the sound effects",
+            "Light or dark, size, the trash can, the ground and the decorations",
+            "What you and the pests have been up to",
+            "Pest behaviour, where they live, startup, updates, privacy and streaming" };
+        for (int i = 0; i < tabTips.Length && i < Tabs.Length; i++) tabBar.SetTabTooltip(i, tabTips[i]);
         tabBar.TabChanged += i => ShowTab(Tabs[i].id);
         tm.AddChild(tabBar);
         var line = new ColorRect { Color = Look.T.Line, CustomMinimumSize = new Vector2(0, 1) };
@@ -243,6 +253,7 @@ public sealed class PestDen
         var top = Kit.Row(col);
         string species = app.Names.GetValueOrDefault(pid) ?? ArtFiles.SpeciesName(pid);
         var name = Kit.Entry(top, st.Nick.Length > 0 ? st.Nick : species, "", 150);
+        name.TooltipText = "Their name. Type a nickname and press Enter; clear it to go back to " + species;
         name.AddThemeFontOverride("font", Look.Bold);
         name.AddThemeFontSizeOverride("font_size", Look.Pt(12));
         name.AddThemeStyleboxOverride("normal", UiTheme.Box(Colors.Transparent, 6, null, 0, 2));
@@ -262,6 +273,7 @@ public sealed class PestDen
         name.FocusExited += Rename;
         var pers = Kit.Choice(top, Needs.Personalities.Select(p => (p.id, $"{p.label}  –  {p.blurb}")).ToList(), st.Pers, v => { app.PestState(pid).Pers = v; Settings.Save(); });
         // show just the trait name on the button itself
+        pers.TooltipText = "Personality: how hungry, sleepy, chatty and adventurous they are";
         for (int i = 0; i < pers.ItemCount; i++) if (i == pers.Selected) pers.Text = Needs.Personalities[i].label;
         pers.ItemSelected += i => pers.Text = Needs.Personalities[(int)i].label;
         pers.AddThemeFontSizeOverride("font_size", Look.Pt(9));
@@ -364,7 +376,7 @@ public sealed class PestDen
         var col = Kit.Col(tile, 2);
         col.MouseFilter = Control.MouseFilterEnum.Ignore;
         float zoom = f.W < 40 ? 2 : f.W > 70 ? 0.5f : 1;
-        var pic = Kit.Picture(col, f.Tex, f.Draw * zoom * App.Dpi / Math.Max(1, App.Dpi), smooth: Settings.Str("style") != "pixel");
+        var pic = Kit.Picture(col, f.Tex, f.Draw * zoom * App.Dpi / Math.Max(1, App.Dpi), smoothOr: Settings.Str("style") != "pixel");
         pic.MouseFilter = Control.MouseFilterEnum.Ignore;
         var lbl = Kit.Text(col, app.ItemLabel(item), 8, muted: true);
         lbl.HorizontalAlignment = HorizontalAlignment.Center;
@@ -574,8 +586,8 @@ public sealed class PestDen
         whatIn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         var orow = Kit.Row(sch, 6);
         string rep = "once"; int lead = 5;
-        Kit.Choice(orow, new[] { ("once", "Just once"), ("daily", "Every day"), ("weekdays", "Weekdays") }, rep, v => rep = v);
-        Kit.Choice(orow, new[] { ("0", "On the time"), ("5", "5 min before"), ("10", "10 min before"), ("15", "15 min before") }, "5", v => lead = int.Parse(v));
+        Kit.Choice(orow, new[] { ("once", "Just once"), ("daily", "Every day"), ("weekdays", "Weekdays") }, rep, v => rep = v).TooltipText = "How often it repeats";
+        Kit.Choice(orow, new[] { ("0", "On the time"), ("5", "5 min before"), ("10", "10 min before"), ("15", "15 min before") }, "5", v => lead = int.Parse(v)).TooltipText = "When a pest tells you about it";
         Kit.Spacer(orow);
         var hint = Kit.Text(sch, "", 8, muted: true);
         void AddIt()
@@ -675,6 +687,7 @@ public sealed class PestDen
             if (todoEditing == idx && (todoEditIn == null || todoEditIn == list))
             {
                 var ed = Kit.Entry(r, it.Text, "", 80);
+                ed.TooltipText = "Edit the task, then press Enter";
                 ed.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
                 bool done = false;
                 void Finish(bool keep)
@@ -907,6 +920,26 @@ public sealed class PestDen
         var c = Kit.Card(col, 14);
         Kit.Text(c, title, 12, true);
         return c;
+    }
+
+    /// <summary>A section whose title row has room on the right for a button (which keeps its room even while
+    /// it's hidden, so the card never changes height).</summary>
+    VBoxContainer Section(Control col, string title, out HBoxContainer head)
+    {
+        var c = Kit.Card(col, 14);
+        head = Kit.Row(c, 8);
+        Kit.Text(head, title, 12, true);
+        Kit.Spacer(head);
+        return c;
+    }
+
+    /// <summary>Shows or "hides" a button without moving anything around it: hidden, it's see-through and can't be clicked.</summary>
+    static void Present(Button b, bool on)
+    {
+        b.Modulate = on ? Colors.White : new Color(1, 1, 1, 0);
+        b.Disabled = !on;
+        b.MouseFilter = on ? Control.MouseFilterEnum.Stop : Control.MouseFilterEnum.Ignore;
+        b.FocusMode = Control.FocusModeEnum.None;
     }
 
     void Toggle(Control parent, string key, string text, string sub = null) =>
@@ -1585,15 +1618,16 @@ public sealed class PestDen
         if (!ArtFiles.PixelHidden)
             Segmented(sec, "Art style (the whole app follows it)", ArtFiles.Styles, Settings.Str("style"), v => Callable.From(() => app.SetStyle(v)).CallDeferred());
         Segmented(sec, "Size", new[] { ("small", "Small"), ("medium", "Medium"), ("large", "Large") }, Settings.Str("size"), v => app.SetSize(v));
-        sec = Section(left, "Trash can");
+        sec = Section(left, "Trash can", out var canHead);
         var bins = new List<(string, string)> { ("none", "None") };
         foreach (var kv in app.Can.Containers()) bins.Add((kv.Key, kv.Value?["name"]?.GetValue<string>() ?? ArtFiles.Cap(kv.Key)));
         Button fire = null;
         void FireBtn()             // updated in place: the page is never rebuilt for these
         {
             if (fire == null || !GodotObject.IsInstanceValid(fire)) return;
-            fire.Visible = app.Can.CanBurn && Settings.Bool("show_can");
+            Present(fire, app.Can.CanBurn && Settings.Bool("show_can"));
             fire.Text = app.Can.Burning ? "Put out the fire" : "Start a dumpster fire";
+            fire.TooltipText = app.Can.Burning ? "Put the dumpster fire out (everyone comes back out)" : "Set the dumpster on fire. Everyone runs; it burns out by itself in a while.";
         }
         var binButtons = Segmented(sec, null, bins.ToArray(), Settings.Bool("show_can") ? app.Can.Kind : "none", v => Callable.From(() =>
         {
@@ -1601,8 +1635,7 @@ public sealed class PestDen
             else { if (!Settings.Bool("show_can")) app.ToggleCan(true); app.SetContainer(v); }
             FireBtn();
         }).CallDeferred());
-        fire = Kit.Pill(sec, "", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); FireBtn(); }, "ghost", small: true);
-        fire.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        fire = Kit.Pill(canHead, "Start a dumpster fire", () => { if (app.Can.Burning) app.Can.PutOut(); else app.Can.StartFire(); FireBtn(); }, "ghost", small: true);
         FireBtn();
         refreshers.Add(FireBtn);
         sec = Section(left, "The ground");
@@ -1641,7 +1674,7 @@ public sealed class PestDen
             tc.MouseFilter = Control.MouseFilterEnum.Ignore;
             if (f != null)
             {
-                var pic = Kit.Picture(tc, f.Tex, f.Draw * Kit.Px(58) / Math.Max(1, f.H), smooth: Settings.Str("style") != "pixel");
+                var pic = Kit.Picture(tc, f.Tex, f.Draw * Kit.Px(58) / Math.Max(1, f.H), smoothOr: Settings.Str("style") != "pixel");
                 pic.MouseFilter = Control.MouseFilterEnum.Ignore;
                 pic.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
             }
@@ -1836,7 +1869,7 @@ public sealed class PestDen
             var tc = Kit.Col(tile, 0);
             tc.MouseFilter = Control.MouseFilterEnum.Ignore;
             float zoom = f.W < 40 ? 1.4f : f.W > 70 ? 0.38f : 0.7f;
-            var pic = Kit.Picture(tc, f.Tex, f.Draw * zoom, smooth: Settings.Str("style") != "pixel");
+            var pic = Kit.Picture(tc, f.Tex, f.Draw * zoom, smoothOr: Settings.Str("style") != "pixel");
             pic.MouseFilter = Control.MouseFilterEnum.Ignore;
             pic.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
             var cnt = Kit.Text(tc, "0", 10, true, color: ink);
